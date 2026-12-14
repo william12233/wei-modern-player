@@ -1621,7 +1621,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListTile(
         title: Text(title, style: const TextStyle(fontSize: 13.5)),
         trailing: DropdownButton<String>(
-          value: value,
+          value: options.any((o) => o.$1 == value) ? value : options.first.$1,
           alignment: Alignment.centerRight,
           underline: const SizedBox(),
           items: [

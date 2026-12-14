@@ -263,3 +263,7 @@
 ## 播放錯誤重試
 - 錯誤畫面加「重試」按鈕重新開啟目前影片。
 - 驗證：analyze No issues、test 全過。
+
+## 下拉選單防護
+- 儲存值不在選項內時回退第一項，不 crash。
+- 驗證：analyze No issues、test 全過。
