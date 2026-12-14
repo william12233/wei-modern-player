@@ -34,6 +34,10 @@ def patch_android() -> None:
                   f'applicationId = "{APP_ID}"' if kotlin
                   else f'applicationId "{APP_ID}"', text)
 
+    # permission_handler needs compileSdk 37.
+    text = text.replace("compileSdk = flutter.compileSdkVersion",
+                        "compileSdk = 37")
+
     # arm64-v8a only
     if "abiFilters" not in text:
         if kotlin:
