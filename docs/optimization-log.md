@@ -163,3 +163,5 @@
 - 新增 app widget 測試：媒體庫/紀錄圖示導覽、全應用無 Tooltip、
   設定分類存在。共 12 項測試。
 - 驗證：analyze No issues、test 全過。
+- 發現：PopupMenuButton 預設 tooltip "Show menu" 違反無 tooltip 定案，
+  已設 tooltip:''；測試改為斷言所有 Tooltip message 為空。12 項全過。

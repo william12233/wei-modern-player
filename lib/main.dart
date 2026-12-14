@@ -676,6 +676,7 @@ class _LibraryPageState extends State<LibraryPage> {
                           if (!_searching) _query = '';
                         })),
                 PopupMenuButton<String>(
+                  tooltip: '',
                   icon: const Icon(Icons.sort, size: 20),
                   onSelected: (v) {
                     widget.settings.setString('librarySort', v);

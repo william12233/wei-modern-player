@@ -17,7 +17,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('媒體庫'), findsWidgets);
     expect(find.byIcon(Icons.history), findsWidgets);
-    expect(find.byType(Tooltip), findsNothing);
+    for (final w in tester.widgetList<Tooltip>(find.byType(Tooltip))) {
+      expect(w.message ?? '', isEmpty);
+    }
   });
 
   testWidgets('settings has categories, no tooltip', (tester) async {
@@ -26,6 +28,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SettingsPage(settings: settings)));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('外觀'), findsWidgets);
-    expect(find.byType(Tooltip), findsNothing);
+    for (final w in tester.widgetList<Tooltip>(find.byType(Tooltip))) {
+      expect(w.message ?? '', isEmpty);
+    }
   });
 }
