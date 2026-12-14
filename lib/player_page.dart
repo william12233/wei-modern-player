@@ -66,6 +66,8 @@ class _PlayerPageState extends State<PlayerPage> {
   String? _videoLabel;
   String? _hwdecCurrent;
   int? _droppedFrames;
+  String? _fps;
+  String? _bitrate;
   double? _scrubRatio;
   int _lastSavedSecond = -1;
   late int _index = widget.queue.indexOf(widget.path).clamp(0, 1 << 30);
@@ -167,11 +169,18 @@ class _PlayerPageState extends State<PlayerPage> {
       final vo = int.tryParse(await platform.getProperty('frame-drop-count'));
       final dec =
           int.tryParse(await platform.getProperty('decoder-frame-drop-count'));
+      final fps =
+          double.tryParse(await platform.getProperty('estimated-vf-fps'));
+      final br = int.tryParse(await platform.getProperty('video-bitrate'));
       if (!mounted) return;
       setState(() {
         _hwdecCurrent = hw;
         _droppedFrames =
             (vo == null && dec == null) ? null : (vo ?? 0) + (dec ?? 0);
+        _fps = (fps == null || fps == 0) ? null : fps.toStringAsFixed(1);
+        _bitrate = (br == null || br == 0)
+            ? null
+            : '${(br / 1000000).toStringAsFixed(1)} Mbps';
       });
     } catch (_) {
       // Stats are best-effort; never break playback for them.
@@ -880,6 +889,16 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
           if (_hwdecCurrent != null && _hwdecCurrent!.isNotEmpty)
             Text('解碼 ${_hwdecCurrent == 'no' ? '軟解' : _hwdecCurrent}  ',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11)),
+          if (_fps != null)
+            Text('$_fps fps  ',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11)),
+          if (_bitrate != null)
+            Text('$_bitrate  ',
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 11)),

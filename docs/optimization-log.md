@@ -146,3 +146,7 @@
 ## 開啟網路影片
 - 媒體庫連結按鈕輸入 http/https 網址直接播放（mpv 串流）。
 - 驗證：analyze No issues。
+
+## 真實 fps / 碼率
+- 資訊列加 estimated-vf-fps 與 video-bitrate 真實值，讀不到隱藏。
+- 驗證：analyze No issues。
