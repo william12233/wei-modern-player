@@ -154,6 +154,8 @@ body.gold .overlay.bottom{background:rgba(24,20,13,.82);border-color:rgba(217,17
 .controls>*{flex:none}
 .controls .sp{flex:1}
 .ctl-right{margin-left:auto;display:flex;align-items:center;gap:4px;flex:none}
+/* speed needle: centered at 1.0x, linear angle, right=faster left=slower */
+#speed-needle{transform-origin:12px 16px;transition:transform .28s ease}
 #btn-play{background:none;color:#fff;width:34px;height:34px;margin-right:2px}
 #btn-play:hover{background:none;opacity:.82}
 #btn-play .ic{width:21px;height:21px}
@@ -459,7 +461,14 @@ h2.sec{margin:20px 0 10px}
                 </div>
                 <span class="time"><b id="time-now">42:18</b><span class="hide-narrow"> / 2:46:00</span></span>
                 <div class="ctl-right">
-                <button class="ctl" data-pop="pop-speed" id="speed-btn" aria-label="倍速"><svg class="ic"><use href="#i-gauge"/></svg><span id="speed-val">1.0×</span></button>
+                <button class="ctl" data-pop="pop-speed" id="speed-btn" aria-label="倍速">
+                  <svg class="ic" viewBox="0 0 24 24">
+                    <path d="M3.5 16a9 9 0 0 1 17 0"/>
+                    <path d="M5.2 11.5l1.6 1M12 7.2V9M18.8 11.5l-1.6 1"/>
+                    <line id="speed-needle" x1="12" y1="16" x2="12" y2="9.5"/>
+                    <circle cx="12" cy="16" r="1.15" fill="currentColor" stroke="none"/>
+                  </svg>
+                </button>
                 <button class="ctl" data-pop="pop-subtitle" aria-label="字幕與音軌"><svg class="ic"><use href="#i-cc"/></svg></button>
                 <button class="ctl" data-pop="pop-quality" aria-label="畫質與解碼"><svg class="ic"><use href="#i-picture"/></svg></button>
                 <button class="ctl hide-narrow" onclick="toast('子母畫面：Android PiP / Windows 迷你視窗')" aria-label="子母畫面"><svg class="ic"><use href="#i-pip"/></svg></button>
@@ -734,7 +743,7 @@ function renderMenus(){
   }
   $$('[data-menu-key]').forEach(b=>b.onclick=()=>{
     const k=b.dataset.menuKey; selected[k]=b.dataset.menuVal; renderMenus();
-    if(k==='speed'){$('#speed-val').textContent=selected.speed; speed=parseFloat(selected.speed);}
+    if(k==='speed'){speed=parseFloat(selected.speed);document.getElementById('speed-needle').style.transform='rotate('+((speed-1)*55)+'deg)';}
     if(k==='quality')toast('畫質預設：'+selected.quality);
     if(k==='decode')$('#decode-chip').textContent=selected.decode==='軟解'?'軟解':'硬解 · D3D11VA';
     wake();
