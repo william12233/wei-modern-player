@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
+import 'package:flutter/gestures.dart'
+    show kBackMouseButton, kForwardMouseButton;
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:file_picker/file_picker.dart';
@@ -31,7 +32,6 @@ Future<void> main() async {
   }
   runApp(WmpApp(settings: settings));
 }
-
 
 /// Back/forward navigation between pages: phone system back and mouse
 /// side buttons both go to the previous/next page instead of closing.
@@ -245,7 +245,6 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-
 /// Real video thumbnail, generated natively and cached on disk.
 class VideoThumb extends StatefulWidget {
   const VideoThumb({super.key, required this.path, this.radius = 10});
@@ -276,6 +275,7 @@ class _VideoThumbState extends State<VideoThumb> {
     _active--;
     if (_waiters.isNotEmpty) _waiters.removeAt(0)();
   }
+
   late Future<String?> _future;
 
   @override
@@ -320,8 +320,8 @@ class _VideoThumbState extends State<VideoThumb> {
               ? Image.file(File(file), fit: BoxFit.cover, cacheWidth: 640)
               : Container(
                   color: scheme.surfaceContainerHighest,
-                  child: const Center(
-                      child: Icon(Icons.movie_outlined, size: 22)),
+                  child:
+                      const Center(child: Icon(Icons.movie_outlined, size: 22)),
                 ),
         );
       },
@@ -415,7 +415,16 @@ Widget settingsButton(BuildContext context, SettingsStore settings) {
 }
 
 const _videoExts = {
-  'mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'ts', 'm2ts',
+  'mp4',
+  'mkv',
+  'avi',
+  'mov',
+  'wmv',
+  'flv',
+  'webm',
+  'm4v',
+  'ts',
+  'm2ts',
 };
 
 class _FolderEntry {
@@ -477,8 +486,7 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     final roots = <String>[
       if (Platform.isAndroid) '/storage/emulated/0',
-      if (Platform.isWindows)
-        '${Platform.environment['USERPROFILE']}\\Videos',
+      if (Platform.isWindows) '${Platform.environment['USERPROFILE']}\\Videos',
       ...widget.settings.stringOf('libraryRoots', '').split('\n')
         ..removeWhere((e) => e.isEmpty),
     ];
@@ -491,8 +499,7 @@ class _LibraryPageState extends State<LibraryPage> {
           .split(Platform.pathSeparator)
           .last
           .toLowerCase()
-          .compareTo(
-              b.path.split(Platform.pathSeparator).last.toLowerCase()));
+          .compareTo(b.path.split(Platform.pathSeparator).last.toLowerCase()));
     }
     entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
     if (mounted) {
@@ -541,8 +548,8 @@ class _LibraryPageState extends State<LibraryPage> {
         : (uri.scheme == 'file' ? uri.toFilePath() : uri.toString());
     if (path == null) return;
     final roots = widget.settings.stringOf('libraryRoots', '');
-    widget.settings.setString(
-        'libraryRoots', roots.isEmpty ? path : '$roots\n$path');
+    widget.settings
+        .setString('libraryRoots', roots.isEmpty ? path : '$roots\n$path');
     await _scan();
   }
 
@@ -583,65 +590,65 @@ class _LibraryPageState extends State<LibraryPage> {
         if (!didPop) _navBack();
       },
       child: ListenableBuilder(
-      listenable: widget.settings,
-      builder: (_, __) {
-        final style = widget.settings.libraryStyle;
-        return Scaffold(
-          appBar: AppBar(
-            title: _searching
-                ? TextField(
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      hintText: '搜尋影片',
-                      border: InputBorder.none,
+        listenable: widget.settings,
+        builder: (_, __) {
+          final style = widget.settings.libraryStyle;
+          return Scaffold(
+            appBar: AppBar(
+              title: _searching
+                  ? TextField(
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        hintText: '搜尋影片',
+                        border: InputBorder.none,
+                      ),
+                      style: const TextStyle(fontSize: 14),
+                      onChanged: (v) => setState(() => _query = v.trim()),
+                    )
+                  : Text(_openFolder == null
+                      ? '媒體庫'
+                      : _openFolder!.path.split(Platform.pathSeparator).last),
+              leading: _openFolder == null
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                      onPressed: () => setState(() => _openFolder = null),
                     ),
-                    style: const TextStyle(fontSize: 14),
-                    onChanged: (v) => setState(() => _query = v.trim()),
-                  )
-                : Text(_openFolder == null
-                    ? '媒體庫'
-                    : _openFolder!.path.split(Platform.pathSeparator).last),
-            leading: _openFolder == null
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                    onPressed: () => setState(() => _openFolder = null),
-                  ),
-            actions: [
-              IconButton(
-                  icon: Icon(_searching ? Icons.close : Icons.search,
-                      size: 20),
-                  onPressed: () => setState(() {
-                        _searching = !_searching;
-                        if (!_searching) _query = '';
-                      })),
-              IconButton(
-                  icon: const Icon(Icons.folder_open_outlined, size: 20),
-                  onPressed: _openFile),
-              IconButton(
-                  icon: const Icon(Icons.create_new_folder_outlined, size: 20),
-                  onPressed: _addFolder),
-              settingsButton(context, widget.settings),
-            ],
-          ),
-          body: contentCap(RefreshIndicator(
-            onRefresh: _scan,
-            child: _openFolder != null
-                ? _fileList(_folders.firstWhere((f) => f.dir == _openFolder,
-                    orElse: () => _folders.first))
-                : style == LibraryStyle.folder
-                    ? _folderList()
-                    : _posterGrid(),
-          )),
-        );
-      },
+              actions: [
+                IconButton(
+                    icon:
+                        Icon(_searching ? Icons.close : Icons.search, size: 20),
+                    onPressed: () => setState(() {
+                          _searching = !_searching;
+                          if (!_searching) _query = '';
+                        })),
+                IconButton(
+                    icon: const Icon(Icons.folder_open_outlined, size: 20),
+                    onPressed: _openFile),
+                IconButton(
+                    icon:
+                        const Icon(Icons.create_new_folder_outlined, size: 20),
+                    onPressed: _addFolder),
+                settingsButton(context, widget.settings),
+              ],
+            ),
+            body: contentCap(RefreshIndicator(
+              onRefresh: _scan,
+              child: _openFolder != null
+                  ? _fileList(_folders.firstWhere((f) => f.dir == _openFolder,
+                      orElse: () => _folders.first))
+                  : style == LibraryStyle.folder
+                      ? _folderList()
+                      : _posterGrid(),
+            )),
+          );
+        },
       ),
     );
   }
 
   bool _matches(String path) =>
-      _query.isEmpty ||
-      path.toLowerCase().contains(_query.toLowerCase());
+      _query.isEmpty || path.toLowerCase().contains(_query.toLowerCase());
 
   Widget _folderList() {
     if (_folders.isEmpty) {
@@ -733,8 +740,8 @@ class _LibraryPageState extends State<LibraryPage> {
               padding: const EdgeInsets.only(top: 6),
               child: _metaChip(_size(folder.sizes[v.path] ?? 0)),
             ),
-            onTap: () => _play(v.path,
-                queue: [for (final f in folder.videos) f.path]),
+            onTap: () =>
+                _play(v.path, queue: [for (final f in folder.videos) f.path]),
           ),
         );
       },
@@ -743,8 +750,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _posterGrid() {
     final all = [
-      for (final f in _folders)
-        ...f.videos.where((v) => _matches(v.path))
+      for (final f in _folders) ...f.videos.where((v) => _matches(v.path))
     ];
     if (all.isEmpty) {
       return ListView(children: [
@@ -771,8 +777,7 @@ class _LibraryPageState extends State<LibraryPage> {
         final name = v.path.split(Platform.pathSeparator).last;
         return InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () =>
-              _play(v.path, queue: [for (final f in all) f.path]),
+          onTap: () => _play(v.path, queue: [for (final f in all) f.path]),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -817,8 +822,7 @@ class HistoryPage extends StatelessWidget {
         final recent =
             settings.recentFiles.where((p) => File(p).existsSync()).toList();
         final resume = settings.resumePositions;
-        final continuing =
-            recent.where((p) => (resume[p] ?? 0) > 5).toList();
+        final continuing = recent.where((p) => (resume[p] ?? 0) > 5).toList();
         return Scaffold(
           appBar: AppBar(
             title: const Text('紀錄'),
@@ -861,8 +865,7 @@ class HistoryPage extends StatelessWidget {
               ],
               const _SectionTitle('最近播放'),
               if (recent.isEmpty)
-                const Padding(
-                    padding: EdgeInsets.all(12), child: Text('尚無紀錄')),
+                const Padding(padding: EdgeInsets.all(12), child: Text('尚無紀錄')),
               for (final p in recent) _historyTile(context, p),
             ],
           )),
@@ -875,8 +878,7 @@ class HistoryPage extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: SizedBox(
-            width: 88, height: 50, child: VideoThumb(path: path)),
+        leading: SizedBox(width: 88, height: 50, child: VideoThumb(path: path)),
         title: Text(path.split(Platform.pathSeparator).last,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -963,32 +965,30 @@ class _SettingsPageState extends State<SettingsPage> {
         if (!didPop) _navBack();
       },
       child: Scaffold(
-      appBar: AppBar(
-        title: Text(selected == null
-            ? '設置'
-            : _categories.firstWhere((c) => c.$1 == selected).$2),
-        leading: narrow && selected != null
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                onPressed: () => setState(() => _category = null),
-              )
-            : null,
-      ),
-      body: narrow
-          ? (selected == null
-              ? _categoryList()
-              : _categoryBody(selected))
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 188,
-                  child: _categoryList(selected: selected),
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(child: _categoryBody(selected!)),
-              ],
-            ),
+        appBar: AppBar(
+          title: Text(selected == null
+              ? '設置'
+              : _categories.firstWhere((c) => c.$1 == selected).$2),
+          leading: narrow && selected != null
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                  onPressed: () => setState(() => _category = null),
+                )
+              : null,
+        ),
+        body: narrow
+            ? (selected == null ? _categoryList() : _categoryBody(selected))
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 188,
+                    child: _categoryList(selected: selected),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: _categoryBody(selected!)),
+                ],
+              ),
       ),
     );
   }
@@ -1032,7 +1032,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   List<Widget> _appearance(SettingsStore s) => [
-        _row('主題',
+        _row(
+            '主題',
             SegmentedButton<AppTheme>(
               showSelectedIcon: false,
               segments: const [
@@ -1042,7 +1043,8 @@ class _SettingsPageState extends State<SettingsPage> {
               selected: {s.theme},
               onSelectionChanged: (v) => s.theme = v.first,
             )),
-        _row('媒體庫樣式',
+        _row(
+            '媒體庫樣式',
             SegmentedButton<LibraryStyle>(
               showSelectedIcon: false,
               segments: const [
@@ -1065,7 +1067,8 @@ class _SettingsPageState extends State<SettingsPage> {
       ];
 
   List<Widget> _quality(SettingsStore s) => [
-        _row('畫質預設',
+        _row(
+            '畫質預設',
             SegmentedButton<QualityPreset>(
               showSelectedIcon: false,
               segments: const [
@@ -1077,22 +1080,34 @@ class _SettingsPageState extends State<SettingsPage> {
               selected: {s.qualityPreset},
               onSelectionChanged: (v) => s.qualityPreset = v.first,
             )),
-        _choiceRow('解碼方式', s.decodeMode, const [
-          ('auto', '自動硬解'),
-          ('force', '強制硬解'),
-          ('software', '軟解'),
-        ], (v) => s.decodeMode = v),
-        _choiceRow('縮放演算法', s.scaleAlgo, const [
-          ('bilinear', 'bilinear'),
-          ('spline36', 'spline36'),
-          ('ewa_lanczossharp', 'ewa_lanczossharp'),
-          ('ewa_lanczos', 'ewa_lanczos'),
-        ], (v) => s.scaleAlgo = v),
-        _choiceRow('HDR 色調映射', s.toneMapping, const [
-          ('bt.2390', 'BT.2390'),
-          ('mobius', 'Mobius'),
-          ('hable', 'Hable'),
-        ], (v) => s.toneMapping = v),
+        _choiceRow(
+            '解碼方式',
+            s.decodeMode,
+            const [
+              ('auto', '自動硬解'),
+              ('force', '強制硬解'),
+              ('software', '軟解'),
+            ],
+            (v) => s.decodeMode = v),
+        _choiceRow(
+            '縮放演算法',
+            s.scaleAlgo,
+            const [
+              ('bilinear', 'bilinear'),
+              ('spline36', 'spline36'),
+              ('ewa_lanczossharp', 'ewa_lanczossharp'),
+              ('ewa_lanczos', 'ewa_lanczos'),
+            ],
+            (v) => s.scaleAlgo = v),
+        _choiceRow(
+            'HDR 色調映射',
+            s.toneMapping,
+            const [
+              ('bt.2390', 'BT.2390'),
+              ('mobius', 'Mobius'),
+              ('hable', 'Hable'),
+            ],
+            (v) => s.toneMapping = v),
         _switchRow('去色帶', s.deband, (v) => s.deband = v),
         _switchRow('補幀（display-resample）', s.interpolation,
             (v) => s.interpolation = v),
@@ -1104,8 +1119,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
         if (Platform.isAndroid)
-          _switchRow('子母畫面', s.boolOf('pip', true),
-              (v) => s.setBool('pip', v)),
+          _switchRow('子母畫面', s.boolOf('pip', true), (v) => s.setBool('pip', v)),
         if (Platform.isWindows) ...[
           _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false), (v) {
             s.setBool('alwaysOnTop', v);
@@ -1138,8 +1152,8 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('gTap', v)),
         _switchRow('雙擊左右側快退 / 快進', s.boolOf('gDouble', true),
             (v) => s.setBool('gDouble', v)),
-        _switchRow('左右滑動調整進度', s.boolOf('gSeek', true),
-            (v) => s.setBool('gSeek', v)),
+        _switchRow(
+            '左右滑動調整進度', s.boolOf('gSeek', true), (v) => s.setBool('gSeek', v)),
         _switchRow('上下滑動亮度 / 音量', s.boolOf('gVolume', true),
             (v) => s.setBool('gVolume', v)),
         _switchRow('長按暫時倍速', s.boolOf('gLongPress', true),
@@ -1179,7 +1193,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
         ),
-        _row('更新通道',
+        _row(
+            '更新通道',
             SegmentedButton<UpdateChannel>(
               showSelectedIcon: false,
               segments: const [
@@ -1310,8 +1325,8 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _choiceRow(String title, String value,
-      List<(String, String)> options, ValueChanged<String> onChanged) {
+  Widget _choiceRow(String title, String value, List<(String, String)> options,
+      ValueChanged<String> onChanged) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
@@ -1322,7 +1337,10 @@ class _SettingsPageState extends State<SettingsPage> {
           underline: const SizedBox(),
           items: [
             for (final (v, label) in options)
-              DropdownMenuItem(value: v, alignment: Alignment.centerRight, child: Text(label)),
+              DropdownMenuItem(
+                  value: v,
+                  alignment: Alignment.centerRight,
+                  child: Text(label)),
           ],
           onChanged: (v) {
             if (v != null) onChanged(v);

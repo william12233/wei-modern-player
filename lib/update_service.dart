@@ -43,17 +43,15 @@ class UpdateService {
     final info = await PackageInfo.fromPlatform();
     final currentBuild = int.tryParse(info.buildNumber) ?? 0;
 
-    final res = await http
-        .get(
-          Uri.parse(
-              'https://api.github.com/repos/$_repo/releases?per_page=20'),
-          headers: {'Accept': 'application/vnd.github+json'},
-        )
-        .timeout(const Duration(seconds: 20));
+    final res = await http.get(
+      Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=20'),
+      headers: {'Accept': 'application/vnd.github+json'},
+    ).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
       throw HttpException('GitHub API ${res.statusCode}');
     }
-    final releases = (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
+    final releases =
+        (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
 
     for (final rel in releases) {
       if (rel['draft'] == true) continue;
@@ -63,7 +61,8 @@ class UpdateService {
       final tag = (rel['tag_name'] as String? ?? '').replaceFirst('v', '');
       if (!isNewer(tag, info.version, currentBuild)) continue;
 
-      final asset = _pickAsset((rel['assets'] as List).cast<Map<String, dynamic>>());
+      final asset =
+          _pickAsset((rel['assets'] as List).cast<Map<String, dynamic>>());
       if (asset == null) continue;
       return UpdateInfo(
         version: tag,
@@ -151,8 +150,7 @@ robocopy "$source" "$exeDir" /E /NFL /NDL /NJH /NJS | Out-Null
 Start-Process "$exeDir\\$exeName"
 Remove-Item \$MyInvocation.MyCommand.Path -Force
 ''');
-    await Process.start(
-        'powershell',
+    await Process.start('powershell',
         ['-NoProfile', '-WindowStyle', 'Hidden', '-File', script.path],
         mode: ProcessStartMode.detached);
     exit(0);
@@ -177,8 +175,8 @@ Remove-Item \$MyInvocation.MyCommand.Path -Force
   }
 
   /// Whether [remoteTag] is newer than the installed build.
-  static bool isNewer(String remoteTag, String currentVersion,
-      int currentBuild) {
+  static bool isNewer(
+      String remoteTag, String currentVersion, int currentBuild) {
     final remote = _parseVersion(remoteTag);
     final current = _parseVersion(currentVersion);
     final cmp = _compare(remote, current);

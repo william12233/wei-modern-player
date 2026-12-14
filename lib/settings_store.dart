@@ -59,15 +59,15 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  UpdateChannel get updateChannel =>
-      UpdateChannel.values.byName(_prefs.getString('updateChannel') ?? 'stable');
+  UpdateChannel get updateChannel => UpdateChannel.values
+      .byName(_prefs.getString('updateChannel') ?? 'stable');
   set updateChannel(UpdateChannel v) {
     _prefs.setString('updateChannel', v.name);
     notifyListeners();
   }
 
-  QualityPreset get qualityPreset =>
-      QualityPreset.values.byName(_prefs.getString('qualityPreset') ?? 'balanced');
+  QualityPreset get qualityPreset => QualityPreset.values
+      .byName(_prefs.getString('qualityPreset') ?? 'balanced');
   set qualityPreset(QualityPreset v) {
     _prefs.setString('qualityPreset', v.name);
     // A preset must actually change the pipeline, not just the label.
@@ -188,7 +188,7 @@ class SettingsStore extends ChangeNotifier {
 
   void clearResume(String path) {
     final map = resumePositions..remove(path);
-    _prefs.setStringList(
-        'resumePositions', map.entries.map((e) => '${e.key}|${e.value}').toList());
+    _prefs.setStringList('resumePositions',
+        map.entries.map((e) => '${e.key}|${e.value}').toList());
   }
 }

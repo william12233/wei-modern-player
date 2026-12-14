@@ -64,11 +64,9 @@ class _PlayerPageState extends State<PlayerPage> {
   int? _droppedFrames;
   double? _scrubRatio;
   int _lastSavedSecond = -1;
-  late int _index =
-      widget.queue.indexOf(widget.path).clamp(0, 1 << 30);
+  late int _index = widget.queue.indexOf(widget.path).clamp(0, 1 << 30);
   late String _currentPath = widget.path;
-  String get _currentTitle =>
-      _currentPath.split(Platform.pathSeparator).last;
+  String get _currentTitle => _currentPath.split(Platform.pathSeparator).last;
   bool get _hasQueue => widget.queue.length > 1;
   String? _gestureHint;
   double _dragStartX = 0;
@@ -115,8 +113,8 @@ class _PlayerPageState extends State<PlayerPage> {
         await _openAt(_index + 1, resume: false);
       }
     }));
-    _statsTimer = Timer.periodic(
-        const Duration(seconds: 2), (_) => _refreshStats());
+    _statsTimer =
+        Timer.periodic(const Duration(seconds: 2), (_) => _refreshStats());
     _start();
     _wake();
   }
@@ -220,8 +218,7 @@ class _PlayerPageState extends State<PlayerPage> {
     await platform.setProperty('deband-threshold', '35');
     await platform.setProperty(
         'video-sync', s.interpolation ? 'display-resample' : 'audio');
-    await platform.setProperty(
-        'interpolation', s.interpolation ? 'yes' : 'no');
+    await platform.setProperty('interpolation', s.interpolation ? 'yes' : 'no');
     if (s.interpolation) {
       await platform.setProperty('tscale', 'oversample');
     }
@@ -261,13 +258,14 @@ class _PlayerPageState extends State<PlayerPage> {
     if (Platform.isWindows) {
       await windowManager.setFullScreen(_fullscreen);
     } else if (_fullscreen) {
-      await SystemChrome.setEnabledSystemUIMode(
-          SystemUiMode.immersiveSticky);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       // Only rotate for landscape video; portrait stays portrait.
       final v = _player.state.videoParams;
       if ((v.dw ?? 0) > (v.dh ?? 0)) {
-        await SystemChrome.setPreferredOrientations(
-            [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight
+        ]);
       }
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -367,171 +365,174 @@ class _PlayerPageState extends State<PlayerPage> {
       autofocus: true,
       onKeyEvent: _onKey,
       child: Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Listener(
-                onPointerSignal: (event) {
-                  if (event is PointerScrollEvent && Platform.isWindows) {
-                    final vol = (_player.state.volume -
-                            event.scrollDelta.dy.sign * 5)
-                        .clamp(0, 100)
-                        .toDouble();
-                    _player.setVolume(vol);
-                    setState(() => _gestureHint = '音量 ${vol.round()}%');
-                    Future.delayed(const Duration(milliseconds: 800), () {
-                      if (mounted) setState(() => _gestureHint = null);
-                    });
-                    _wake();
-                  }
-                },
-                child: MouseRegion(
-                onHover: (_) => _wake(),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: s.boolOf('gTap', true) ? _toggleOverlay : null,
-                  onSecondaryTapDown: Platform.isWindows
-                      ? (d) => _showContextMenu(d.globalPosition)
-                      : null,
-                  onDoubleTapDown: s.boolOf('gDouble', true)
-                      ? (d) {
-                          final pos = _player.state.position;
-                          if (d.localPosition.dx < width * 0.4) {
-                            _player.seek(
-                                pos - const Duration(seconds: 10));
-                          } else if (d.localPosition.dx > width * 0.6) {
-                            _player.seek(
-                                pos + const Duration(seconds: 10));
-                          }
-                          _wake();
-                        }
-                      : null,
-                  onHorizontalDragStart: Platform.isAndroid &&
-                          s.boolOf('gSeek', true)
-                      ? (d) {
-                          _dragStartX = d.localPosition.dx;
-                          _dragStartPos = _player.state.position;
-                        }
-                      : null,
-                  onHorizontalDragUpdate: Platform.isAndroid &&
-                          s.boolOf('gSeek', true)
-                      ? (d) {
-                          final deltaSec =
-                              (d.localPosition.dx - _dragStartX) / width * 120;
-                          final target = _dragStartPos +
-                              Duration(seconds: deltaSec.round());
-                          setState(() => _gestureHint =
-                              '${deltaSec >= 0 ? '+' : ''}${deltaSec.round()}s  ${_fmt(target)}');
-                        }
-                      : null,
-                  onHorizontalDragEnd: Platform.isAndroid &&
-                          s.boolOf('gSeek', true)
-                      ? (_) {
-                          final hint = _gestureHint;
-                          if (hint != null) {
-                            final delta = int.tryParse(hint
-                                    .split('s')
-                                    .first
-                                    .replaceAll('+', '')) ??
-                                0;
-                            _player.seek(
-                                _dragStartPos + Duration(seconds: delta));
-                          }
-                          setState(() => _gestureHint = null);
-                          _wake();
-                        }
-                      : null,
-                  onVerticalDragUpdate: Platform.isAndroid &&
-                          s.boolOf('gVolume', true)
-                      ? (d) async {
-                          final dy = -d.delta.dy / 200;
-                          if (d.localPosition.dx < width / 2) {
-                            _brightness =
-                                (_brightness + dy).clamp(0.05, 1.0);
-                            try {
-                              await ScreenBrightness()
-                                  .setApplicationScreenBrightness(_brightness);
-                            } catch (_) {}
-                            if (mounted) {
-                              setState(() => _gestureHint =
-                                  '亮度 ${(_brightness * 100).round()}%');
-                            }
-                          } else {
-                            final vol = (_player.state.volume + dy * 100)
-                                .clamp(0, 100)
-                                .toDouble();
-                            _player.setVolume(vol);
-                            setState(() =>
-                                _gestureHint = '音量 ${vol.round()}%');
-                          }
-                        }
-                      : null,
-                  onVerticalDragEnd: (_) =>
-                      setState(() => _gestureHint = null),
-                  onLongPressStart: Platform.isAndroid &&
-                          s.boolOf('gLongPress', true)
-                      ? (_) {
-                          _longPressSpeed = true;
-                          _player.setRate(2.0);
-                          setState(() => _gestureHint = '2.0×');
-                        }
-                      : null,
-                  onLongPressEnd: (_) {
-                    if (_longPressSpeed) {
-                      _longPressSpeed = false;
-                      _player.setRate(_rate);
-                      setState(() => _gestureHint = null);
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Listener(
+                  onPointerSignal: (event) {
+                    if (event is PointerScrollEvent && Platform.isWindows) {
+                      final vol =
+                          (_player.state.volume - event.scrollDelta.dy.sign * 5)
+                              .clamp(0, 100)
+                              .toDouble();
+                      _player.setVolume(vol);
+                      setState(() => _gestureHint = '音量 ${vol.round()}%');
+                      Future.delayed(const Duration(milliseconds: 800), () {
+                        if (mounted) setState(() => _gestureHint = null);
+                      });
+                      _wake();
                     }
                   },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Video(controller: _controller, controls: NoVideoControls),
-                      if (_error != null)
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text('播放失敗：$_error',
-                                style: const TextStyle(
-                                    color: Colors.white70, fontSize: 13)),
-                          ),
-                        ),
-                      StreamBuilder<bool>(
-                        stream: _player.stream.buffering,
-                        builder: (_, snap) => (snap.data ?? false)
-                            ? const Center(
-                                child: CircularProgressIndicator(
-                                    color: Colors.white70))
-                            : const SizedBox.shrink(),
-                      ),
-                      if (_gestureHint != null)
-                        Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.black54,
-                              borderRadius: BorderRadius.circular(10),
+                  child: MouseRegion(
+                    onHover: (_) => _wake(),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: s.boolOf('gTap', true) ? _toggleOverlay : null,
+                      onSecondaryTapDown: Platform.isWindows
+                          ? (d) => _showContextMenu(d.globalPosition)
+                          : null,
+                      onDoubleTapDown: s.boolOf('gDouble', true)
+                          ? (d) {
+                              final pos = _player.state.position;
+                              if (d.localPosition.dx < width * 0.4) {
+                                _player.seek(pos - const Duration(seconds: 10));
+                              } else if (d.localPosition.dx > width * 0.6) {
+                                _player.seek(pos + const Duration(seconds: 10));
+                              }
+                              _wake();
+                            }
+                          : null,
+                      onHorizontalDragStart:
+                          Platform.isAndroid && s.boolOf('gSeek', true)
+                              ? (d) {
+                                  _dragStartX = d.localPosition.dx;
+                                  _dragStartPos = _player.state.position;
+                                }
+                              : null,
+                      onHorizontalDragUpdate:
+                          Platform.isAndroid && s.boolOf('gSeek', true)
+                              ? (d) {
+                                  final deltaSec =
+                                      (d.localPosition.dx - _dragStartX) /
+                                          width *
+                                          120;
+                                  final target = _dragStartPos +
+                                      Duration(seconds: deltaSec.round());
+                                  setState(() => _gestureHint =
+                                      '${deltaSec >= 0 ? '+' : ''}${deltaSec.round()}s  ${_fmt(target)}');
+                                }
+                              : null,
+                      onHorizontalDragEnd: Platform.isAndroid &&
+                              s.boolOf('gSeek', true)
+                          ? (_) {
+                              final hint = _gestureHint;
+                              if (hint != null) {
+                                final delta = int.tryParse(hint
+                                        .split('s')
+                                        .first
+                                        .replaceAll('+', '')) ??
+                                    0;
+                                _player.seek(
+                                    _dragStartPos + Duration(seconds: delta));
+                              }
+                              setState(() => _gestureHint = null);
+                              _wake();
+                            }
+                          : null,
+                      onVerticalDragUpdate: Platform.isAndroid &&
+                              s.boolOf('gVolume', true)
+                          ? (d) async {
+                              final dy = -d.delta.dy / 200;
+                              if (d.localPosition.dx < width / 2) {
+                                _brightness =
+                                    (_brightness + dy).clamp(0.05, 1.0);
+                                try {
+                                  await ScreenBrightness()
+                                      .setApplicationScreenBrightness(
+                                          _brightness);
+                                } catch (_) {}
+                                if (mounted) {
+                                  setState(() => _gestureHint =
+                                      '亮度 ${(_brightness * 100).round()}%');
+                                }
+                              } else {
+                                final vol = (_player.state.volume + dy * 100)
+                                    .clamp(0, 100)
+                                    .toDouble();
+                                _player.setVolume(vol);
+                                setState(
+                                    () => _gestureHint = '音量 ${vol.round()}%');
+                              }
+                            }
+                          : null,
+                      onVerticalDragEnd: (_) =>
+                          setState(() => _gestureHint = null),
+                      onLongPressStart:
+                          Platform.isAndroid && s.boolOf('gLongPress', true)
+                              ? (_) {
+                                  _longPressSpeed = true;
+                                  _player.setRate(2.0);
+                                  setState(() => _gestureHint = '2.0×');
+                                }
+                              : null,
+                      onLongPressEnd: (_) {
+                        if (_longPressSpeed) {
+                          _longPressSpeed = false;
+                          _player.setRate(_rate);
+                          setState(() => _gestureHint = null);
+                        }
+                      },
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Video(
+                              controller: _controller,
+                              controls: NoVideoControls),
+                          if (_error != null)
+                            Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text('播放失敗：$_error',
+                                    style: const TextStyle(
+                                        color: Colors.white70, fontSize: 13)),
+                              ),
                             ),
-                            child: Text(_gestureHint!,
-                                style: const TextStyle(
-                                    color: Colors.white, fontSize: 14)),
+                          StreamBuilder<bool>(
+                            stream: _player.stream.buffering,
+                            builder: (_, snap) => (snap.data ?? false)
+                                ? const Center(
+                                    child: CircularProgressIndicator(
+                                        color: Colors.white70))
+                                : const SizedBox.shrink(),
                           ),
-                        ),
-                      RepaintBoundary(child: _topBar()),
-                      RepaintBoundary(child: _bottomBar(narrow)),
-                    ],
+                          if (_gestureHint != null)
+                            Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(_gestureHint!,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 14)),
+                              ),
+                            ),
+                          RepaintBoundary(child: _topBar()),
+                          RepaintBoundary(child: _bottomBar(narrow)),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                ),
               ),
-            ),
-            if (!_fullscreen) _infoRow(context),
-          ],
+              if (!_fullscreen) _infoRow(context),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -557,7 +558,9 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
             child: Row(
               children: [
-                _bareIcon(Icons.arrow_back_ios_new, label: '返回', size: 18,
+                _bareIcon(Icons.arrow_back_ios_new,
+                    label: '返回',
+                    size: 18,
                     onTap: () => Navigator.of(context).maybePop()),
                 const SizedBox(width: 10),
                 Expanded(
@@ -626,7 +629,8 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                       if (!narrow) ...[
                         if (_hasQueue)
-                          _bareIcon(Icons.skip_previous, label: '上一部', onTap: () {
+                          _bareIcon(Icons.skip_previous, label: '上一部',
+                              onTap: () {
                             if (_index > 0) _openAt(_index - 1, resume: true);
                             _wake();
                           }),
@@ -635,7 +639,8 @@ class _PlayerPageState extends State<PlayerPage> {
                               const Duration(seconds: 10));
                           _wake();
                         }),
-                        _bareIcon(Icons.forward_10, label: '快進 10 秒', onTap: () {
+                        _bareIcon(Icons.forward_10, label: '快進 10 秒',
+                            onTap: () {
                           _player.seek(_player.state.position +
                               const Duration(seconds: 10));
                           _wake();
@@ -651,35 +656,37 @@ class _PlayerPageState extends State<PlayerPage> {
                           stream: _player.stream.volume,
                           builder: (_, snap) {
                             final vol = snap.data ?? _player.state.volume;
-                            return Row(mainAxisSize: MainAxisSize.min, children: [
-                              _bareIcon(
-                                  vol <= 0
-                                      ? Icons.volume_off
-                                      : Icons.volume_up,
-                                  label: vol <= 0 ? '取消靜音' : '靜音',
-                                  onTap: () {
+                            return Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _bareIcon(
+                                      vol <= 0
+                                          ? Icons.volume_off
+                                          : Icons.volume_up,
+                                      label: vol <= 0 ? '取消靜音' : '靜音',
+                                      onTap: () {
                                     _player.setVolume(vol <= 0 ? 100 : 0);
                                     _wake();
                                   }),
-                              SizedBox(
-                                width: 62,
-                                child: SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    trackHeight: 3,
-                                    thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 5),
+                                  SizedBox(
+                                    width: 62,
+                                    child: SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        trackHeight: 3,
+                                        thumbShape: const RoundSliderThumbShape(
+                                            enabledThumbRadius: 5),
+                                      ),
+                                      child: Slider(
+                                        value: vol.clamp(0, 100),
+                                        max: 100,
+                                        onChanged: (v) {
+                                          _player.setVolume(v);
+                                          _wake();
+                                        },
+                                      ),
+                                    ),
                                   ),
-                                  child: Slider(
-                                    value: vol.clamp(0, 100),
-                                    max: 100,
-                                    onChanged: (v) {
-                                      _player.setVolume(v);
-                                      _wake();
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ]);
+                                ]);
                           },
                         ),
                       ],
@@ -687,18 +694,20 @@ class _PlayerPageState extends State<PlayerPage> {
                       const Spacer(),
                       // Right group: always pinned right, one row.
                       _speedButton(),
-                      _bareIcon(Icons.closed_caption_outlined, label: '字幕',
+                      _bareIcon(Icons.closed_caption_outlined,
+                          label: '字幕',
                           onTap: () => _showTrackMenu(subtitle: true)),
-                      _bareIcon(Icons.audiotrack_outlined, label: '音軌',
+                      _bareIcon(Icons.audiotrack_outlined,
+                          label: '音軌',
                           onTap: () => _showTrackMenu(subtitle: false)),
-                      _bareIcon(Icons.image_outlined, label: '畫質',
-                          onTap: _showQualityMenu),
+                      _bareIcon(Icons.image_outlined,
+                          label: '畫質', onTap: _showQualityMenu),
                       if (_hasQueue)
-                        _bareIcon(Icons.playlist_play, label: '播放佇列',
-                            onTap: _showQueueMenu),
+                        _bareIcon(Icons.playlist_play,
+                            label: '播放佇列', onTap: _showQueueMenu),
                       if (!narrow && Platform.isAndroid)
-                        _bareIcon(Icons.picture_in_picture_alt_outlined, label: '子母畫面',
-                            onTap: _togglePip),
+                        _bareIcon(Icons.picture_in_picture_alt_outlined,
+                            label: '子母畫面', onTap: _togglePip),
                       _bareIcon(
                           _fullscreen
                               ? Icons.fullscreen_exit
@@ -728,8 +737,7 @@ class _PlayerPageState extends State<PlayerPage> {
         return SliderTheme(
           data: SliderTheme.of(context).copyWith(
             trackHeight: 4,
-            thumbShape:
-                const RoundSliderThumbShape(enabledThumbRadius: 6),
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
             overlayShape: SliderComponentShape.noOverlay,
           ),
           child: Slider(
@@ -829,8 +837,7 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
           if (_hwdecCurrent != null && _hwdecCurrent!.isNotEmpty)
-            Text(
-                '解碼 ${_hwdecCurrent == 'no' ? '軟解' : _hwdecCurrent}  ',
+            Text('解碼 ${_hwdecCurrent == 'no' ? '軟解' : _hwdecCurrent}  ',
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 11)),
@@ -851,8 +858,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (platform is! NativePlayer) return;
     try {
       final count = int.tryParse(await platform.getProperty('chapters')) ?? 0;
-      final current =
-          int.tryParse(await platform.getProperty('chapter')) ?? -1;
+      final current = int.tryParse(await platform.getProperty('chapter')) ?? -1;
       if (count == 0) {
         if (mounted) setState(() => _gestureHint = '沒有章節');
       } else {
@@ -898,8 +904,8 @@ class _PlayerPageState extends State<PlayerPage> {
     _wake();
     await showModalBottomSheet<void>(
       context: context,
-      constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
       builder: (_) => SafeArea(
         child: ListView.builder(
           shrinkWrap: true,
@@ -980,8 +986,8 @@ class _PlayerPageState extends State<PlayerPage> {
     const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final picked = await showModalBottomSheet<double>(
       context: context,
-      constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
       builder: (_) => SafeArea(
         child: GridView.count(
           crossAxisCount: 3,
@@ -991,9 +997,9 @@ class _PlayerPageState extends State<PlayerPage> {
             for (final r in rates)
               ListTile(
                 leading: Icon(Icons.check,
-                    size: 16,
-                    color: r == _rate ? null : Colors.transparent),
-                title: Text('${r.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '')}×'),
+                    size: 16, color: r == _rate ? null : Colors.transparent),
+                title: Text(
+                    '${r.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '')}×'),
                 onTap: () => Navigator.pop(context, r),
               ),
           ],
@@ -1012,8 +1018,8 @@ class _PlayerPageState extends State<PlayerPage> {
     _wake();
     await showModalBottomSheet<void>(
       context: context,
-      constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
       builder: (_) => SafeArea(
         child: StreamBuilder<Tracks>(
           stream: _player.stream.tracks,
@@ -1027,8 +1033,7 @@ class _PlayerPageState extends State<PlayerPage> {
             }
 
             final items = subtitle ? tracks.subtitle : tracks.audio;
-            final currentId =
-                subtitle ? current.subtitle.id : current.audio.id;
+            final currentId = subtitle ? current.subtitle.id : current.audio.id;
             return ListView(
               shrinkWrap: true,
               children: [
@@ -1036,8 +1041,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   title: Text(subtitle ? '字幕' : '音軌',
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
-                if (items.length <= 2)
-                  const ListTile(title: Text('沒有其他軌道')),
+                if (items.length <= 2) const ListTile(title: Text('沒有其他軌道')),
                 if (subtitle)
                   ListTile(
                     leading: const Icon(Icons.folder_open_outlined, size: 18),
@@ -1051,9 +1055,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   ListTile(
                     leading: Icon(Icons.check,
                         size: 16,
-                        color: t.id == currentId
-                            ? null
-                            : Colors.transparent),
+                        color: t.id == currentId ? null : Colors.transparent),
                     title: Text(label(t)),
                     onTap: () async {
                       if (subtitle) {
@@ -1078,8 +1080,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final s = widget.settings;
     await showModalBottomSheet<void>(
       context: context,
-      constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+      constraints:
+          BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -1096,9 +1098,8 @@ class _PlayerPageState extends State<PlayerPage> {
               ListTile(
                 leading: Icon(Icons.check,
                     size: 16,
-                    color: s.qualityPreset == preset
-                        ? null
-                        : Colors.transparent),
+                    color:
+                        s.qualityPreset == preset ? null : Colors.transparent),
                 title: Text(label),
                 onTap: () {
                   s.qualityPreset = preset;
@@ -1107,8 +1108,8 @@ class _PlayerPageState extends State<PlayerPage> {
                 },
               ),
             const ListTile(
-                title: Text('解碼',
-                    style: TextStyle(fontWeight: FontWeight.w700))),
+                title:
+                    Text('解碼', style: TextStyle(fontWeight: FontWeight.w700))),
             for (final (mode, label) in [
               ('auto', '自動硬解'),
               ('force', '強制硬解'),

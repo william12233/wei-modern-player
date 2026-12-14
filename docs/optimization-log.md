@@ -103,3 +103,6 @@
 ## 紀錄管理
 - 長按移除單筆、右上角清除全部（確認彈窗）。
 - 驗證：analyze No issues、test 全過。
+
+## 格式化
+- dart format 全專案，analyze/test 仍全過。
