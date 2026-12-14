@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WMP — Wei Modern Player UI</title>
+<style>
+/* ============ Design tokens ============
+   Shape: rounded rectangles only. No pills/capsules.
+   radius: card 14 / control 8 / chip 6 / segmented 9+6
+   Type: base 13.5px, small delicate controls (32px)   */
+:root{
+  --bg:#14161a; --sidebar:#191c21; --surface:#1e2229; --surface2:#262c36;
+  --line:#2e3540; --text:#eceef2; --muted:#9aa3b2; --faint:#6b7484;
+  --accent:#d8dee8; --accent-text:#171a1f; --accent-soft:rgba(216,222,232,.12);
+  --radius-card:14px; --radius-ctl:8px; --radius-chip:6px;
+  --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+body.gold{
+  --bg:#0e0d0b; --sidebar:#14120e; --surface:#1b1914; --surface2:#262218;
+  --line:#37301f; --text:#f5eedc; --muted:#b3a888; --faint:#857a5c;
+  --accent:#d9b36a; --accent-text:#1a1508; --accent-soft:rgba(217,179,106,.14);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;
+  background:var(--bg); color:var(--text); font-size:13.5px; line-height:1.5;
+  -webkit-font-smoothing:antialiased; transition:background .25s,color .25s;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select{font:inherit;color:var(--text)}
+svg.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg.ic.fill{fill:currentColor;stroke:none}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--surface2);border-radius:5px;border:2px solid var(--bg)}
+
+/* ---------- App shell ---------- */
+.app{display:grid;grid-template-columns:204px 1fr;min-height:100vh}
+.sidebar{background:var(--sidebar);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.logo{display:flex;align-items:center;gap:10px;padding:2px 8px 16px}
+.logo-mark{width:30px;height:30px;border-radius:9px;background:var(--accent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;letter-spacing:.02em}
+.logo-name{font-weight:700;font-size:14px;line-height:1.25}
+.logo-sub{color:var(--faint);font-size:11px}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:var(--radius-ctl);color:var(--muted);font-size:13px}
+.nav-item:hover{background:var(--surface);color:var(--text)}
+.nav-item.on{background:var(--surface2);color:var(--text);font-weight:600}
+.side-foot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line)}
+.side-foot .lbl{color:var(--faint);font-size:11px;margin-bottom:7px}
+.theme-switch{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.theme-switch button{padding:6px 4px;border:1px solid var(--line);border-radius:var(--radius-ctl);font-size:12px;color:var(--muted);background:var(--surface)}
+.theme-switch button.on{border-color:var(--accent);color:var(--text);background:var(--accent-soft);font-weight:600}
+.ver{color:var(--faint);font-size:11px;margin-top:12px}
+
+.main{padding:22px 28px 40px;max-width:1180px;width:100%;margin:0 auto}
+.topbar{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.topbar h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.01em}
+.topbar .sub{color:var(--muted);font-size:12.5px;margin-top:1px}
+.sp{flex:1}
+.search{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:0 11px;height:34px;width:230px;color:var(--faint)}
+.search input{background:none;border:0;outline:0;width:100%;font-size:13px}
+.search input::placeholder{color:var(--faint)}
+.btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:var(--radius-ctl);border:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--surface2)}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.sm{height:30px;padding:0 11px;font-size:12.5px}
+.page{display:none}.page.on{display:block;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+h2.sec{font-size:14.5px;font-weight:700;margin:26px 0 12px}
+h2.sec:first-child{margin-top:0}
+.muted{color:var(--muted)} .small{font-size:12px}
+
+/* segmented: rounded rect container, rounded rect segments (not pill) */
+.seg{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
+.seg button{padding:5px 13px;border-radius:6px;font-size:12.5px;color:var(--muted)}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--surface2);color:var(--text);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+select{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-ctl);height:32px;padding:0 8px;font-size:12.5px;outline:0}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--line);border-radius:var(--radius-chip);font-size:11px;color:var(--muted);background:var(--surface);white-space:nowrap}
+
+/* ---------- Library ---------- */
+.hero{position:relative;border-radius:var(--radius-card);overflow:hidden;border:1px solid var(--line);min-height:210px;display:flex;align-items:flex-end;
+  background:radial-gradient(90% 130% at 78% 8%,#5a4630 0%,#2c2115 46%,#171310 100%)}
+body:not(.gold) .hero{background:radial-gradient(90% 130% at 78% 8%,#45536a 0%,#232b38 46%,#14181f 100%)}
+.hero-body{position:relative;padding:22px 24px;width:100%}
+.hero .kicker{font-size:11.5px;color:var(--muted);letter-spacing:.14em;margin-bottom:6px}
+.hero h3{margin:0 0 6px;font-size:24px;font-weight:700}
+.hero .meta{color:var(--muted);font-size:12.5px;margin-bottom:14px}
+.hero .rowline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mini-progress{height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden}
+.mini-progress i{display:block;height:100%;background:var(--accent);border-radius:2px}
+.hero .mini-progress{width:220px}
+.filter-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:16px}
+.poster-card{cursor:pointer}
+.poster{position:relative;aspect-ratio:2/3;border-radius:12px;border:1px solid var(--line);overflow:hidden;display:flex;align-items:flex-end;padding:12px;transition:transform .15s,box-shadow .15s}
+.poster-card:hover .poster{transform:translateY(-3px);box-shadow:var(--shadow)}
+.poster .art{position:absolute;inset:0}
+.poster .big{position:relative;font-size:30px;font-weight:800;opacity:.92;line-height:1.15;text-shadow:0 2px 14px rgba(0,0,0,.5)}
+.poster .badge{position:absolute;top:9px;left:9px;z-index:2;padding:2px 7px;border-radius:5px;background:rgba(0,0,0,.55);color:#fff;font-size:10.5px;font-weight:600;backdrop-filter:blur(4px)}
+.poster .pbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.25);z-index:2}
+.poster .pbar i{display:block;height:100%;background:var(--accent)}
+.poster-card .t{font-weight:600;font-size:13px;margin-top:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poster-card .m{color:var(--muted);font-size:11.5px;margin-top:1px}
+.list-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);overflow:hidden}
+.row-item{display:flex;align-items:center;gap:13px;padding:11px 16px;border-bottom:1px solid var(--line)}
+.row-item:last-child{border-bottom:0}
+.row-item:hover{background:var(--surface2)}
+.thumb{width:62px;height:36px;border-radius:7px;flex:none;border:1px solid var(--line)}
+.row-item .t{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-item .m{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-item .dur{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.icon-btn{width:30px;height:30px;border-radius:var(--radius-ctl);display:inline-flex;align-items:center;justify-content:center;color:var(--muted);flex:none}
+.icon-btn:hover{background:var(--surface2);color:var(--text)}
+
+/* ---------- Player ---------- */
+.player-layout{display:grid;grid-template-columns:1fr 292px;gap:18px;align-items:start}
+.stage{position:relative;aspect-ratio:16/9;border-radius:var(--radius-card);overflow:hidden;background:#000;border:1px solid var(--line);user-select:none}
+.stage .scene{position:absolute;inset:0;
+  background:
+    radial-gradient(70% 55% at 72% 26%,rgba(255,214,160,.5),rgba(255,214,160,0) 60%),
+    linear-gradient(180deg,#3d4c63 0%,#6d7d94 34%,#a8a49b 52%,#4c4438 68%,#191611 100%)}
+body.gold .stage .scene{background:
+    radial-gradient(70% 55% at 72% 26%,rgba(255,206,140,.55),rgba(255,206,140,0) 60%),
+    linear-gradient(180deg,#4a3a26 0%,#7d6440 36%,#b39b72 54%,#54432c 70%,#171208 100%)}
+.stage .scene:after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(0,0,0,.55) 100%)}
+.stage.hide-ui{cursor:none}
+.overlay{position:absolute;left:0;right:0;z-index:5;opacity:1;transition:opacity .25s,transform .25s}
+.stage.hide-ui .overlay{opacity:0;pointer-events:none}
+.overlay.top{top:0;padding:14px 16px 26px;background:linear-gradient(180deg,rgba(0,0,0,.62),transparent);display:flex;align-items:flex-start;gap:11px}
+.stage.hide-ui .overlay.top{transform:translateY(-6px)}
+.overlay .back{width:32px;height:32px;border-radius:var(--radius-ctl);display:flex;align-items:center;justify-content:center;color:#fff;background:rgba(255,255,255,.1)}
+.overlay .back:hover{background:rgba(255,255,255,.2)}
+.ov-title{color:#fff;font-weight:600;font-size:14.5px;line-height:1.3;text-shadow:0 1px 8px rgba(0,0,0,.6)}
+.ov-meta{color:rgba(255,255,255,.72);font-size:11.5px;margin-top:1px}
+.ov-chip{padding:2px 8px;border-radius:var(--radius-chip);background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:11px;font-weight:600;white-space:nowrap}
+.overlay.bottom{bottom:0;padding:30px 16px 10px;background:linear-gradient(0deg,rgba(0,0,0,.72),transparent)}
+.stage.hide-ui .overlay.bottom{transform:translateY(6px)}
+/* progress inside the auto-hiding overlay bar */
+.seek{position:relative;height:18px;display:flex;align-items:center;cursor:pointer}
+.seek .track{position:relative;width:100%;height:4px;border-radius:2px;background:rgba(255,255,255,.3);transition:height .12s}
+.seek:hover .track{height:6px}
+.seek .buffered{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:rgba(255,255,255,.45)}
+.seek .played{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--accent)}
+.seek .knob{position:absolute;top:50%;width:12px;height:12px;border-radius:4px;background:#fff;transform:translate(-50%,-50%);box-shadow:0 1px 6px rgba(0,0,0,.55);opacity:0;transition:opacity .12s}
+.seek:hover .knob,.seek.dragging .knob{opacity:1}
+.seek .chapter{position:absolute;top:50%;width:3px;height:3px;border-radius:1px;background:rgba(0,0,0,.65);transform:translate(-50%,-50%)}
+.seek-tip{position:absolute;bottom:22px;transform:translateX(-50%);background:rgba(10,10,12,.88);color:#fff;font-size:11.5px;padding:3px 8px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .12s;font-variant-numeric:tabular-nums;white-space:nowrap}
+.seek:hover .seek-tip{opacity:1}
+.controls{display:flex;align-items:center;gap:4px;margin-top:2px}
+.ctl{height:32px;min-width:32px;padding:0 7px;border-radius:var(--radius-ctl);display:inline-flex;align-items:center;justify-content:center;gap:5px;color:#fff;font-size:12.5px;font-weight:500}
+.ctl:hover{background:rgba(255,255,255,.14)}
+.ctl.on{background:rgba(255,255,255,.2)}
+.ctl .ic{width:17px;height:17px}
+.time{color:rgba(255,255,255,.88);font-size:12px;font-variant-numeric:tabular-nums;padding:0 6px;white-space:nowrap}
+.time b{color:#fff;font-weight:600}
+.vol{display:flex;align-items:center;gap:2px}
+.vol input[type=range]{width:62px}
+input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;background:var(--surface2);outline:0;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:4px;background:var(--accent);border:0;box-shadow:0 1px 5px rgba(0,0,0,.4)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:4px;background:var(--accent);border:0}
+.vol input[type=range]{background:rgba(255,255,255,.35)}
+.vol input[type=range]::-webkit-slider-thumb{background:#fff;width:11px;height:11px;border-radius:3px}
+.center-flash{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0}
+.center-flash.show{animation:flash .45s ease}
+.center-flash .disc{width:58px;height:58px;border-radius:16px;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center}
+.center-flash .ic{width:24px;height:24px}
+@keyframes flash{0%{opacity:0;transform:scale(.92)}25%{opacity:1}100%{opacity:0;transform:scale(1.06)}}
+.seek-hint{position:absolute;top:50%;transform:translateY(-50%);z-index:4;background:rgba(0,0,0,.55);color:#fff;font-size:12.5px;font-weight:600;padding:8px 13px;border-radius:10px;opacity:0;pointer-events:none}
+.seek-hint.show{animation:flash .6s ease}
+.seek-hint.left{left:12%}.seek-hint.right{right:12%}
+/* popover menus inside player */
+.pop{position:absolute;right:14px;bottom:64px;z-index:8;min-width:196px;background:rgba(22,24,29,.96);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:6px;box-shadow:var(--shadow);display:none;backdrop-filter:blur(10px)}
+.pop.on{display:block;animation:fade .15s ease}
+.pop h4{margin:6px 10px 5px;font-size:11px;color:rgba(255,255,255,.55);font-weight:600;letter-spacing:.08em}
+.pop button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:7px 10px;border-radius:7px;color:#eef0f4;font-size:12.5px}
+.pop button:hover{background:rgba(255,255,255,.1)}
+.pop button .check{width:15px;color:var(--accent);opacity:0}
+.pop button.sel .check{opacity:1}
+.pop button .hint{margin-left:auto;color:rgba(255,255,255,.5);font-size:11px}
+.info-row{display:flex;align-items:flex-start;gap:12px;margin-top:16px;flex-wrap:wrap}
+.info-row h3{margin:0;font-size:17px;font-weight:700}
+.queue-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);overflow:hidden}
+.queue-head{display:flex;align-items:center;padding:13px 16px 10px}
+.queue-head .t{font-weight:700;font-size:13.5px}
+.q-item{display:flex;gap:11px;align-items:center;padding:9px 14px;cursor:pointer;border-top:1px solid var(--line)}
+.q-item:hover{background:var(--surface2)}
+.q-item.playing{background:var(--accent-soft)}
+.q-thumb{width:56px;height:32px;border-radius:6px;flex:none;border:1px solid var(--line);position:relative}
+.q-item .t{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.q-item .m{font-size:11px;color:var(--muted)}
+.eq{display:flex;gap:2px;align-items:flex-end;height:12px}
+.eq i{width:3px;background:var(--accent);border-radius:1px;animation:eq 0.9s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.25s}.eq i:nth-child(3){animation-delay:.5s}
+@keyframes eq{0%,100%{height:4px}50%{height:12px}}
+
+/* ---------- Settings ---------- */
+.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);padding:18px}
+.card h3{margin:0 0 3px;font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+.card .desc{color:var(--muted);font-size:12px;margin-bottom:14px}
+.set-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.set-row:first-of-type{border-top:0}
+.set-row .lab{flex:1;min-width:0}
+.set-row .lab .t{font-size:13px;font-weight:550}
+.set-row .lab .d{font-size:11.5px;color:var(--muted);margin-top:1px}
+.set-row input[type=range]{width:130px}
+.val{font-size:12px;color:var(--muted);width:38px;text-align:right;font-variant-numeric:tabular-nums}
+/* toggle: rounded-rect track + rounded-rect knob (not pill) */
+.toggle{width:40px;height:23px;border-radius:7px;background:var(--surface2);border:1px solid var(--line);position:relative;flex:none;transition:background .15s}
+.toggle:after{content:"";position:absolute;left:3px;top:3px;width:15px;height:15px;border-radius:5px;background:var(--muted);transition:left .15s,background .15s}
+.toggle.on{background:var(--accent);border-color:var(--accent)}
+.toggle.on:after{left:20px;background:var(--accent-text)}
+.theme-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.theme-card{border:1px solid var(--line);border-radius:12px;padding:11px;text-align:left;background:var(--bg)}
+.theme-card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.theme-card .sw{display:flex;gap:5px;margin-bottom:9px}
+.theme-card .sw i{height:26px;flex:1;border-radius:6px;border:1px solid rgba(128,128,128,.3)}
+.theme-card .t{font-size:12.5px;font-weight:600}
+.theme-card .d{font-size:11px;color:var(--muted)}
+.stat-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
+kbd{background:var(--surface2);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:2px 8px;font-size:11.5px;font-family:inherit;min-width:30px;text-align:center;display:inline-block}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:var(--surface2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 16px;font-size:13px;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:.22s;z-index:50}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- Responsive: same UI, narrow = Android ---------- */
+@media(max-width:1020px){.player-layout{grid-template-columns:1fr}}
+@media(max-width:820px){
+  .app{grid-template-columns:1fr}
+  .sidebar{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;flex-direction:row;align-items:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);z-index:40;gap:2px}
+  .logo,.side-foot{display:none}
+  .nav-item{flex-direction:column;gap:3px;font-size:11px;padding:7px 4px;text-align:center}
+  .main{padding:16px 16px 96px}
+  .search{width:150px}
+  .settings-grid{grid-template-columns:1fr}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:12px}
+  .vol input[type=range]{display:none}
+  .ctl.hide-narrow{display:none}
+  .hero h3{font-size:20px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-lib" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4v16"/></symbol>
+  <symbol id="i-play-sq" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14M19 5.5v13L9.5 12z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14M5 5.5v13L14.5 12z"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17.5 10.2a2.4 2.4 0 1 0 0 3.6"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M4 10v4M8.5 7v10M13 4.5v15M17.5 8v8M21 10.5v3"/></symbol>
+  <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="12" y="12" width="6.5" height="4.5" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5L19.5 6.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5C6 16.5 3.5 13.3 3.5 9.9A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 3.3c0 3.4-2.5 6.6-8.5 10.6z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="8" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-drag" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4.5"/><path d="M3.5 19h17"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- Sidebar / bottom nav -->
+  <aside class="sidebar">
+    <div class="logo">
+      <div class="logo-mark">WMP</div>
+      <div><div class="logo-name">Wei Modern Player</div><div class="logo-sub">Windows · Android</div></div>
+    </div>
+    <button class="nav-item on" data-page="library"><svg class="ic"><use href="#i-lib"/></svg>媒體庫</button>
+    <button class="nav-item" data-page="player"><svg class="ic"><use href="#i-play-sq"/></svg>播放器</button>
+    <button class="nav-item" data-page="playlist"><svg class="ic"><use href="#i-list"/></svg>播放清單</button>
+    <button class="nav-item" data-page="settings"><svg class="ic"><use href="#i-gear"/></svg>設置</button>
+    <div class="side-foot">
+      <div class="lbl">主題</div>
+      <div class="theme-switch">
+        <button data-theme="" class="on">石墨柔和</button>
+        <button data-theme="gold">影院黑金</button>
+      </div>
+      <div class="ver">WMP 0.1.0 · libmpv 核心</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 id="page-title">媒體庫</h1>
+        <div class="sub" id="page-sub">本機與已加入的媒體</div>
+      </div>
+      <div class="sp"></div>
+      <label class="search"><svg class="ic"><use href="#i-search"/></svg><input id="search" placeholder="搜尋媒體"></label>
+      <button class="btn primary" onclick="toast('開啟檔案：Windows 支援拖放，Android 走系統檔案選擇器')"><svg class="ic"><use href="#i-folder"/></svg>開啟檔案</button>
+    </div>
+
+    <!-- ===== Library ===== -->
+    <section class="page on" id="page-library">
+      <div class="hero">
+        <div class="hero-body">
+          <div class="kicker">繼續觀看</div>
+          <h3>沙丘：第二部</h3>
+          <div class="meta">2024 · 科幻 · 4K HEVC 10-bit · HDR · 多音軌 · ASS 字幕</div>
+          <div class="rowline">
+            <button class="btn primary" onclick="go('player')"><svg class="ic fill"><use href="#i-play"/></svg>繼續播放</button>
+            <div class="mini-progress"><i style="width:38%"></i></div>
+            <span class="small muted">剩 1 小時 44 分</span>
+          </div>
+        </div>
+      </div>
+
+      <h2 class="sec">媒體庫</h2>
+      <div class="filter-row">
+        <div class="seg" data-seg>
+          <button class="on">全部</button><button>電影</button><button>劇集</button><button>動畫</button><button>音樂</button>
+        </div>
+        <div class="sp"></div>
+        <select aria-label="排序"><option>最近加入</option><option>名稱</option><option>年份</option><option>時長</option></select>
+      </div>
+      <div style="height:16px"></div>
+      <div class="grid" id="poster-grid"></div>
+
+      <h2 class="sec">最近播放</h2>
+      <div class="list-card" id="recent-list"></div>
+    </section>
+
+    <!-- ===== Player ===== -->
+    <section class="page" id="page-player">
+      <div class="player-layout">
+        <div>
+          <div class="stage" id="stage">
+            <div class="scene"></div>
+            <div class="center-flash" id="flash"><div class="disc"><svg class="ic fill" id="flash-icon"><use href="#i-play"/></svg></div></div>
+            <div class="seek-hint left" id="hint-left">-10 秒</div>
+            <div class="seek-hint right" id="hint-right">+10 秒</div>
+
+            <!-- top overlay -->
+            <div class="overlay top">
+              <button class="back" onclick="go('library')" aria-label="返回"><svg class="ic"><use href="#i-back"/></svg></button>
+              <div>
+                <div class="ov-title">沙丘：第二部</div>
+                <div class="ov-meta">Dune.Part.Two.2024.2160p.HEVC.mkv</div>
+              </div>
+              <div class="sp"></div>
+              <span class="ov-chip" id="decode-chip">硬解 · D3D11VA</span>
+              <span class="ov-chip">4K HDR</span>
+            </div>
+
+            <!-- popovers -->
+            <div class="pop" id="pop-speed">
+              <h4>播放速度</h4>
+              <div data-menu="speed"></div>
+            </div>
+            <div class="pop" id="pop-subtitle">
+              <h4>字幕</h4>
+              <div data-menu="subtitle"></div>
+              <h4>音軌</h4>
+              <div data-menu="audio"></div>
+            </div>
+            <div class="pop" id="pop-quality">
+              <h4>畫質預設</h4>
+              <div data-menu="quality"></div>
+              <h4>解碼</h4>
+              <div data-menu="decode"></div>
+            </div>
+
+            <!-- bottom overlay: progress + all controls live here, auto-hides -->
+            <div class="overlay bottom">
+              <div class="seek" id="seek">
+                <div class="seek-tip" id="seek-tip">42:18</div>
+                <div class="track">
+                  <div class="buffered" style="width:64%"></div>
+                  <div class="played" id="played"></div>
+                  <span class="chapter" style="left:18%"></span>
+                  <span class="chapter" style="left:41%"></span>
+                  <span class="chapter" style="left:67%"></span>
+                  <span class="chapter" style="left:86%"></span>
+                  <div class="knob" id="knob"></div>
+                </div>
+              </div>
+              <div class="controls">
+                <button class="ctl" id="btn-play" aria-label="播放 / 暫停"><svg class="ic fill" id="play-icon"><use href="#i-play"/></svg></button>
+                <button class="ctl" onclick="skip(-10)" aria-label="倒退 10 秒"><svg class="ic"><use href="#i-prev"/></svg></button>
+                <button class="ctl" onclick="skip(10)" aria-label="快進 10 秒"><svg class="ic"><use href="#i-next"/></svg></button>
+                <div class="vol">
+                  <button class="ctl" aria-label="音量"><svg class="ic"><use href="#i-vol"/></svg></button>
+                  <input type="range" value="72" min="0" max="100" aria-label="音量">
+                </div>
+                <span class="time"><b id="time-now">42:18</b> / 2:46:00</span>
+                <div class="sp"></div>
+                <button class="ctl" data-pop="pop-speed" id="speed-btn">1.0×</button>
+                <button class="ctl" data-pop="pop-subtitle"><svg class="ic"><use href="#i-cc"/></svg><span class="hide-narrow">字幕</span></button>
+                <button class="ctl hide-narrow" data-pop="pop-quality"><svg class="ic"><use href="#i-gauge"/></svg>畫質</button>
+                <button class="ctl hide-narrow" onclick="toast('子母畫面：Android PiP / Windows 迷你視窗')" aria-label="子母畫面"><svg class="ic"><use href="#i-pip"/></svg></button>
+                <button class="ctl" id="btn-full" aria-label="全螢幕"><svg class="ic"><use href="#i-full"/></svg></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="info-row">
+            <div>
+              <h3>沙丘：第二部</h3>
+              <div class="muted small" style="margin-top:3px">2024 · 2 小時 46 分 · HEVC 10-bit · Dolby Vision / HDR10 · TrueHD 7.1</div>
+              <div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap">
+                <span class="chip">硬解開啟</span><span class="chip">gpu-next</span><span class="chip">ewa_lanczossharp</span><span class="chip">去色帶開</span><span class="chip">掉幀 0</span>
+              </div>
+            </div>
+            <div class="sp"></div>
+            <button class="btn sm" onclick="toast('已加入收藏')"><svg class="ic"><use href="#i-heart"/></svg>收藏</button>
+            <button class="btn sm" onclick="toast('已加入播放清單')"><svg class="ic"><use href="#i-plus"/></svg>加入清單</button>
+            <button class="btn sm" onclick="go('settings')"><svg class="ic"><use href="#i-info"/></svg>畫質設置</button>
+          </div>
+          <p class="muted small" style="margin-top:14px">提示：播放時把滑鼠移開（或在手機上點一下畫面），上方標題欄和下方進度控制欄會一起自動隱藏；移動滑鼠或點按畫面即可喚回。雙擊畫面左右側快退 / 快進 10 秒。</p>
+        </div>
+
+        <div class="queue-card">
+          <div class="queue-head"><span class="t">接下來播放</span><div class="sp"></div><button class="btn sm" onclick="go('playlist')">管理清單</button></div>
+          <div id="queue-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Playlist ===== -->
+    <section class="page" id="page-playlist">
+      <div class="filter-row">
+        <div class="seg" data-seg>
+          <button class="on">目前清單</button><button>我的收藏</button><button>稍後觀看</button>
+        </div>
+        <div class="sp"></div>
+        <button class="btn sm" onclick="toast('已建立新播放清單')"><svg class="ic"><use href="#i-plus"/></svg>新清單</button>
+        <button class="btn sm primary" onclick="go('player')"><svg class="ic fill"><use href="#i-play"/></svg>全部播放</button>
+      </div>
+      <div style="height:16px"></div>
+      <div class="list-card" id="playlist-list"></div>
+      <p class="muted small" style="margin-top:12px">拖曳左側把手可排序；清單與播放進度在 Windows / Android 之間共用同一份資料格式。</p>
+    </section>
+
+    <!-- ===== Settings ===== -->
+    <section class="page" id="page-settings">
+      <div class="settings-grid">
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <div class="card">
+            <h3><svg class="ic"><use href="#i-eye"/></svg>外觀</h3>
+            <div class="desc">形狀固定為柔和圓角矩形，主題只換配色，兩平台即時同步。</div>
+            <div class="theme-cards">
+              <button class="theme-card on" data-theme-card="">
+                <span class="sw"><i style="background:#14161a"></i><i style="background:#262c36"></i><i style="background:#d8dee8"></i></span>
+                <span class="t">石墨柔和</span><div class="d">預設 · 中性石墨灰</div>
+              </button>
+              <button class="theme-card" data-theme-card="gold">
+                <span class="sw"><i style="background:#0e0d0b"></i><i style="background:#262218"></i><i style="background:#d9b36a"></i></span>
+                <span class="t">影院黑金</span><div class="d">備選 · 純黑加暖金</div>
+              </button>
+            </div>
+            <div class="set-row">
+              <div class="lab"><div class="t">介面密度</div><div class="d">控制項大小與間距</div></div>
+              <div class="seg" data-seg><button>緊湊</button><button class="on">標準</button><button>寬鬆</button></div>
+            </div>
+            <div class="set-row">
+              <div class="lab"><div class="t">介面動畫</div><div class="d">覆蓋欄淡入淡出、頁面切換</div></div>
+              <button class="toggle on" data-toggle aria-label="介面動畫"></button>
+            </div>
+            <div class="set-row">
+              <div class="lab"><div class="t">控制欄自動隱藏</div><div class="d">播放中無操作時隱藏進度與控制欄</div></div>
+              <select id="autohide-sel"><option value="2000">2 秒</option><option value="2600" selected>2.6 秒</option><option value="4000">4 秒</option><option value="0">不隱藏</option></select>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3><svg class="ic"><use href="#i-play-sq"/></svg>播放</h3>
+            <div class="desc">續播、倍速與快進快退行為。</div>
+            <div class="set-row"><div class="lab"><div class="t">記住播放位置</div><div class="d">下次開啟自動續播</div></div><button class="toggle on" data-toggle></button></div>
+            <div class="set-row"><div class="lab"><div class="t">自動播放下一部</div></div><button class="toggle on" data-toggle></button></div>
+            <div class="set-row"><div class="lab"><div class="t">預設播放速度</div></div>
+              <select><option>0.75×</option><option selected>1.0×</option><option>1.25×</option><option>1.5×</option></select></div>
+            <div class="set-row"><div class="lab"><div class="t">快進 / 快退步長</div><div class="d">雙擊畫面與方向鍵</div></div>
+              <select><option>5 秒</option><option selected>10 秒</option><option>30 秒</option></select></div>
+            <div class="set-row"><div class="lab"><div class="t">背景播放</div><div class="d">Android 切到背景繼續播放音訊</div></div><button class="toggle" data-toggle></button></div>
+          </div>
+
+          <div class="card">
+            <h3><svg class="ic"><use href="#i-key"/></svg>快捷鍵</h3>
+            <div class="desc">Windows 鍵盤操作；Android 以手勢對應相同功能。</div>
+            <div class="set-row"><div class="lab"><div class="t">播放 / 暫停</div></div><kbd>空白鍵</kbd></div>
+            <div class="set-row"><div class="lab"><div class="t">快退 / 快進</div></div><span><kbd>←</kbd> <kbd>→</kbd></span></div>
+            <div class="set-row"><div class="lab"><div class="t">音量</div></div><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+            <div class="set-row"><div class="lab"><div class="t">全螢幕</div></div><kbd>F</kbd></div>
+            <div class="set-row"><div class="lab"><div class="t">字幕開關</div></div><kbd>V</kbd></div>
+            <div class="set-row"><div class="lab"><div class="t">畫質面板</div></div><kbd>Q</kbd></div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <div class="card">
+            <h3><svg class="ic"><use href="#i-gauge"/></svg>解碼與畫質</h3>
+            <div class="desc">兩平台同一個 libmpv 核心；Windows 走 D3D11VA / NVDEC，Android 走 MediaCodec，皆為硬解直達原生表面。</div>
+            <div class="set-row">
+              <div class="lab"><div class="t">畫質預設</div><div class="d">同名預設依裝置 GPU 能力映射參數</div></div>
+              <div class="seg" data-seg id="preset-seg"><button>省電</button><button>平衡</button><button class="on">高畫質</button><button>極致</button></div>
+            </div>
+            <div class="set-row"><div class="lab"><div class="t">解碼方式</div><div class="d">硬解失敗自動退回軟解，不中斷播放</div></div>
+              <select><option selected>自動硬解</option><option>強制硬解</option><option>軟解</option></select></div>
+            <div class="set-row"><div class="lab"><div class="t">縮放演算法</div><div class="d">放大時的影像重建品質</div></div>
+              <select><option selected>ewa_lanczossharp</option><option>Lanczos</option><option>spline36</option><option>bicubic</option><option>bilinear</option></select></div>
+            <div class="set-row"><div class="lab"><div class="t">色度縮放</div></div>
+              <select><option selected>KrigBilateral</option><option>ewa_lanczos</option><option>bicubic</option></select></div>
+            <div class="set-row"><div class="lab"><div class="t">HDR 色調映射</div><div class="d">HDR 內容在 SDR 螢幕上的呈現</div></div>
+              <select><option selected>BT.2390</option><option>Mobius</option><option>Hable</option><option>Reinhard</option></select></div>
+            <div class="set-row"><div class="lab"><div class="t">去色帶 deband</div><div class="d">消除漸層色帶，輕微增加 GPU 負載</div></div><button class="toggle on" data-toggle></button></div>
+            <div class="set-row"><div class="lab"><div class="t">補幀 interpolation</div><div class="d">高負載；Android 長時間使用注意發熱</div></div><button class="toggle" data-toggle></button></div>
+            <div class="set-row"><div class="lab"><div class="t">去交錯</div><div class="d">電視錄影等交錯式來源</div></div><button class="toggle" data-toggle></button></div>
+            <div class="set-row"><div class="lab"><div class="t">銳化</div></div><input type="range" value="30" data-val><span class="val">30</span></div>
+            <div class="set-row"><div class="lab"><div class="t">降噪</div></div><input type="range" value="12" data-val><span class="val">12</span></div>
+            <div class="set-row"><div class="lab"><div class="t">亮度</div></div><input type="range" value="50" data-val><span class="val">50</span></div>
+            <div class="set-row"><div class="lab"><div class="t">對比</div></div><input type="range" value="50" data-val><span class="val">50</span></div>
+            <div class="set-row"><div class="lab"><div class="t">飽和度</div></div><input type="range" value="50" data-val><span class="val">50</span></div>
+            <div class="stat-row">
+              <span class="chip">渲染 gpu-next</span><span class="chip">硬解 D3D11VA / MediaCodec</span><span class="chip">掉幀 0</span><span class="chip">A/V 同步正常</span>
+            </div>
+            <p class="muted small" style="margin:12px 0 0">效能守門：播放中持續掉幀時會提示降一級預設；Android 另監控溫度，避免過熱降頻。</p>
+          </div>
+
+          <div class="card">
+            <h3><svg class="ic"><use href="#i-cc"/></svg>字幕與音訊</h3>
+            <div class="desc">ASS 字幕由 libass 渲染，兩平台樣式一致。</div>
+            <div class="set-row"><div class="lab"><div class="t">預設字幕語言</div></div>
+              <select><option selected>繁體中文</option><option>簡體中文</option><option>English</option><option>日本語</option><option>關閉</option></select></div>
+            <div class="set-row"><div class="lab"><div class="t">字幕大小</div></div><input type="range" value="100" min="60" max="160" data-val><span class="val">100</span></div>
+            <div class="set-row"><div class="lab"><div class="t">字幕延遲</div><div class="d">毫秒，正值延後顯示</div></div><input type="range" value="0" min="-1000" max="1000" step="50" data-val><span class="val">0</span></div>
+            <div class="set-row"><div class="lab"><div class="t">音量正規化</div><div class="d">拉齊不同影片的音量差異</div></div><button class="toggle on" data-toggle></button></div>
+            <div class="set-row"><div class="lab"><div class="t">音訊直通 passthrough</div><div class="d">TrueHD / DTS-HD 交給擴大機解碼</div></div><button class="toggle" data-toggle></button></div>
+          </div>
+
+          <div class="card">
+            <h3><svg class="ic"><use href="#i-info"/></svg>關於</h3>
+            <div class="desc" style="margin-bottom:4px">Wei Modern Player（WMP）</div>
+            <div class="set-row"><div class="lab"><div class="t">版本</div></div><span class="muted">0.1.0 UI 原型</span></div>
+            <div class="set-row"><div class="lab"><div class="t">播放核心</div></div><span class="muted">libmpv · gpu-next</span></div>
+            <div class="set-row"><div class="lab"><div class="t">平台</div></div><span class="muted">Windows · Android</span></div>
+            <div class="set-row"><div class="lab"><div class="t">介面</div></div><span class="muted">共用 UI · 原生影片表面</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+
+/* ---------- data ---------- */
+const posters=[
+  {t:'沙丘：第二部',m:'2024 · 科幻',badge:'4K HDR',p:38,g:'linear-gradient(160deg,#6d5638,#241a10 70%)',big:'沙丘'},
+  {t:'奧本海默',m:'2023 · 劇情',badge:'4K',g:'linear-gradient(160deg,#7a3b2a,#221009 70%)',big:'奧本海默'},
+  {t:'葬送的芙莉蓮',m:'2023 · 動畫',badge:'1080p',p:72,g:'linear-gradient(160deg,#3d5a4c,#101c16 70%)',big:'芙莉蓮'},
+  {t:'星際效應',m:'2014 · 科幻',badge:'4K HDR',g:'linear-gradient(160deg,#2e4460,#0d1420 70%)',big:'星際效應'},
+  {t:'你的名字',m:'2016 · 動畫電影',badge:'4K',g:'linear-gradient(160deg,#4a5d8a,#161d33 70%)',big:'你的名字'},
+  {t:'教父',m:'1972 · 犯罪',badge:'4K',g:'linear-gradient(160deg,#4d4238,#171310 70%)',big:'教父'},
+  {t:'進擊的巨人 最終季',m:'2023 · 動畫',badge:'1080p',p:15,g:'linear-gradient(160deg,#5c4a3a,#1d150e 70%)',big:'巨人'},
+  {t:'銀翼殺手 2049',m:'2017 · 科幻',badge:'4K HDR',g:'linear-gradient(160deg,#8a5a34,#2a1a0c 70%)',big:'銀翼殺手'},
+];
+$('#poster-grid').innerHTML=posters.map(p=>`
+  <div class="poster-card" data-title="${p.t}" onclick="go('player')">
+    <div class="poster"><div class="art" style="background:${p.g}"></div>
+      <span class="badge">${p.badge}</span><div class="big">${p.big}</div>
+      ${p.p?`<div class="pbar"><i style="width:${p.p}%"></i></div>`:''}
+    </div>
+    <div class="t">${p.t}</div><div class="m">${p.m}</div>
+  </div>`).join('');
+
+const queue=[
+  {t:'沙丘：第二部',m:'4K HDR · 播放中',d:'2:46:00',g:'linear-gradient(140deg,#6d5638,#241a10)',playing:true},
+  {t:'沙丘',m:'4K HDR',d:'2:35:00',g:'linear-gradient(140deg,#7d6544,#2a2013)'},
+  {t:'銀翼殺手 2049',m:'4K HDR',d:'2:44:00',g:'linear-gradient(140deg,#8a5a34,#2a1a0c)'},
+  {t:'星際效應',m:'4K HDR',d:'2:49:00',g:'linear-gradient(140deg,#2e4460,#0d1420)'},
+  {t:'奧本海默',m:'4K',d:'3:00:00',g:'linear-gradient(140deg,#7a3b2a,#221009)'},
+];
+$('#queue-list').innerHTML=queue.map(q=>`
+  <div class="q-item ${q.playing?'playing':''}" onclick="go('player')">
+    <div class="q-thumb" style="background:${q.g}"></div>
+    <div style="flex:1;min-width:0"><div class="t">${q.t}</div><div class="m">${q.m} · ${q.d}</div></div>
+    ${q.playing?'<span class="eq"><i></i><i></i><i></i></span>':''}
+  </div>`).join('');
+
+$('#recent-list').innerHTML=queue.slice(0,4).map(q=>`
+  <div class="row-item">
+    <div class="thumb" style="background:${q.g}"></div>
+    <div style="flex:1;min-width:0"><div class="t">${q.t}</div><div class="m">${q.m}</div></div>
+    <span class="dur">${q.d}</span>
+    <button class="icon-btn" onclick="go('player')" aria-label="播放"><svg class="ic fill"><use href="#i-play"/></svg></button>
+  </div>`).join('');
+
+$('#playlist-list').innerHTML=queue.map((q,i)=>`
+  <div class="row-item">
+    <span style="color:var(--faint);display:flex"><svg class="ic"><use href="#i-drag"/></svg></span>
+    <span class="muted small" style="width:18px;text-align:center">${i+1}</span>
+    <div class="thumb" style="background:${q.g}"></div>
+    <div style="flex:1;min-width:0"><div class="t">${q.t}</div><div class="m">${q.m}</div></div>
+    ${q.playing?'<span class="eq"><i></i><i></i><i></i></span>':''}
+    <span class="dur">${q.d}</span>
+    <button class="icon-btn" onclick="go('player')" aria-label="播放"><svg class="ic fill"><use href="#i-play"/></svg></button>
+    <button class="icon-btn" onclick="this.closest('.row-item').remove();toast('已從清單移除')" aria-label="移除"><svg class="ic"><use href="#i-x"/></svg></button>
+  </div>`).join('');
+
+/* ---------- navigation ---------- */
+const titles={library:['媒體庫','本機與已加入的媒體'],player:['播放器','覆蓋控制欄會自動隱藏'],
+  playlist:['播放清單','目前清單 · 5 部'],settings:['設置','外觀、解碼畫質、播放、字幕與音訊']};
+function go(page){
+  $$('.page').forEach(p=>p.classList.toggle('on',p.id==='page-'+page));
+  $$('.nav-item').forEach(n=>n.classList.toggle('on',n.dataset.page===page));
+  $('#page-title').textContent=titles[page][0];
+  $('#page-sub').textContent=titles[page][1];
+  window.scrollTo({top:0});
+  if(page==='player') wake();
+}
+$$('.nav-item').forEach(n=>n.onclick=()=>go(n.dataset.page));
+
+/* ---------- theme ---------- */
+function setTheme(name){
+  document.body.classList.toggle('gold',name==='gold');
+  $$('.theme-switch button').forEach(b=>b.classList.toggle('on',b.dataset.theme===name));
+  $$('[data-theme-card]').forEach(b=>b.classList.toggle('on',b.dataset.themeCard===name));
+}
+$$('.theme-switch button').forEach(b=>b.onclick=()=>setTheme(b.dataset.theme));
+$$('[data-theme-card]').forEach(b=>b.onclick=()=>setTheme(b.dataset.themeCard));
+
+/* ---------- generic controls ---------- */
+$$('[data-seg]').forEach(seg=>seg.addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+}));
+$$('[data-toggle]').forEach(t=>t.onclick=()=>t.classList.toggle('on'));
+$$('input[data-val]').forEach(r=>r.addEventListener('input',()=>{
+  r.parentElement.querySelector('.val').textContent=r.value;
+}));
+$('#search').addEventListener('input',e=>{
+  const q=e.target.value.trim();
+  $$('#poster-grid .poster-card').forEach(c=>c.style.display=c.dataset.title.includes(q)?'':'none');
+});
+let toastTimer;
+function toast(msg){
+  const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2400);
+}
+
+/* ---------- player menus ---------- */
+const menus={
+  speed:[['0.5×'],['0.75×'],['1.0×','正常'],['1.25×'],['1.5×'],['2.0×']],
+  subtitle:[['繁體中文','ASS'],['簡體中文','ASS'],['English','SRT'],['關閉']],
+  audio:[['TrueHD 7.1','國語'],['DTS-HD MA 5.1','英語'],['AAC 2.0','評論音軌']],
+  quality:[['省電'],['平衡'],['高畫質'],['極致']],
+  decode:[['自動硬解'],['強制硬解'],['軟解']],
+};
+const selected={speed:'1.0×',subtitle:'繁體中文',audio:'TrueHD 7.1',quality:'高畫質',decode:'自動硬解'};
+function renderMenus(){
+  for(const key in menus){
+    const box=document.querySelector(`[data-menu="${key}"]`);
+    box.innerHTML=menus[key].map(([label,hint])=>`
+      <button class="${selected[key]===label?'sel':''}" data-menu-key="${key}" data-menu-val="${label}">
+        <svg class="ic check"><use href="#i-check"/></svg>${label}${hint?`<span class="hint">${hint}</span>`:''}
+      </button>`).join('');
+  }
+  $$('[data-menu-key]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.menuKey; selected[k]=b.dataset.menuVal; renderMenus();
+    if(k==='speed'){$('#speed-btn').textContent=selected.speed; speed=parseFloat(selected.speed);}
+    if(k==='quality')toast('畫質預設：'+selected.quality);
+    if(k==='decode')$('#decode-chip').textContent=selected.decode==='軟解'?'軟解':'硬解 · D3D11VA';
+    wake();
+  });
+}
+renderMenus();
+$$('[data-pop]').forEach(btn=>btn.addEventListener('click',e=>{
+  e.stopPropagation();
+  const pop=document.getElementById(btn.dataset.pop), was=pop.classList.contains('on');
+  $$('.pop').forEach(p=>p.classList.remove('on'));
+  if(!was)pop.classList.add('on');
+  wake();
+}));
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.pop'))$$('.pop').forEach(p=>p.classList.remove('on'));
+});
+
+/* ---------- playback simulation + auto-hide overlay ---------- */
+const stage=$('#stage'), DURATION=9960; /* 2:46:00 */
+let now=2538, playing=false, speed=1, hideTimer=null, lastTap=0;
+const fmt=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;
+  return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');};
+function renderProgress(){
+  const pct=now/DURATION*100;
+  $('#played').style.width=pct+'%';
+  $('#knob').style.left=pct+'%';
+  $('#time-now').textContent=fmt(now);
+}
+function setPlaying(v,flashIt=true){
+  playing=v;
+  $('#play-icon').innerHTML=`<use href="#i-${playing?'pause':'play'}"/>`;
+  if(flashIt){
+    $('#flash-icon').innerHTML=`<use href="#i-${playing?'play':'pause'}"/>`;
+    const f=$('#flash'); f.classList.remove('show'); void f.offsetWidth; f.classList.add('show');
+  }
+  wake();
+}
+function wake(){
+  stage.classList.remove('hide-ui');
+  clearTimeout(hideTimer);
+  const ms=parseInt($('#autohide-sel').value,10);
+  if(playing&&ms>0)hideTimer=setTimeout(()=>{
+    if(playing&&!document.querySelector('.pop.on'))stage.classList.add('hide-ui');
+  },ms);
+}
+$('#btn-play').onclick=e=>{e.stopPropagation();setPlaying(!playing);};
+function skip(sec){
+  now=Math.min(DURATION,Math.max(0,now+sec)); renderProgress();
+  const hint=$(sec<0?'#hint-left':'#hint-right');
+  hint.classList.remove('show'); void hint.offsetWidth; hint.classList.add('show');
+  wake();
+}
+stage.addEventListener('mousemove',wake);
+stage.addEventListener('mouseleave',()=>{if(playing)stage.classList.add('hide-ui');});
+stage.addEventListener('click',e=>{
+  if(e.target.closest('.overlay')||e.target.closest('.pop'))return;
+  const t=Date.now(), rect=stage.getBoundingClientRect(), x=(e.clientX-rect.left)/rect.width;
+  if(t-lastTap<320){ skip(x<0.4?-10:x>0.6?10:0); lastTap=0; return; }
+  lastTap=t;
+  setTimeout(()=>{ if(lastTap===t){
+    if(stage.classList.contains('hide-ui'))wake(); else setPlaying(!playing);
+  }},330);
+});
+/* seek bar: click + drag, time tooltip follows cursor */
+const seek=$('#seek'); let dragging=false;
+function seekTo(e){
+  const r=seek.querySelector('.track').getBoundingClientRect();
+  const ratio=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+  now=ratio*DURATION; renderProgress();
+  const tip=$('#seek-tip'); tip.style.left=(ratio*100)+'%'; tip.textContent=fmt(now);
+}
+seek.addEventListener('pointerdown',e=>{dragging=true;seek.classList.add('dragging');seek.setPointerCapture(e.pointerId);seekTo(e);wake();});
+seek.addEventListener('pointermove',e=>{
+  const r=seek.querySelector('.track').getBoundingClientRect();
+  const ratio=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+  const tip=$('#seek-tip'); tip.style.left=(ratio*100)+'%'; tip.textContent=fmt(ratio*DURATION);
+  if(dragging){seekTo(e);wake();}
+});
+seek.addEventListener('pointerup',()=>{dragging=false;seek.classList.remove('dragging');wake();});
+$('#btn-full').onclick=e=>{
+  e.stopPropagation();
+  if(document.fullscreenElement)document.exitFullscreen();
+  else if(stage.requestFullscreen)stage.requestFullscreen().catch(()=>toast('此預覽環境不支援全螢幕'));
+};
+document.addEventListener('keydown',e=>{
+  if(!$('#page-player').classList.contains('on'))return;
+  if(e.code==='Space'){e.preventDefault();setPlaying(!playing);}
+  else if(e.key==='ArrowRight')skip(10);
+  else if(e.key==='ArrowLeft')skip(-10);
+  else if(e.key==='f'||e.key==='F')$('#btn-full').click();
+});
+setInterval(()=>{ if(playing&&!dragging){ now=Math.min(DURATION,now+speed); renderProgress(); } },1000);
+renderProgress(); wake();
+</script>
+</body>
+</html>
