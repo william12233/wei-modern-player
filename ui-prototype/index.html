@@ -870,8 +870,9 @@ function wake(){
   clearTimeout(hideTimer);
   const sec=parseFloat($('#autohide-range').value);
   const ms=sec>10?0:sec*1000;
-  if(playing&&ms>0)hideTimer=setTimeout(()=>{
-    if(playing&&!document.querySelector('.pop.on'))stage.classList.add('hide-ui');
+  if(ms>0)hideTimer=setTimeout(()=>{
+    if(document.querySelector('.pop.on')||dragging){wake();return;}
+    stage.classList.add('hide-ui');
   },ms);
 }
 $('#btn-play').onclick=e=>{e.stopPropagation();setPlaying(!playing);};
@@ -882,7 +883,7 @@ function skip(sec){
   wake();
 }
 stage.addEventListener('mousemove',wake);
-stage.addEventListener('mouseleave',()=>{if(playing)stage.classList.add('hide-ui');});
+stage.addEventListener('mouseleave',wake);
 stage.addEventListener('click',e=>{
   if(e.target.closest('.overlay')||e.target.closest('.pop'))return;
   const t=Date.now(), rect=stage.getBoundingClientRect(), x=(e.clientX-rect.left)/rect.width;
