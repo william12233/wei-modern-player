@@ -213,3 +213,8 @@
 - 安裝程式註冊 WMP.Video ProgID 與常用副檔名 OpenWithProgids，
   ChangesAssociations=yes，解除安裝清除。
 - 驗證：analyze No issues、test 全過。
+
+## Android 以 WMP 開啟（研究，未實作）
+- open_file_handler 需改 MainActivity 且 copyToLocal 會複製整支影片到
+  cache，大檔不合適；content:// 直接餵 libmpv 未驗證。本輪不做，
+  列入待實測項目。
