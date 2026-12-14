@@ -273,3 +273,7 @@
 - 打包預覽後確認 Android APK / Windows setup / portable 三產物。
 - 待 Chou 實測：Windows 獨顯與 Video Decode、1080p 流暢度、
   Android PiP/手勢/零拷貝硬解、圖標、檔案關聯、更新確認彈窗。
+
+## 打包失敗修復
+- Inno Setup Registry ValueData 引號跳脫錯誤導致 Windows job 失敗，
+  已修正為雙引號跳脫後重打。
