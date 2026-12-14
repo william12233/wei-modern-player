@@ -982,48 +982,67 @@ class _SettingsPageState extends State<SettingsPage> {
       ];
 
   Future<void> _checkUpdate(SettingsStore s) async {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(const SnackBar(content: Text('檢查更新中…')));
+    // Popup dialog with live status, never the bottom notification bar.
+    final status = ValueNotifier<String>('檢查更新中…');
+    final progress = ValueNotifier<double?>(null);
+    var dialogOpen = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('更新'),
+        content: ValueListenableBuilder<String>(
+          valueListenable: status,
+          builder: (_, text, __) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(text, style: const TextStyle(fontSize: 13.5)),
+              const SizedBox(height: 14),
+              ValueListenableBuilder<double?>(
+                valueListenable: progress,
+                builder: (_, p, __) => LinearProgressIndicator(value: p),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          ValueListenableBuilder<double?>(
+            valueListenable: progress,
+            builder: (_, p, __) => TextButton(
+              onPressed: p == null || p >= 1
+                  ? () {
+                      dialogOpen = false;
+                      Navigator.pop(dialogContext);
+                    }
+                  : null,
+              child: const Text('關閉'),
+            ),
+          ),
+        ],
+      ),
+    );
     try {
       final update = await UpdateService.check(s.updateChannel);
-      if (!mounted) return;
-      messenger.hideCurrentSnackBar();
+      if (!mounted || !dialogOpen) return;
       if (update == null) {
-        messenger.showSnackBar(const SnackBar(content: Text('已是最新版本')));
+        status.value = '已是最新版本';
+        progress.value = 1;
         return;
       }
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text(
-              '有新版本 ${update.version}${update.isPreview ? '（預覽版）' : ''}'),
-          content: SingleChildScrollView(
-              child: Text(update.notes.isEmpty ? '直接覆蓋更新，設定保留。' : update.notes)),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('稍後')),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('下載並更新')),
-          ],
-        ),
-      );
-      if (go != true || !mounted) return;
-      var lastShown = -1;
+      status.value =
+          '下載 ${update.version}${update.isPreview ? '（預覽版）' : ''} 中… 0%';
+      progress.value = 0;
       await UpdateService.downloadAndInstall(update, onProgress: (p) {
-        final pct = (p * 100).round();
-        if (pct != lastShown) {
-          lastShown = pct;
-          messenger.showSnackBar(
-              SnackBar(content: Text('下載更新中… $pct%')));
-        }
+        progress.value = p;
+        status.value =
+            '下載 ${update.version}${update.isPreview ? '（預覽版）' : ''} 中… ${(p * 100).round()}%';
       });
+      status.value = '下載完成，正在開啟安裝程式…';
+      progress.value = 1;
     } catch (e) {
-      if (mounted) {
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(SnackBar(content: Text('更新失敗：$e')));
-      }
+      status.value = '更新失敗：$e';
+      progress.value = 1;
     }
   }
 

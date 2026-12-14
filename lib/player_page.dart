@@ -37,7 +37,11 @@ class PlayerPage extends StatefulWidget {
 
 class _PlayerPageState extends State<PlayerPage> {
   late final Player _player = Player();
-  late final VideoController _controller = VideoController(_player);
+  late final VideoController _controller = VideoController(
+    _player,
+    configuration:
+        const VideoControllerConfiguration(enableHardwareAcceleration: true),
+  );
 
   bool _overlayVisible = true;
   Timer? _hideTimer;
@@ -68,16 +72,26 @@ class _PlayerPageState extends State<PlayerPage> {
     final platform = _player.platform;
     if (platform is! NativePlayer) return;
     final s = widget.settings;
+    // Copy-back hardware decode so the GPU scaler/shaders actually run
+    // on full-resolution frames (direct surface decode looks soft).
     final hwdec = switch (s.decodeMode) {
-      'force' => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va',
       'software' => 'no',
-      _ => 'auto-safe',
+      _ => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va-copy',
     };
     await platform.setProperty('hwdec', hwdec);
     await platform.setProperty('scale', s.scaleAlgo);
+    await platform.setProperty('dscale', 'mitchell');
     await platform.setProperty('cscale', 'krigbilateral');
+    await platform.setProperty('scale-antiring', '0.6');
+    await platform.setProperty('cscale-antiring', '0.6');
+    await platform.setProperty('sharpen', '0.25');
     await platform.setProperty('tone-mapping', s.toneMapping);
+    await platform.setProperty('hdr-compute-peak', 'yes');
+    await platform.setProperty('target-prim', 'auto');
+    await platform.setProperty('target-trc', 'auto');
     await platform.setProperty('deband', s.deband ? 'yes' : 'no');
+    await platform.setProperty('deband-iterations', '2');
+    await platform.setProperty('deband-threshold', '35');
     await platform.setProperty(
         'video-sync', s.interpolation ? 'display-resample' : 'audio');
     await platform.setProperty(
