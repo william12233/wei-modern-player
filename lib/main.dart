@@ -1,0 +1,842 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import 'player_page.dart';
+import 'settings_store.dart';
+import 'update_service.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
+  final settings = await SettingsStore.load();
+  runApp(WmpApp(settings: settings));
+}
+
+class WmpApp extends StatelessWidget {
+  const WmpApp({super.key, required this.settings});
+
+  final SettingsStore settings;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (_, __) => MaterialApp(
+        title: 'WMP',
+        debugShowCheckedModeBanner: false,
+        theme: _theme(settings.theme),
+        home: HomeShell(settings: settings),
+      ),
+    );
+  }
+
+  ThemeData _theme(AppTheme t) {
+    final scheme = switch (t) {
+      // 石墨柔和 (default)
+      AppTheme.graphite => const ColorScheme.dark(
+          primary: Color(0xFFB8C4CE),
+          surface: Color(0xFF171B20),
+          onSurface: Color(0xFFE8ECEF),
+        ),
+      // 影院黑金
+      AppTheme.blackGold => const ColorScheme.dark(
+          primary: Color(0xFFD8B36A),
+          surface: Color(0xFF0D0C0A),
+          onSurface: Color(0xFFF2EDE3),
+        ),
+    };
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+      fontFamilyFallback: const ['Noto Sans TC', 'Microsoft JhengHei'],
+      textTheme: const TextTheme(bodyMedium: TextStyle(fontSize: 13.5)),
+      cardTheme: CardThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      // No tooltips anywhere in the app.
+      tooltipTheme: const TooltipThemeData(
+        triggerMode: TooltipTriggerMode.manual,
+        showDuration: Duration.zero,
+        waitDuration: Duration(days: 365),
+      ),
+    );
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key, required this.settings});
+
+  final SettingsStore settings;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width <= 820;
+    final pages = [
+      LibraryPage(settings: widget.settings),
+      HistoryPage(settings: widget.settings),
+      SettingsPage(settings: widget.settings),
+    ];
+    const icons = [
+      Icons.folder_outlined,
+      Icons.history,
+      Icons.tune,
+    ];
+    return Scaffold(
+      body: Row(
+        children: [
+          if (!narrow)
+            NavigationRail(
+              selectedIndex: _index,
+              onDestinationSelected: (i) => setState(() => _index = i),
+              labelType: NavigationRailLabelType.none,
+              destinations: [
+                for (final icon in icons)
+                  NavigationRailDestination(
+                      icon: Icon(icon, size: 20), label: const SizedBox()),
+              ],
+            ),
+          Expanded(child: pages[_index]),
+        ],
+      ),
+      bottomNavigationBar: narrow
+          ? NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: (i) => setState(() => _index = i),
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+              destinations: [
+                for (final icon in icons)
+                  NavigationDestination(icon: Icon(icon, size: 20), label: ''),
+              ],
+            )
+          : null,
+    );
+  }
+}
+
+const _videoExts = {
+  'mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'webm', 'm4v', 'ts', 'm2ts',
+};
+
+class _FolderEntry {
+  const _FolderEntry(this.dir, this.videos, this.totalBytes);
+  final Directory dir;
+  final List<File> videos;
+  final int totalBytes;
+  String get name => dir.path.split(Platform.pathSeparator).last;
+}
+
+class LibraryPage extends StatefulWidget {
+  const LibraryPage({super.key, required this.settings});
+
+  final SettingsStore settings;
+
+  @override
+  State<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends State<LibraryPage> {
+  List<_FolderEntry> _folders = [];
+  Directory? _openFolder;
+
+  @override
+  void initState() {
+    super.initState();
+    _scan();
+  }
+
+  Future<void> _scan() async {
+    final roots = <String>[
+      if (Platform.isAndroid) ...[
+        '/storage/emulated/0/Movies',
+        '/storage/emulated/0/Download',
+        '/storage/emulated/0/DCIM',
+      ],
+      if (Platform.isWindows)
+        '${Platform.environment['USERPROFILE']}\\Videos',
+      ...widget.settings.stringOf('libraryRoots', '').split('\n')
+        ..removeWhere((e) => e.isEmpty),
+    ];
+    final entries = <_FolderEntry>[];
+    for (final root in roots) {
+      final dir = Directory(root);
+      if (!dir.existsSync()) continue;
+      final videos = <File>[];
+      var bytes = 0;
+      try {
+        await for (final e in dir.list(recursive: false)) {
+          if (e is File &&
+              _videoExts.contains(e.path.split('.').last.toLowerCase())) {
+            videos.add(e);
+            bytes += e.lengthSync();
+          }
+        }
+      } catch (_) {
+        continue;
+      }
+      if (videos.isNotEmpty) entries.add(_FolderEntry(dir, videos, bytes));
+    }
+    if (mounted) setState(() => _folders = entries);
+  }
+
+  Future<void> _addFolder() async {
+    final path = await FilePicker.platform.getDirectoryPath();
+    if (path == null) return;
+    final roots = widget.settings.stringOf('libraryRoots', '');
+    widget.settings.setString(
+        'libraryRoots', roots.isEmpty ? path : '$roots\n$path');
+    await _scan();
+  }
+
+  Future<void> _openFile() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: _videoExts.toList(),
+    );
+    final path = result?.files.single.path;
+    if (path != null && mounted) _play(path);
+  }
+
+  void _play(String path) {
+    widget.settings.addRecent(path);
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => PlayerPage(
+        settings: widget.settings,
+        path: path,
+        title: path.split(Platform.pathSeparator).last,
+      ),
+    ));
+  }
+
+  String _size(int bytes) {
+    if (bytes > 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
+    if (bytes > 1 << 20) return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
+    return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.settings,
+      builder: (_, __) {
+        final style = widget.settings.libraryStyle;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(_openFolder == null
+                ? '媒體庫'
+                : _openFolder!.path.split(Platform.pathSeparator).last),
+            leading: _openFolder == null
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                    onPressed: () => setState(() => _openFolder = null),
+                  ),
+            actions: [
+              IconButton(
+                  icon: const Icon(Icons.folder_open_outlined, size: 20),
+                  onPressed: _openFile),
+              IconButton(
+                  icon: const Icon(Icons.create_new_folder_outlined, size: 20),
+                  onPressed: _addFolder),
+            ],
+          ),
+          body: _openFolder != null
+              ? _fileList(_folders.firstWhere((f) => f.dir == _openFolder))
+              : style == LibraryStyle.folder
+                  ? _folderList()
+                  : _posterGrid(),
+        );
+      },
+    );
+  }
+
+  Widget _folderList() {
+    if (_folders.isEmpty) {
+      return const Center(child: Text('尚未找到影片，點右上角加入資料夾'));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: _folders.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (_, i) {
+        final f = _folders[i];
+        return Card(
+          child: ListTile(
+            leading: Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.folder_outlined, size: 26),
+            ),
+            title: Text(f.name, style: const TextStyle(fontSize: 14)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(f.dir.path,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, children: [
+                  _metaChip('${f.videos.length} 部影片'),
+                  _metaChip(_size(f.totalBytes)),
+                ]),
+              ],
+            ),
+            onTap: () => setState(() => _openFolder = f.dir),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _fileList(_FolderEntry folder) {
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: folder.videos.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (_, i) {
+        final v = folder.videos[i];
+        return Card(
+          child: ListTile(
+            leading: Container(
+              width: 104,
+              height: 58,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.movie_outlined, size: 22),
+            ),
+            title: Text(v.path.split(Platform.pathSeparator).last,
+                style: const TextStyle(fontSize: 13.5)),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _metaChip(_size(v.lengthSync())),
+            ),
+            onTap: () => _play(v.path),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _posterGrid() {
+    final all = [for (final f in _folders) ...f.videos];
+    if (all.isEmpty) {
+      return const Center(child: Text('尚未找到影片，點右上角加入資料夾'));
+    }
+    return GridView.builder(
+      padding: const EdgeInsets.all(12),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 170,
+        childAspectRatio: 0.68,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+      ),
+      itemCount: all.length,
+      itemBuilder: (_, i) {
+        final v = all[i];
+        final name = v.path.split(Platform.pathSeparator).last;
+        return InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _play(v.path),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Center(
+                      child: Icon(Icons.movie_outlined, size: 30)),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _metaChip(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(text, style: const TextStyle(fontSize: 11)),
+    );
+  }
+}
+
+class HistoryPage extends StatelessWidget {
+  const HistoryPage({super.key, required this.settings});
+
+  final SettingsStore settings;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (_, __) {
+        final recent = settings.recentFiles;
+        final resume = settings.resumePositions;
+        final continuing =
+            recent.where((p) => (resume[p] ?? 0) > 5).toList();
+        return Scaffold(
+          appBar: AppBar(title: const Text('紀錄')),
+          body: ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              if (continuing.isNotEmpty) ...[
+                const _SectionTitle('繼續觀看'),
+                for (final p in continuing)
+                  _historyTile(context, p,
+                      subtitle:
+                          '看到 ${(resume[p]! ~/ 60)}:${(resume[p]! % 60).toString().padLeft(2, '0')}'),
+                const SizedBox(height: 16),
+              ],
+              const _SectionTitle('最近播放'),
+              if (recent.isEmpty)
+                const Padding(
+                    padding: EdgeInsets.all(12), child: Text('尚無紀錄')),
+              for (final p in recent) _historyTile(context, p),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _historyTile(BuildContext context, String path, {String? subtitle}) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.play_circle_outline, size: 22),
+        title: Text(path.split(Platform.pathSeparator).last,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13.5)),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => PlayerPage(
+            settings: settings,
+            path: path,
+            title: path.split(Platform.pathSeparator).last,
+          ),
+        )),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+        child: Text(text,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+      );
+}
+
+/// Settings: multi-category pages, never one long page.
+/// Platform-specific items only appear on their own platform:
+/// Windows shows shortcuts / drag-drop / always-on-top / D3D11VA;
+/// Android shows gestures / background play / PiP / MediaCodec.
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, required this.settings});
+
+  final SettingsStore settings;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  String? _category; // null = category list (narrow layout)
+
+  List<(String, String)> get _categories => [
+        ('appearance', '外觀'),
+        ('quality', '解碼與畫質'),
+        ('playback', '播放'),
+        ('subtitle', '字幕與音訊'),
+        ('keys', Platform.isAndroid ? '手勢' : '快捷鍵'),
+        ('about', '關於'),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width <= 820;
+    final selected = _category ?? (narrow ? null : 'appearance');
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(selected == null
+            ? '設置'
+            : _categories.firstWhere((c) => c.$1 == selected).$2),
+        leading: narrow && selected != null
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                onPressed: () => setState(() => _category = null),
+              )
+            : null,
+      ),
+      body: narrow
+          ? (selected == null
+              ? _categoryList()
+              : _categoryBody(selected))
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 188,
+                  child: _categoryList(selected: selected),
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: _categoryBody(selected!)),
+              ],
+            ),
+    );
+  }
+
+  Widget _categoryList({String? selected}) {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        for (final (id, label) in _categories)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            color: id == selected
+                ? Theme.of(context).colorScheme.surfaceContainerHighest
+                : null,
+            child: ListTile(
+              title: Text(label, style: const TextStyle(fontSize: 14)),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+              onTap: () => setState(() => _category = id),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _categoryBody(String id) {
+    final s = widget.settings;
+    return ListenableBuilder(
+      listenable: s,
+      builder: (_, __) => ListView(
+        padding: const EdgeInsets.all(12),
+        children: switch (id) {
+          'appearance' => _appearance(s),
+          'quality' => _quality(s),
+          'playback' => _playback(s),
+          'subtitle' => _subtitle(s),
+          'keys' => Platform.isAndroid ? _gestures(s) : _shortcuts(),
+          _ => _about(s),
+        },
+      ),
+    );
+  }
+
+  List<Widget> _appearance(SettingsStore s) => [
+        _row('主題', '石墨柔和 / 影院黑金',
+            SegmentedButton<AppTheme>(
+              segments: const [
+                ButtonSegment(value: AppTheme.graphite, label: Text('石墨柔和')),
+                ButtonSegment(value: AppTheme.blackGold, label: Text('影院黑金')),
+              ],
+              selected: {s.theme},
+              onSelectionChanged: (v) => s.theme = v.first,
+            )),
+        _row('媒體庫樣式', '資料夾列表或海報牆',
+            SegmentedButton<LibraryStyle>(
+              segments: const [
+                ButtonSegment(value: LibraryStyle.folder, label: Text('資料夾')),
+                ButtonSegment(value: LibraryStyle.poster, label: Text('海報')),
+              ],
+              selected: {s.libraryStyle},
+              onSelectionChanged: (v) => s.libraryStyle = v.first,
+            )),
+        _sliderRow(
+          '控制欄自動隱藏',
+          s.autoHideSeconds > 10
+              ? '不隱藏'
+              : '${s.autoHideSeconds.toStringAsFixed(1)} 秒',
+          s.autoHideSeconds,
+          1,
+          10.5,
+          (v) => s.autoHideSeconds = v,
+        ),
+      ];
+
+  List<Widget> _quality(SettingsStore s) => [
+        _row(
+            '畫質預設',
+            Platform.isAndroid
+                ? 'libmpv · MediaCodec 硬解直達原生表面'
+                : 'libmpv · D3D11VA / NVDEC 硬解直達原生表面',
+            SegmentedButton<QualityPreset>(
+              segments: const [
+                ButtonSegment(value: QualityPreset.saver, label: Text('省電')),
+                ButtonSegment(value: QualityPreset.balanced, label: Text('平衡')),
+                ButtonSegment(value: QualityPreset.high, label: Text('高畫質')),
+                ButtonSegment(value: QualityPreset.extreme, label: Text('極致')),
+              ],
+              selected: {s.qualityPreset},
+              onSelectionChanged: (v) => s.qualityPreset = v.first,
+            )),
+        _choiceRow('解碼方式', s.decodeMode, const [
+          ('auto', '自動硬解'),
+          ('force', '強制硬解'),
+          ('software', '軟解'),
+        ], (v) => s.decodeMode = v),
+        _choiceRow('縮放演算法', s.scaleAlgo, const [
+          ('bilinear', 'bilinear'),
+          ('ewa_lanczossharp', 'ewa_lanczossharp'),
+          ('ewa_lanczos', 'ewa_lanczos'),
+        ], (v) => s.scaleAlgo = v),
+        _choiceRow('HDR 色調映射', s.toneMapping, const [
+          ('bt.2390', 'BT.2390'),
+          ('mobius', 'Mobius'),
+          ('hable', 'Hable'),
+        ], (v) => s.toneMapping = v),
+        _switchRow('去色帶', s.deband, (v) => s.deband = v),
+        _switchRow('補幀（display-resample）', s.interpolation,
+            (v) => s.interpolation = v),
+      ];
+
+  List<Widget> _playback(SettingsStore s) => [
+        _switchRow('記住播放進度', s.boolOf('rememberPos', true),
+            (v) => s.setBool('rememberPos', v)),
+        _switchRow('自動播放下一部', s.boolOf('autoNext', false),
+            (v) => s.setBool('autoNext', v)),
+        if (Platform.isAndroid) ...[
+          _switchRow('背景播放', s.boolOf('backgroundPlay', false),
+              (v) => s.setBool('backgroundPlay', v)),
+          _switchRow('子母畫面', s.boolOf('pip', true),
+              (v) => s.setBool('pip', v)),
+        ],
+        if (Platform.isWindows) ...[
+          _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false),
+              (v) => s.setBool('alwaysOnTop', v)),
+          _switchRow('拖放開啟檔案', s.boolOf('dragDrop', true),
+              (v) => s.setBool('dragDrop', v)),
+        ],
+      ];
+
+  List<Widget> _subtitle(SettingsStore s) => [
+        _sliderRow(
+            '字幕大小',
+            s.doubleOf('subtitleSize', 100).round().toString(),
+            s.doubleOf('subtitleSize', 100),
+            60,
+            160,
+            (v) => s.setDouble('subtitleSize', v)),
+        _switchRow('優先繁體字幕', s.boolOf('preferZhTw', true),
+            (v) => s.setBool('preferZhTw', v)),
+        _switchRow('音量正規化', s.boolOf('loudnorm', false),
+            (v) => s.setBool('loudnorm', v)),
+        if (Platform.isWindows)
+          _switchRow('音訊直通（passthrough）', s.boolOf('passthrough', false),
+              (v) => s.setBool('passthrough', v)),
+      ];
+
+  List<Widget> _gestures(SettingsStore s) => [
+        _switchRow('單擊畫面升起 / 收起控制欄', s.boolOf('gTap', true),
+            (v) => s.setBool('gTap', v)),
+        _switchRow('雙擊左右側快退 / 快進', s.boolOf('gDouble', true),
+            (v) => s.setBool('gDouble', v)),
+        _switchRow('左右滑動調整進度', s.boolOf('gSeek', true),
+            (v) => s.setBool('gSeek', v)),
+        _switchRow('上下滑動亮度 / 音量', s.boolOf('gVolume', true),
+            (v) => s.setBool('gVolume', v)),
+        _switchRow('長按暫時倍速', s.boolOf('gLongPress', true),
+            (v) => s.setBool('gLongPress', v)),
+        _switchRow('雙指縮放畫面', s.boolOf('gPinch', false),
+            (v) => s.setBool('gPinch', v)),
+      ];
+
+  List<Widget> _shortcuts() => [
+        for (final (label, key) in const [
+          ('播放 / 暫停', '空白鍵'),
+          ('快退 / 快進', '← →'),
+          ('音量', '↑ ↓'),
+          ('全螢幕', 'F'),
+          ('字幕開關', 'V'),
+          ('畫質面板', 'Q'),
+        ])
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              title: Text(label, style: const TextStyle(fontSize: 13.5)),
+              trailing: Text(key,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ),
+      ];
+
+  List<Widget> _about(SettingsStore s) => [
+        FutureBuilder<PackageInfo>(
+          future: PackageInfo.fromPlatform(),
+          builder: (_, snap) => Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              title: const Text('WMP — Wei Modern Player'),
+              subtitle: Text(
+                  '版本 ${snap.data?.version ?? '…'}+${snap.data?.buildNumber ?? ''}'
+                  ' · ${Platform.isAndroid ? 'Android arm64-v8a' : 'Windows'}'
+                  '${UpdateService.isPortable ? ' · 可攜式' : ''}'),
+            ),
+          ),
+        ),
+        _row('更新通道', '只檢查正式版，或連預覽版一起檢查',
+            SegmentedButton<UpdateChannel>(
+              segments: const [
+                ButtonSegment(value: UpdateChannel.stable, label: Text('正式版')),
+                ButtonSegment(
+                    value: UpdateChannel.preview, label: Text('正式＋預覽')),
+              ],
+              selected: {s.updateChannel},
+              onSelectionChanged: (v) => s.updateChannel = v.first,
+            )),
+        Card(
+          child: ListTile(
+            title: const Text('檢查更新'),
+            trailing: const Icon(Icons.system_update_outlined, size: 20),
+            onTap: () => _checkUpdate(s),
+          ),
+        ),
+      ];
+
+  Future<void> _checkUpdate(SettingsStore s) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(content: Text('檢查更新中…')));
+    try {
+      final update = await UpdateService.check(s.updateChannel);
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      if (update == null) {
+        messenger.showSnackBar(const SnackBar(content: Text('已是最新版本')));
+        return;
+      }
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text(
+              '有新版本 ${update.version}${update.isPreview ? '（預覽版）' : ''}'),
+          content: SingleChildScrollView(
+              child: Text(update.notes.isEmpty ? '直接覆蓋更新，設定保留。' : update.notes)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('稍後')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('下載並更新')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+      var lastShown = -1;
+      await UpdateService.downloadAndInstall(update, onProgress: (p) {
+        final pct = (p * 100).round();
+        if (pct != lastShown) {
+          lastShown = pct;
+          messenger.showSnackBar(
+              SnackBar(content: Text('下載更新中… $pct%')));
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(SnackBar(content: Text('更新失敗：$e')));
+      }
+    }
+  }
+
+  Widget _row(String title, String subtitle, Widget trailing) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        title: Text(title, style: const TextStyle(fontSize: 13.5)),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5)),
+        trailing: trailing,
+      ),
+    );
+  }
+
+  Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: SwitchListTile(
+        title: Text(title, style: const TextStyle(fontSize: 13.5)),
+        value: value,
+        onChanged: onChanged,
+      ),
+    );
+  }
+
+  Widget _sliderRow(String title, String valueLabel, double value, double min,
+      double max, ValueChanged<double> onChanged) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        title: Text(title, style: const TextStyle(fontSize: 13.5)),
+        subtitle: Slider(
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          divisions: ((max - min) * 2).round(),
+          onChanged: onChanged,
+        ),
+        trailing: Text(valueLabel),
+      ),
+    );
+  }
+
+  Widget _choiceRow(String title, String value,
+      List<(String, String)> options, ValueChanged<String> onChanged) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        title: Text(title, style: const TextStyle(fontSize: 13.5)),
+        trailing: DropdownButton<String>(
+          value: value,
+          underline: const SizedBox(),
+          items: [
+            for (final (v, label) in options)
+              DropdownMenuItem(value: v, child: Text(label)),
+          ],
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+      ),
+    );
+  }
+}

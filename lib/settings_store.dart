@@ -1,0 +1,128 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum AppTheme { graphite, blackGold }
+
+enum LibraryStyle { folder, poster }
+
+/// Which releases the in-app updater checks.
+/// [stable] = formal releases only; [preview] = formal + preview (prerelease).
+enum UpdateChannel { stable, preview }
+
+enum QualityPreset { saver, balanced, high, extreme }
+
+class SettingsStore extends ChangeNotifier {
+  SettingsStore(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  static Future<SettingsStore> load() async =>
+      SettingsStore(await SharedPreferences.getInstance());
+
+  AppTheme get theme =>
+      AppTheme.values.byName(_prefs.getString('theme') ?? 'graphite');
+  set theme(AppTheme v) {
+    _prefs.setString('theme', v.name);
+    notifyListeners();
+  }
+
+  /// Media library style. Default: folder.
+  LibraryStyle get libraryStyle =>
+      LibraryStyle.values.byName(_prefs.getString('libraryStyle') ?? 'folder');
+  set libraryStyle(LibraryStyle v) {
+    _prefs.setString('libraryStyle', v.name);
+    notifyListeners();
+  }
+
+  /// Seconds before the player overlay auto-hides. >10 means never hide.
+  double get autoHideSeconds => _prefs.getDouble('autoHideSeconds') ?? 4;
+  set autoHideSeconds(double v) {
+    _prefs.setDouble('autoHideSeconds', v);
+    notifyListeners();
+  }
+
+  UpdateChannel get updateChannel =>
+      UpdateChannel.values.byName(_prefs.getString('updateChannel') ?? 'stable');
+  set updateChannel(UpdateChannel v) {
+    _prefs.setString('updateChannel', v.name);
+    notifyListeners();
+  }
+
+  QualityPreset get qualityPreset =>
+      QualityPreset.values.byName(_prefs.getString('qualityPreset') ?? 'high');
+  set qualityPreset(QualityPreset v) {
+    _prefs.setString('qualityPreset', v.name);
+    notifyListeners();
+  }
+
+  String get decodeMode => _prefs.getString('decodeMode') ?? 'auto';
+  set decodeMode(String v) {
+    _prefs.setString('decodeMode', v);
+    notifyListeners();
+  }
+
+  String get scaleAlgo => _prefs.getString('scaleAlgo') ?? 'ewa_lanczossharp';
+  set scaleAlgo(String v) {
+    _prefs.setString('scaleAlgo', v);
+    notifyListeners();
+  }
+
+  String get toneMapping => _prefs.getString('toneMapping') ?? 'bt.2390';
+  set toneMapping(String v) {
+    _prefs.setString('toneMapping', v);
+    notifyListeners();
+  }
+
+  bool get deband => _prefs.getBool('deband') ?? true;
+  set deband(bool v) {
+    _prefs.setBool('deband', v);
+    notifyListeners();
+  }
+
+  bool get interpolation => _prefs.getBool('interpolation') ?? false;
+  set interpolation(bool v) {
+    _prefs.setBool('interpolation', v);
+    notifyListeners();
+  }
+
+  bool boolOf(String key, bool fallback) => _prefs.getBool(key) ?? fallback;
+  void setBool(String key, bool v) {
+    _prefs.setBool(key, v);
+    notifyListeners();
+  }
+
+  double doubleOf(String key, double fallback) =>
+      _prefs.getDouble(key) ?? fallback;
+  void setDouble(String key, double v) {
+    _prefs.setDouble(key, v);
+    notifyListeners();
+  }
+
+  String stringOf(String key, String fallback) =>
+      _prefs.getString(key) ?? fallback;
+  void setString(String key, String v) {
+    _prefs.setString(key, v);
+    notifyListeners();
+  }
+
+  List<String> get recentFiles => _prefs.getStringList('recentFiles') ?? [];
+  void addRecent(String path) {
+    final list = [path, ...recentFiles.where((e) => e != path)];
+    _prefs.setStringList('recentFiles', list.take(50).toList());
+    notifyListeners();
+  }
+
+  Map<String, int> get resumePositions {
+    final raw = _prefs.getStringList('resumePositions') ?? [];
+    return {
+      for (final e in raw)
+        if (e.contains('|')) e.split('|').first: int.parse(e.split('|').last),
+    };
+  }
+
+  void saveResume(String path, Duration position) {
+    final map = resumePositions..[path] = position.inSeconds;
+    _prefs.setStringList(
+        'resumePositions', map.entries.map((e) => '${e.key}|${e.value}').toList());
+  }
+}

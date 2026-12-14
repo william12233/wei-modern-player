@@ -1,0 +1,193 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:open_filex/open_filex.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'settings_store.dart';
+
+/// In-app updates from GitHub Releases.
+///
+/// Channels:
+/// - stable: only formal releases (tag `vX.Y.Z`)
+/// - preview: formal + preview prereleases (tag `vX.Y.Z-preview.N`)
+///
+/// Overlay-update guarantee: stable and preview builds share the same
+/// applicationId and the same formal signing key, and every build gets a
+/// monotonic versionCode (CI run number). A preview build can therefore be
+/// installed over a stable build and vice versa. Debug-signed local builds
+/// are the only exception and must be uninstalled first.
+class UpdateInfo {
+  const UpdateInfo({
+    required this.version,
+    required this.isPreview,
+    required this.notes,
+    required this.downloadUrl,
+    required this.fileName,
+  });
+
+  final String version;
+  final bool isPreview;
+  final String notes;
+  final String downloadUrl;
+  final String fileName;
+}
+
+class UpdateService {
+  static const _repo = 'william12233/wei-modern-player';
+
+  /// Returns update info when a newer build exists on [channel], else null.
+  static Future<UpdateInfo?> check(UpdateChannel channel) async {
+    final info = await PackageInfo.fromPlatform();
+    final current = _parseVersion(info.version);
+    final currentBuild = int.tryParse(info.buildNumber) ?? 0;
+
+    final res = await http.get(
+      Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=20'),
+      headers: {'Accept': 'application/vnd.github+json'},
+    );
+    if (res.statusCode != 200) {
+      throw HttpException('GitHub API ${res.statusCode}');
+    }
+    final releases = (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
+
+    for (final rel in releases) {
+      if (rel['draft'] == true) continue;
+      final isPreview = rel['prerelease'] == true;
+      if (channel == UpdateChannel.stable && isPreview) continue;
+
+      final tag = (rel['tag_name'] as String? ?? '').replaceFirst('v', '');
+      final remote = _parseVersion(tag);
+      final remoteBuild = _buildFromTag(tag, rel);
+      final newer = _compare(remote, current) > 0 ||
+          (_compare(remote, current) == 0 && remoteBuild > currentBuild);
+      if (!newer) continue;
+
+      final asset = _pickAsset((rel['assets'] as List).cast<Map<String, dynamic>>());
+      if (asset == null) continue;
+      return UpdateInfo(
+        version: tag,
+        isPreview: isPreview,
+        notes: rel['body'] as String? ?? '',
+        downloadUrl: asset['browser_download_url'] as String,
+        fileName: asset['name'] as String,
+      );
+    }
+    return null;
+  }
+
+  /// True when running the Windows portable build (marker file shipped
+  /// in the portable zip, absent from the installed build).
+  static bool get isPortable =>
+      Platform.isWindows &&
+      File('${File(Platform.resolvedExecutable).parent.path}\\portable.txt')
+          .existsSync();
+
+  /// Downloads the update and hands it to the OS installer.
+  /// Android: opens the APK (system installer performs the overlay upgrade).
+  /// Windows installed: launches the setup exe, which upgrades in place
+  /// (same Inno Setup AppId, settings in AppData are kept).
+  /// Windows portable: downloads the zip, then a small batch script waits
+  /// for this process to exit, swaps the files, and relaunches.
+  static Future<void> downloadAndInstall(
+    UpdateInfo update, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/${update.fileName}');
+    final req = http.Request('GET', Uri.parse(update.downloadUrl));
+    final res = await req.send();
+    if (res.statusCode != 200) {
+      throw HttpException('Download ${res.statusCode}');
+    }
+    final total = res.contentLength ?? 0;
+    var received = 0;
+    final sink = file.openWrite();
+    await for (final chunk in res.stream) {
+      sink.add(chunk);
+      received += chunk.length;
+      if (total > 0) onProgress?.call(received / total);
+    }
+    await sink.close();
+    if (isPortable) {
+      await _applyPortableUpdate(file);
+      return;
+    }
+    final result = await OpenFilex.open(file.path);
+    if (result.type != ResultType.done) {
+      throw StateError('無法開啟安裝檔：${result.message}');
+    }
+  }
+
+  static Future<void> _applyPortableUpdate(File zip) async {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final staging = Directory('${zip.parent.path}/wmp-update');
+    if (staging.existsSync()) staging.deleteSync(recursive: true);
+    final unzip = await Process.run('powershell', [
+      '-NoProfile',
+      '-Command',
+      "Expand-Archive -LiteralPath '${zip.path}' "
+          "-DestinationPath '${staging.path}' -Force",
+    ]);
+    if (unzip.exitCode != 0) {
+      throw StateError('解壓更新失敗：${unzip.stderr}');
+    }
+    // The zip contains a single top-level folder; flatten it.
+    final inner = staging.listSync().whereType<Directory>().firstOrNull;
+    final source = inner?.path ?? staging.path;
+    final script = File('${zip.parent.path}/wmp-apply-update.bat');
+    await script.writeAsString('''
+@echo off
+:wait
+tasklist /FI "PID eq $pid" | find "$pid" >nul && (timeout /t 1 /nobreak >nul & goto wait)
+robocopy "$source" "$exeDir" /E /NFL /NDL /NJH /NJS >nul
+start "" "$exeDir\\wei_modern_player.exe"
+del "%~f0"
+''');
+    await Process.start('cmd', ['/c', script.path],
+        mode: ProcessStartMode.detached);
+    exit(0);
+  }
+
+  static Map<String, dynamic>? _pickAsset(List<Map<String, dynamic>> assets) {
+    bool match(String name) {
+      final n = name.toLowerCase();
+      if (Platform.isAndroid) return n.endsWith('.apk') && n.contains('arm64');
+      if (Platform.isWindows) {
+        return isPortable
+            ? n.endsWith('-portable.zip')
+            : n.endsWith('-setup.exe');
+      }
+      return false;
+    }
+
+    for (final a in assets) {
+      if (match(a['name'] as String)) return a;
+    }
+    return null;
+  }
+
+  /// Preview tags carry the build number: v1.0.0-preview.123
+  static int _buildFromTag(String tag, Map<String, dynamic> rel) {
+    final m = RegExp(r'preview\.(\d+)').firstMatch(tag);
+    if (m != null) return int.parse(m.group(1)!);
+    // Stable releases encode the build in the release name if present,
+    // otherwise any stable release newer by version wins.
+    return 1 << 30;
+  }
+
+  static List<int> _parseVersion(String v) {
+    final core = v.split('-').first;
+    return core.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+  }
+
+  static int _compare(List<int> a, List<int> b) {
+    for (var i = 0; i < 3; i++) {
+      final d = (i < a.length ? a[i] : 0) - (i < b.length ? b[i] : 0);
+      if (d != 0) return d;
+    }
+    return 0;
+  }
+}

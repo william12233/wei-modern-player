@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Patch the flutter-create generated platform folders for WMP.
+
+Run by CI after `flutter create --platforms=android,windows .`:
+- Android: applicationId, arm64-v8a only, release signing from
+  android/key.properties (written by CI from secrets), install/media
+  permissions for in-app updates and library scanning.
+- Windows: product name.
+
+Signing rule (overlay updates): stable AND preview builds are signed with
+the same formal keystore. Only local `flutter run` debug builds use the
+debug key, and those cannot overlay a formally signed build.
+"""
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+APP_ID = "com.wei.modernplayer"
+
+
+def patch_android() -> None:
+    gradle = ROOT / "android/app/build.gradle.kts"
+    if not gradle.exists():
+        gradle = ROOT / "android/app/build.gradle"
+    text = gradle.read_text()
+    kotlin = gradle.suffix == ".kts"
+
+    # applicationId
+    text = re.sub(r'applicationId\s*=?\s*"[^"]*"',
+                  f'applicationId = "{APP_ID}"' if kotlin
+                  else f'applicationId "{APP_ID}"', text)
+
+    # arm64-v8a only
+    if "abiFilters" not in text:
+        if kotlin:
+            text = text.replace(
+                "defaultConfig {",
+                'defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a") }',
+                1)
+        else:
+            text = text.replace(
+                "defaultConfig {",
+                'defaultConfig {\n        ndk { abiFilters "arm64-v8a" }',
+                1)
+
+    # Release signing from key.properties when present.
+    if "key.properties" not in text:
+        if kotlin:
+            signing = '''
+import java.util.Properties
+import java.io.FileInputStream
+
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+'''
+            text = signing + text
+            text = text.replace(
+                "buildTypes {",
+                '''signingConfigs {
+        create("release") {
+            keyAlias = keystoreProperties["keyAlias"] as String?
+            keyPassword = keystoreProperties["keyPassword"] as String?
+            storeFile = keystoreProperties["storeFile"]?.let { file(it) }
+            storePassword = keystoreProperties["storePassword"] as String?
+        }
+    }
+    buildTypes {''', 1)
+            text = text.replace(
+                'signingConfig = signingConfigs.getByName("debug")',
+                'signingConfig = if (keystorePropertiesFile.exists()) '
+                'signingConfigs.getByName("release") '
+                'else signingConfigs.getByName("debug")')
+        else:
+            signing = '''
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+'''
+            text = signing + text
+            text = text.replace(
+                "buildTypes {",
+                '''signingConfigs {
+        release {
+            keyAlias keystoreProperties['keyAlias']
+            keyPassword keystoreProperties['keyPassword']
+            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+            storePassword keystoreProperties['storePassword']
+        }
+    }
+    buildTypes {''', 1)
+            text = text.replace(
+                "signingConfig signingConfigs.debug",
+                "signingConfig keystorePropertiesFile.exists() ? "
+                "signingConfigs.release : signingConfigs.debug")
+    gradle.write_text(text)
+
+    manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
+    m = manifest.read_text()
+    for perm in (
+        "android.permission.INTERNET",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+    ):
+        if perm not in m:
+            m = m.replace(
+                "<application",
+                f'<uses-permission android:name="{perm}" />\n    <application',
+                1)
+    m = m.replace('android:label="wei_modern_player"', 'android:label="WMP"')
+    manifest.write_text(m)
+    print("android patched")
+
+
+def patch_windows() -> None:
+    rc = ROOT / "windows/runner/Runner.rc"
+    if rc.exists():
+        text = rc.read_text(errors="ignore")
+        text = text.replace("wei_modern_player", "WMP")
+        rc.write_text(text)
+    print("windows patched")
+
+
+if __name__ == "__main__":
+    patch_android()
+    patch_windows()
+    sys.exit(0)
