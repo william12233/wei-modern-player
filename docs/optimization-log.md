@@ -173,3 +173,8 @@
 ## 網路影片標題
 - URL 標題取最後一段路徑，不再整串網址。
 - 驗證：analyze No issues。
+
+## 審查修正：延遲接線
+- 發現字幕/音訊延遲設定先前未真的套用到 mpv（replace 未命中），
+  已接進 _applyQualitySettings；睡眠定時 dispose 補取消。
+- 驗證：analyze No issues、grep 確認 sub-delay 存在。

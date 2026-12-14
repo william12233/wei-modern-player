@@ -246,6 +246,8 @@ class _PlayerPageState extends State<PlayerPage> {
         'sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
     await platform.setProperty(
         'slang', s.boolOf('preferZhTw', true) ? 'zh-Hant,zh-TW,chi,zho' : '');
+    await platform.setProperty('sub-delay', '${s.doubleOf('subDelay', 0)}');
+    await platform.setProperty('audio-delay', '${s.doubleOf('audioDelay', 0)}');
     await platform.setProperty(
         'af', s.boolOf('loudnorm', false) ? 'loudnorm' : '');
     if (Platform.isWindows) {
@@ -348,6 +350,7 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _sleepTimer?.cancel();
     _statsTimer?.cancel();
     for (final sub in _subs) {
       sub.cancel();
