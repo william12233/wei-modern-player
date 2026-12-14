@@ -1017,7 +1017,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final s = widget.settings;
     return ListenableBuilder(
       listenable: s,
-      builder: (_, __) => ListView(
+      builder: (_, __) => contentCap(ListView(
         padding: const EdgeInsets.all(12),
         children: switch (id) {
           'appearance' => _appearance(s),
@@ -1027,7 +1027,7 @@ class _SettingsPageState extends State<SettingsPage> {
           'keys' => Platform.isAndroid ? _gestures(s) : _shortcuts(),
           _ => _about(s),
         },
-      ),
+      )),
     );
   }
 
