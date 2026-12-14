@@ -134,10 +134,11 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _start() async {
-    // Apply decode/quality before loading so hwdec is not raced/reset.
-    await _applyQualitySettings();
-    if (!mounted) return;
+    // Open first (known-working order from preview.16). Awaiting
+    // setProperty before open left both platforms on a white screen
+    // in preview.18.
     await _openAt(_index, resume: true);
+    _applyQualitySettings();
     await _refreshStats();
   }
 
@@ -217,13 +218,6 @@ class _PlayerPageState extends State<PlayerPage> {
     };
     await platform.setProperty('hwdec', hwdec);
     await platform.setProperty('scale', s.scaleAlgo);
-    // Sigmoid upscaling is on by default in mpv and costs real GPU time
-    // on every upscaled frame; only the extreme preset pays for it.
-    await platform.setProperty('sigmoid-upscaling',
-        s.qualityPreset == QualityPreset.extreme ? 'yes' : 'no');
-    await platform.setProperty('framedrop', 'vo');
-    await platform.setProperty('demuxer-max-bytes', '64MiB');
-    await platform.setProperty('demuxer-max-back-bytes', '32MiB');
     await platform.setProperty('dscale', 'mitchell');
     final extreme = s.qualityPreset == QualityPreset.extreme;
     await platform.setProperty(
@@ -246,16 +240,6 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     await platform.setProperty(
         'sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
-    await platform.setProperty(
-        'slang', s.boolOf('preferZhTw', true) ? 'zh-Hant,zh-TW,chi,zho' : '');
-    await platform.setProperty('sub-delay', '${s.doubleOf('subDelay', 0)}');
-    await platform.setProperty('audio-delay', '${s.doubleOf('audioDelay', 0)}');
-    await platform.setProperty(
-        'af', s.boolOf('loudnorm', false) ? 'loudnorm' : '');
-    if (Platform.isWindows) {
-      await platform.setProperty('audio-spdif',
-          s.boolOf('passthrough', false) ? 'ac3,eac3,dts,dts-hd,truehd' : '');
-    }
   }
 
   void _wake() {
