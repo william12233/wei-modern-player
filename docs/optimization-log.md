@@ -57,3 +57,9 @@
   播放時螢幕常亮（wakelock_plus）、Windows 右鍵選單、滾輪調音量。
 - 移除假開關：背景播放、雙指縮放（未實作就不顯示，不造假）。
 - 驗證：flutter analyze No issues。
+
+## 測試守門
+- 新增 settings_store 單元測試 6 項（續播解析/清除/預設套用/預設值），
+  本機 flutter test 全過；CI 新增 check job（analyze+test）擋在打包前。
+- 發現：window_manager 0.7 nativeapi hook 在 Linux 測試環境直接失敗且
+  API 剛改版，退回穩定 0.5.1 正式 API，功能相同、風險低。

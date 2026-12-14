@@ -258,7 +258,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _toggleFullscreen() async {
     setState(() => _fullscreen = !_fullscreen);
     if (Platform.isWindows) {
-      WindowManager.instance.getCurrent()?.isFullScreen = _fullscreen;
+      await windowManager.setFullScreen(_fullscreen);
     } else if (_fullscreen) {
       await SystemChrome.setEnabledSystemUIMode(
           SystemUiMode.immersiveSticky);
@@ -337,7 +337,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _focusNode.dispose();
     WakelockPlus.disable();
     if (_fullscreen && Platform.isWindows) {
-      WindowManager.instance.getCurrent()?.isFullScreen = false;
+      windowManager.setFullScreen(false);
     }
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

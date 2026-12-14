@@ -20,8 +20,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   final settings = await SettingsStore.load();
-  if (Platform.isWindows && settings.boolOf('alwaysOnTop', false)) {
-    WindowManager.instance.getCurrent()?.isAlwaysOnTop = true;
+  if (Platform.isWindows) {
+    await windowManager.ensureInitialized();
+    if (settings.boolOf('alwaysOnTop', false)) {
+      await windowManager.setAlwaysOnTop(true);
+    }
   }
   runApp(WmpApp(settings: settings));
 }
@@ -1006,7 +1009,7 @@ class _SettingsPageState extends State<SettingsPage> {
         if (Platform.isWindows) ...[
           _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false), (v) {
             s.setBool('alwaysOnTop', v);
-            WindowManager.instance.getCurrent()?.isAlwaysOnTop = v;
+            windowManager.setAlwaysOnTop(v);
           }),
           _switchRow('拖放開啟檔案', s.boolOf('dragDrop', true),
               (v) => s.setBool('dragDrop', v)),
