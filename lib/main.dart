@@ -567,9 +567,12 @@ class _LibraryPageState extends State<LibraryPage> {
         ..removeWhere((e) => e.isEmpty),
     ];
     final entries = <_FolderEntry>[];
-    for (final root in roots) {
+    for (final root in roots.toSet()) {
       await _scanDir(Directory(root), 0, entries);
     }
+    // Custom roots may overlap the auto-scanned root; dedupe by path.
+    final seen = <String>{};
+    entries.retainWhere((e) => seen.add(e.dir.path));
     _sortEntries(entries);
     entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
     if (mounted) {
