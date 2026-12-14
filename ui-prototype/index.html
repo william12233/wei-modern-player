@@ -353,6 +353,10 @@ h2.sec{margin:20px 0 10px}
   #settings-layout.detail .settings-back{display:flex}
   #settings-layout:not(.detail) .card[data-cat]{display:none!important}
 }
+
+/* platform-specific items: Windows shows Windows only, Android shows Android only */
+body.plat-windows [data-platform="android"]{display:none!important}
+body.plat-android [data-platform="windows"]{display:none!important}
 </style>
 </head>
 <body>
@@ -571,7 +575,7 @@ h2.sec{margin:20px 0 10px}
           <button data-cat="quality">解碼與畫質</button>
           <button data-cat="playback">播放</button>
           <button data-cat="subtitle">字幕與音訊</button>
-          <button data-cat="keys">快捷鍵</button>
+          <button data-cat="keys"><span data-platform="windows">快捷鍵</span><span data-platform="android">手勢</span></button>
           <button data-cat="about">關於</button>
         </nav>
         <div class="settings-body">
@@ -622,25 +626,41 @@ h2.sec{margin:20px 0 10px}
               <select><option>0.75×</option><option selected>1.0×</option><option>1.25×</option><option>1.5×</option></select></div>
             <div class="set-row"><div class="lab"><div class="t">快進 / 快退步長</div><div class="d">雙擊畫面與方向鍵</div></div>
               <select><option>5 秒</option><option selected>10 秒</option><option>30 秒</option></select></div>
-            <div class="set-row"><div class="lab"><div class="t">背景播放</div><div class="d">Android 切到背景繼續播放音訊</div></div><button class="toggle" data-toggle></button></div>
+            <div class="set-row" data-platform="android"><div class="lab"><div class="t">背景播放</div><div class="d">切到背景繼續播放音訊</div></div><button class="toggle" data-toggle></button></div>
+            <div class="set-row" data-platform="android"><div class="lab"><div class="t">子母畫面</div><div class="d">離開播放器時自動縮小懸浮</div></div><button class="toggle on" data-toggle></button></div>
+            <div class="set-row" data-platform="windows"><div class="lab"><div class="t">視窗永遠置頂</div><div class="d">播放視窗浮在其他視窗上方</div></div><button class="toggle" data-toggle></button></div>
+            <div class="set-row" data-platform="windows"><div class="lab"><div class="t">拖放開啟檔案</div><div class="d">把檔案拖進視窗直接播放</div></div><button class="toggle on" data-toggle></button></div>
           </div>
 
           <div class="card" data-cat="keys">
-            <h3>快捷鍵</h3>
-            <div class="desc">Windows 鍵盤操作；Android 以手勢對應相同功能。</div>
-            <div class="set-row"><div class="lab"><div class="t">播放 / 暫停</div></div><kbd>空白鍵</kbd></div>
-            <div class="set-row"><div class="lab"><div class="t">快退 / 快進</div></div><span><kbd>←</kbd> <kbd>→</kbd></span></div>
-            <div class="set-row"><div class="lab"><div class="t">音量</div></div><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
-            <div class="set-row"><div class="lab"><div class="t">全螢幕</div></div><kbd>F</kbd></div>
-            <div class="set-row"><div class="lab"><div class="t">字幕開關</div></div><kbd>V</kbd></div>
-            <div class="set-row"><div class="lab"><div class="t">畫質面板</div></div><kbd>Q</kbd></div>
+            <div data-platform="windows">
+              <h3>快捷鍵</h3>
+              <div class="desc">Windows 鍵盤操作。</div>
+              <div class="set-row"><div class="lab"><div class="t">播放 / 暫停</div></div><kbd>空白鍵</kbd></div>
+              <div class="set-row"><div class="lab"><div class="t">快退 / 快進</div></div><span><kbd>←</kbd> <kbd>→</kbd></span></div>
+              <div class="set-row"><div class="lab"><div class="t">音量</div></div><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
+              <div class="set-row"><div class="lab"><div class="t">全螢幕</div></div><kbd>F</kbd></div>
+              <div class="set-row"><div class="lab"><div class="t">字幕開關</div></div><kbd>V</kbd></div>
+              <div class="set-row"><div class="lab"><div class="t">畫質面板</div></div><kbd>Q</kbd></div>
+            </div>
+            <div data-platform="android">
+              <h3>手勢</h3>
+              <div class="desc">Android 觸控操作。</div>
+              <div class="set-row"><div class="lab"><div class="t">單擊畫面</div><div class="d">升起 / 收起控制欄，不暫停</div></div><button class="toggle on" data-toggle></button></div>
+              <div class="set-row"><div class="lab"><div class="t">雙擊左右側</div><div class="d">快退 / 快進 10 秒</div></div><button class="toggle on" data-toggle></button></div>
+              <div class="set-row"><div class="lab"><div class="t">左右滑動</div><div class="d">調整播放進度</div></div><button class="toggle on" data-toggle></button></div>
+              <div class="set-row"><div class="lab"><div class="t">上下滑動</div><div class="d">左半邊亮度、右半邊音量</div></div><button class="toggle on" data-toggle></button></div>
+              <div class="set-row"><div class="lab"><div class="t">長按畫面</div><div class="d">暫時 2 倍速，放開恢復</div></div><button class="toggle on" data-toggle></button></div>
+              <div class="set-row"><div class="lab"><div class="t">雙指縮放</div><div class="d">放大 / 還原畫面</div></div><button class="toggle" data-toggle></button></div>
+            </div>
           </div>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:16px">
           <div class="card" data-cat="quality">
             <h3>解碼與畫質</h3>
-            <div class="desc">兩平台同一個 libmpv 核心；Windows 走 D3D11VA / NVDEC，Android 走 MediaCodec，皆為硬解直達原生表面。</div>
+            <div class="desc" data-platform="windows">libmpv 核心，D3D11VA / NVDEC 硬解直達原生表面。</div>
+            <div class="desc" data-platform="android">libmpv 核心，MediaCodec 硬解直達原生表面。</div>
             <div class="set-row">
               <div class="lab"><div class="t">畫質預設</div><div class="d">同名預設依裝置 GPU 能力映射參數</div></div>
               <div class="seg" data-seg id="preset-seg"><button>省電</button><button>平衡</button><button class="on">高畫質</button><button>極致</button></div>
@@ -662,7 +682,7 @@ h2.sec{margin:20px 0 10px}
             <div class="set-row"><div class="lab"><div class="t">對比</div></div><input type="range" value="50" data-val><span class="val">50</span></div>
             <div class="set-row"><div class="lab"><div class="t">飽和度</div></div><input type="range" value="50" data-val><span class="val">50</span></div>
             <div class="stat-row">
-              <span class="chip">渲染 gpu-next</span><span class="chip">硬解 D3D11VA / MediaCodec</span><span class="chip">掉幀 0</span><span class="chip">A/V 同步正常</span>
+              <span class="chip">渲染 gpu-next</span><span class="chip" data-platform="windows">硬解 D3D11VA</span><span class="chip" data-platform="android">硬解 MediaCodec</span><span class="chip">掉幀 0</span><span class="chip">A/V 同步正常</span>
             </div>
             <p class="muted small" style="margin:12px 0 0">效能守門：播放中持續掉幀時會提示降一級預設；Android 另監控溫度，避免過熱降頻。</p>
           </div>
@@ -683,7 +703,7 @@ h2.sec{margin:20px 0 10px}
             <div class="desc" style="margin-bottom:4px">Wei Modern Player（WMP）</div>
             <div class="set-row"><div class="lab"><div class="t">版本</div></div><span class="muted">0.1.0 UI 原型</span></div>
             <div class="set-row"><div class="lab"><div class="t">播放核心</div></div><span class="muted">libmpv · gpu-next</span></div>
-            <div class="set-row"><div class="lab"><div class="t">平台</div></div><span class="muted">Windows · Android</span></div>
+            <div class="set-row"><div class="lab"><div class="t">平台</div></div><span class="muted" data-platform="windows">Windows</span><span class="muted" data-platform="android">Android</span></div>
             <div class="set-row"><div class="lab"><div class="t">介面</div></div><span class="muted">共用 UI · 原生影片表面</span></div>
           </div>
         </div>
@@ -697,6 +717,11 @@ h2.sec{margin:20px 0 10px}
 
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+/* platform: Android shows Android-only items, Windows shows Windows-only items */
+const IS_ANDROID=/Android/i.test(navigator.userAgent)||
+  (window.matchMedia('(pointer:coarse)').matches&&window.innerWidth<=820);
+document.body.classList.add(IS_ANDROID?'plat-android':'plat-windows');
+document.getElementById('decode-chip').textContent=IS_ANDROID?'硬解 · MediaCodec':'硬解 · D3D11VA';
 
 /* ---------- data ---------- */
 const posters=[
@@ -869,7 +894,7 @@ function renderMenus(){
     const k=b.dataset.menuKey; selected[k]=b.dataset.menuVal; renderMenus();
     if(k==='speed'){speed=parseFloat(selected.speed);document.getElementById('speed-needle').style.transform='rotate('+((speed-1)*55)+'deg)';}
     if(k==='quality')toast('畫質預設：'+selected.quality);
-    if(k==='decode')$('#decode-chip').textContent=selected.decode==='軟解'?'軟解':'硬解 · D3D11VA';
+    if(k==='decode')$('#decode-chip').textContent=selected.decode==='軟解'?'軟解':(IS_ANDROID?'硬解 · MediaCodec':'硬解 · D3D11VA');
     wake();
   });
 }
@@ -973,7 +998,7 @@ ahRange.addEventListener('input',()=>{renderAutohide();wake();});
 renderAutohide();
 
 /* settings categories */
-const catTitles={appearance:'外觀',quality:'解碼與畫質',playback:'播放',subtitle:'字幕與音訊',keys:'快捷鍵',about:'關於'};
+const catTitles={appearance:'外觀',quality:'解碼與畫質',playback:'播放',subtitle:'字幕與音訊',keys:document.body.classList.contains('plat-android')?'手勢':'快捷鍵',about:'關於'};
 function showSetting(cat){
   $$('.card[data-cat]').forEach(c=>c.classList.toggle('on',c.dataset.cat===cat));
   $$('#settings-nav button').forEach(b=>b.classList.toggle('on',b.dataset.cat===cat));
