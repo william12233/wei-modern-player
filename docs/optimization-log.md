@@ -99,3 +99,7 @@
 - ui-ux-pro-max skill 倉庫過大且結構複雜，本輪不安裝；已用
   frontend-design + M3 角色色打磨。
 - 驗證：analyze No issues。
+
+## 紀錄管理
+- 長按移除單筆、右上角清除全部（確認彈窗）。
+- 驗證：analyze No issues、test 全過。

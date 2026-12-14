@@ -822,7 +822,31 @@ class HistoryPage extends StatelessWidget {
         return Scaffold(
           appBar: AppBar(
             title: const Text('紀錄'),
-            actions: [settingsButton(context, settings)],
+            actions: [
+              if (recent.isNotEmpty)
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (_) => AlertDialog(
+                        title: const Text('清除紀錄'),
+                        content: const Text('繼續觀看與最近播放都會清除。'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('取消')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('清除')),
+                        ],
+                      ),
+                    );
+                    if (ok == true) settings.clearHistory();
+                  },
+                ),
+              settingsButton(context, settings),
+            ],
           ),
           body: contentCap(ListView(
             padding: const EdgeInsets.all(12),
@@ -858,6 +882,7 @@ class HistoryPage extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 13.5)),
         subtitle: subtitle == null ? null : Text(subtitle),
+        onLongPress: () => settings.removeRecent(path),
         onTap: () => Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => PlayerPage(
             settings: settings,

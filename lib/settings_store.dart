@@ -149,6 +149,19 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void removeRecent(String path) {
+    _prefs.setStringList(
+        'recentFiles', recentFiles.where((e) => e != path).toList());
+    clearResume(path);
+    notifyListeners();
+  }
+
+  void clearHistory() {
+    _prefs.remove('recentFiles');
+    _prefs.remove('resumePositions');
+    notifyListeners();
+  }
+
   Map<String, int> get resumePositions {
     final raw = _prefs.getStringList('resumePositions') ?? [];
     final map = <String, int>{};
