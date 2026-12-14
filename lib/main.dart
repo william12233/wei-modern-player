@@ -958,10 +958,13 @@ class _LibraryPageState extends State<LibraryPage> {
                     child: VideoThumb(path: v.path, radius: 12)),
               ),
               const SizedBox(height: 6),
-              Text(name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12)),
+              SizedBox(
+                height: 30,
+                child: Text(name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, height: 1.25)),
+              ),
             ],
           ),
         );

@@ -247,3 +247,7 @@
 ## 導覽無障礙標籤
 - 導覽 destination label 給真文字（視覺隱藏），螢幕閱讀器可讀。
 - 驗證：analyze No issues、test 全過。
+
+## 海報牆對齊
+- 標題固定兩行高，格子列對齊。
+- 驗證：analyze No issues、test 全過。
