@@ -8,7 +8,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'player_page.dart';
 import 'settings_store.dart';
@@ -18,6 +20,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   final settings = await SettingsStore.load();
+  if (Platform.isWindows && settings.boolOf('alwaysOnTop', false)) {
+    WindowManager.instance.getCurrent()?.isAlwaysOnTop = true;
+  }
   runApp(WmpApp(settings: settings));
 }
 
@@ -242,7 +247,7 @@ class _VideoThumbState extends State<VideoThumb> {
         return ClipRRect(
           borderRadius: BorderRadius.circular(widget.radius),
           child: file != null
-              ? Image.file(File(file), fit: BoxFit.cover)
+              ? Image.file(File(file), fit: BoxFit.cover, cacheWidth: 640)
               : Container(
                   color: scheme.surfaceContainerHighest,
                   child: const Center(
@@ -268,7 +273,7 @@ class _HomeShellState extends State<HomeShell> {
       Icons.folder_outlined,
       Icons.history,
     ];
-    return Scaffold(
+    final shell = Scaffold(
       body: Row(
         children: [
           if (!narrow)
@@ -296,6 +301,32 @@ class _HomeShellState extends State<HomeShell> {
               ],
             )
           : null,
+    );
+    if (!Platform.isWindows || !widget.settings.boolOf('dragDrop', true)) {
+      return shell;
+    }
+    return DropTarget(
+      onDragDone: (details) {
+        for (final f in details.files) {
+          if (_videoExts.contains(f.path.split('.').last.toLowerCase())) {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => PlayerPage(
+                settings: widget.settings,
+                path: f.path,
+                title: f.path.split(Platform.pathSeparator).last,
+                queue: [
+                  for (final e in details.files)
+                    if (_videoExts
+                        .contains(e.path.split('.').last.toLowerCase()))
+                      e.path,
+                ],
+              ),
+            ));
+            break;
+          }
+        }
+      },
+      child: shell,
     );
   }
 }
@@ -897,8 +928,10 @@ class _SettingsPageState extends State<SettingsPage> {
               (v) => s.setBool('pip', v)),
         ],
         if (Platform.isWindows) ...[
-          _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false),
-              (v) => s.setBool('alwaysOnTop', v)),
+          _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false), (v) {
+            s.setBool('alwaysOnTop', v);
+            WindowManager.instance.getCurrent()?.isAlwaysOnTop = v;
+          }),
           _switchRow('拖放開啟檔案', s.boolOf('dragDrop', true),
               (v) => s.setBool('dragDrop', v)),
         ],

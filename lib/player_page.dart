@@ -5,7 +5,10 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:floating/floating.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:screen_brightness/screen_brightness.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'settings_store.dart';
 
@@ -63,6 +66,12 @@ class _PlayerPageState extends State<PlayerPage> {
   String get _currentTitle =>
       _currentPath.split(Platform.pathSeparator).last;
   bool get _hasQueue => widget.queue.length > 1;
+  String? _gestureHint;
+  double _dragStartX = 0;
+  Duration _dragStartPos = Duration.zero;
+  double _brightness = 0.5;
+  bool _longPressSpeed = false;
+  final FocusNode _focusNode = FocusNode();
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _statsTimer;
 
@@ -243,15 +252,71 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _toggleFullscreen() async {
     setState(() => _fullscreen = !_fullscreen);
-    if (_fullscreen) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations(
-          [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    if (Platform.isWindows) {
+      WindowManager.instance.getCurrent()?.isFullScreen = _fullscreen;
+    } else if (_fullscreen) {
+      await SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.immersiveSticky);
+      // Only rotate for landscape video; portrait stays portrait.
+      final v = _player.state.videoParams;
+      if ((v.dw ?? 0) > (v.dh ?? 0)) {
+        await SystemChrome.setPreferredOrientations(
+            [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      }
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
     _wake();
+  }
+
+  Future<void> _togglePip() async {
+    if (!Platform.isAndroid || !widget.settings.boolOf('pip', true)) return;
+    final floating = Floating();
+    if (await floating.isPipAvailable) {
+      final v = _player.state.videoParams;
+      await floating.enable(ImmediatePiP(
+        aspectRatio: (v.dw != null && v.dh != null && v.dh! > 0)
+            ? Rational(v.dw!, v.dh!)
+            : const Rational(16, 9),
+      ));
+    }
+    _wake();
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space) {
+      _player.playOrPause();
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      _player.seek(_player.state.position - const Duration(seconds: 10));
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _player.seek(_player.state.position + const Duration(seconds: 10));
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      _player.setVolume((_player.state.volume + 5).clamp(0, 100));
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      _player.setVolume((_player.state.volume - 5).clamp(0, 100));
+    } else if (key == LogicalKeyboardKey.keyF) {
+      _toggleFullscreen();
+    } else if (key == LogicalKeyboardKey.keyV) {
+      final current = _player.state.track.subtitle;
+      if (current.id == 'no') {
+        _player.setSubtitleTrack(SubtitleTrack.auto());
+      } else {
+        _player.setSubtitleTrack(SubtitleTrack.no());
+      }
+    } else if (key == LogicalKeyboardKey.keyQ) {
+      _showQualityMenu();
+    } else if (key == LogicalKeyboardKey.keyM) {
+      _player.setVolume(_player.state.volume <= 0 ? 100 : 0);
+    } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
+      _toggleFullscreen();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    _wake();
+    return KeyEventResult.handled;
   }
 
   @override
@@ -263,6 +328,10 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     if (widget.settings.boolOf('rememberPos', true)) {
       widget.settings.saveResume(_currentPath, _player.state.position);
+    }
+    _focusNode.dispose();
+    if (_fullscreen && Platform.isWindows) {
+      WindowManager.instance.getCurrent()?.isFullScreen = false;
     }
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -281,8 +350,14 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width <= 820;
-    return Scaffold(
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 600;
+    final s = widget.settings;
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(
@@ -292,16 +367,96 @@ class _PlayerPageState extends State<PlayerPage> {
                 onHover: (_) => _wake(),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _toggleOverlay,
-                  onDoubleTapDown: (d) {
-                    final w = MediaQuery.sizeOf(context).width;
-                    final pos = _player.state.position;
-                    if (d.localPosition.dx < w * 0.4) {
-                      _player.seek(pos - const Duration(seconds: 10));
-                    } else if (d.localPosition.dx > w * 0.6) {
-                      _player.seek(pos + const Duration(seconds: 10));
+                  onTap: s.boolOf('gTap', true) ? _toggleOverlay : null,
+                  onDoubleTapDown: s.boolOf('gDouble', true)
+                      ? (d) {
+                          final pos = _player.state.position;
+                          if (d.localPosition.dx < width * 0.4) {
+                            _player.seek(
+                                pos - const Duration(seconds: 10));
+                          } else if (d.localPosition.dx > width * 0.6) {
+                            _player.seek(
+                                pos + const Duration(seconds: 10));
+                          }
+                          _wake();
+                        }
+                      : null,
+                  onHorizontalDragStart: Platform.isAndroid &&
+                          s.boolOf('gSeek', true)
+                      ? (d) {
+                          _dragStartX = d.localPosition.dx;
+                          _dragStartPos = _player.state.position;
+                        }
+                      : null,
+                  onHorizontalDragUpdate: Platform.isAndroid &&
+                          s.boolOf('gSeek', true)
+                      ? (d) {
+                          final deltaSec =
+                              (d.localPosition.dx - _dragStartX) / width * 120;
+                          final target = _dragStartPos +
+                              Duration(seconds: deltaSec.round());
+                          setState(() => _gestureHint =
+                              '${deltaSec >= 0 ? '+' : ''}${deltaSec.round()}s  ${_fmt(target)}');
+                        }
+                      : null,
+                  onHorizontalDragEnd: Platform.isAndroid &&
+                          s.boolOf('gSeek', true)
+                      ? (_) {
+                          final hint = _gestureHint;
+                          if (hint != null) {
+                            final delta = int.tryParse(hint
+                                    .split('s')
+                                    .first
+                                    .replaceAll('+', '')) ??
+                                0;
+                            _player.seek(
+                                _dragStartPos + Duration(seconds: delta));
+                          }
+                          setState(() => _gestureHint = null);
+                          _wake();
+                        }
+                      : null,
+                  onVerticalDragUpdate: Platform.isAndroid &&
+                          s.boolOf('gVolume', true)
+                      ? (d) async {
+                          final dy = -d.delta.dy / 200;
+                          if (d.localPosition.dx < width / 2) {
+                            _brightness =
+                                (_brightness + dy).clamp(0.05, 1.0);
+                            try {
+                              await ScreenBrightness()
+                                  .setApplicationScreenBrightness(_brightness);
+                            } catch (_) {}
+                            if (mounted) {
+                              setState(() => _gestureHint =
+                                  '亮度 ${(_brightness * 100).round()}%');
+                            }
+                          } else {
+                            final vol = (_player.state.volume + dy * 100)
+                                .clamp(0, 100)
+                                .toDouble();
+                            _player.setVolume(vol);
+                            setState(() =>
+                                _gestureHint = '音量 ${vol.round()}%');
+                          }
+                        }
+                      : null,
+                  onVerticalDragEnd: (_) =>
+                      setState(() => _gestureHint = null),
+                  onLongPressStart: Platform.isAndroid &&
+                          s.boolOf('gLongPress', true)
+                      ? (_) {
+                          _longPressSpeed = true;
+                          _player.setRate(2.0);
+                          setState(() => _gestureHint = '2.0×');
+                        }
+                      : null,
+                  onLongPressEnd: (_) {
+                    if (_longPressSpeed) {
+                      _longPressSpeed = false;
+                      _player.setRate(_rate);
+                      setState(() => _gestureHint = null);
                     }
-                    _wake();
                   },
                   child: Stack(
                     fit: StackFit.expand,
@@ -316,6 +471,20 @@ class _PlayerPageState extends State<PlayerPage> {
                                     color: Colors.white70, fontSize: 13)),
                           ),
                         ),
+                      if (_gestureHint != null)
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(_gestureHint!,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 14)),
+                          ),
+                        ),
                       _topBar(),
                       _bottomBar(narrow),
                     ],
@@ -326,6 +495,7 @@ class _PlayerPageState extends State<PlayerPage> {
             if (!_fullscreen) _infoRow(context),
           ],
         ),
+      ),
       ),
     );
   }
@@ -485,10 +655,14 @@ class _PlayerPageState extends State<PlayerPage> {
                           onTap: () => _showTrackMenu(subtitle: false)),
                       _bareIcon(Icons.image_outlined,
                           onTap: _showQualityMenu),
-                      if (!narrow)
+                      if (!narrow && Platform.isAndroid)
                         _bareIcon(Icons.picture_in_picture_alt_outlined,
-                            onTap: _wake),
-                      _bareIcon(Icons.fullscreen, onTap: _toggleFullscreen),
+                            onTap: _togglePip),
+                      _bareIcon(
+                          _fullscreen
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                          onTap: _toggleFullscreen),
                     ],
                   ),
                 ],

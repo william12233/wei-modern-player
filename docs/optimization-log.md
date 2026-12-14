@@ -30,3 +30,14 @@
   標題隨佇列更新；±10 秒圖示改 replay_10/forward_10 不再冒充切集。
 - 強制硬解與自動硬解行為區分（force 不含 copy 備援）。
 - 驗證：flutter analyze No issues。
+
+## 平台功能接線
+- Windows 真全螢幕（window_manager 0.7 新 API WindowManager.instance）、
+  永遠置頂（啟動+切換即時）、拖放開啟檔案（含多檔佇列）。
+- Android PiP（floating ImmediatePiP，依影片比例）、手勢：左右滑進度
+  （預覽提示、放開 seek）、左半上下滑亮度、右半音量、長按暫時 2×，
+  全部受設定開關控制；全螢幕只在橫版影片轉橫向。
+- 快捷鍵：空白/←→/↑↓/F/V/Q/M/Esc 實作，設定頁清單不再是假的。
+- 發現：window_manager 0.7 API 全面改版，舊 windowManager 全域物件不存在，
+  用新 API 寫法；floating 6.0 enable 需 ImmediatePiP 參數。
+- 驗證：flutter analyze No issues。
