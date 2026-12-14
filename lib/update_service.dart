@@ -44,7 +44,7 @@ class UpdateService {
     final currentBuild = int.tryParse(info.buildNumber) ?? 0;
 
     final res = await http.get(
-      Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=20'),
+      Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=50'),
       headers: {'Accept': 'application/vnd.github+json'},
     ).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
@@ -53,6 +53,7 @@ class UpdateService {
     final releases =
         (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
 
+    UpdateInfo? best;
     for (final rel in releases) {
       if (rel['draft'] == true) continue;
       final isPreview = rel['prerelease'] == true;
@@ -60,11 +61,15 @@ class UpdateService {
 
       final tag = (rel['tag_name'] as String? ?? '').replaceFirst('v', '');
       if (!isNewer(tag, info.version, currentBuild)) continue;
+      if (best != null &&
+          !isNewer(tag, best.version, _previewBuild(best.version))) {
+        continue;
+      }
 
       final asset =
           _pickAsset((rel['assets'] as List).cast<Map<String, dynamic>>());
       if (asset == null) continue;
-      return UpdateInfo(
+      best = UpdateInfo(
         version: tag,
         isPreview: isPreview,
         notes: rel['body'] as String? ?? '',
@@ -72,7 +77,7 @@ class UpdateService {
         fileName: asset['name'] as String,
       );
     }
-    return null;
+    return best;
   }
 
   /// True when running the Windows portable build (marker file shipped
@@ -147,6 +152,12 @@ class UpdateService {
 Wait-Process -Id $pid -Timeout 30
 Start-Sleep -Milliseconds 500
 robocopy "$source" "$exeDir" /E /NFL /NDL /NJH /NJS | Out-Null
+if (\$LASTEXITCODE -ge 8) {
+  # Copy failed: relaunch the old build instead of a half-swapped one.
+  Start-Process "$exeDir\\$exeName"
+  Remove-Item \$MyInvocation.MyCommand.Path -Force
+  exit 1
+}
 Start-Process "$exeDir\\$exeName"
 Remove-Item \$MyInvocation.MyCommand.Path -Force
 ''');
@@ -172,6 +183,11 @@ Remove-Item \$MyInvocation.MyCommand.Path -Force
       if (match(a['name'] as String)) return a;
     }
     return null;
+  }
+
+  static int _previewBuild(String tag) {
+    final m = RegExp(r'preview\.(\d+)').firstMatch(tag);
+    return m == null ? 0 : int.parse(m.group(1)!);
   }
 
   /// Whether [remoteTag] is newer than the installed build.

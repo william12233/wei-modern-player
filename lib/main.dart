@@ -1449,6 +1449,8 @@ class _SettingsPageState extends State<SettingsPage> {
     // Popup dialog with live status, never the bottom notification bar.
     final status = ValueNotifier<String>('檢查更新中…');
     final progress = ValueNotifier<double?>(null);
+    final pending = ValueNotifier<UpdateInfo?>(null);
+    Completer<bool>? confirm;
     var dialogOpen = true;
     showDialog<void>(
       context: context,
@@ -1471,12 +1473,26 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         actions: [
+          ValueListenableBuilder<UpdateInfo?>(
+            valueListenable: pending,
+            builder: (_, update, __) => update == null
+                ? const SizedBox.shrink()
+                : FilledButton(
+                    onPressed: () {
+                      pending.value = null;
+                      confirm?.complete(true);
+                    },
+                    child: const Text('下載更新'),
+                  ),
+          ),
           ValueListenableBuilder<double?>(
             valueListenable: progress,
             builder: (_, p, __) => TextButton(
               onPressed: p == null || p >= 1
                   ? () {
                       dialogOpen = false;
+                      final c = confirm;
+                      if (c != null && !c.isCompleted) c.complete(false);
                       Navigator.pop(dialogContext);
                     }
                   : null,
@@ -1494,6 +1510,17 @@ class _SettingsPageState extends State<SettingsPage> {
         progress.value = 1;
         return;
       }
+      // Confirm first: show version and release notes, never auto-download.
+      final notes = update.notes.trim();
+      status.value = '有新版本 ${update.version}'
+          '${update.isPreview ? '（預覽版）' : ''}'
+          '${notes.isEmpty ? '' : '\n\n${notes.length > 300 ? notes.substring(0, 300) : notes}'}';
+      progress.value = 1;
+      final completer = Completer<bool>();
+      confirm = completer;
+      pending.value = update;
+      final ok = await completer.future;
+      if (!ok || !mounted || !dialogOpen) return;
       status.value =
           '下載 ${update.version}${update.isPreview ? '（預覽版）' : ''} 中… 0%';
       progress.value = 0;
@@ -1506,7 +1533,7 @@ class _SettingsPageState extends State<SettingsPage> {
       progress.value = 1;
     } catch (e) {
       status.value = '更新失敗：$e';
-      progress.value = 1;
+      progress.value = 0;
     }
   }
 

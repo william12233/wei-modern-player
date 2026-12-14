@@ -232,3 +232,9 @@
 - Flutter 釘版 3.50.3（build + ci）。
 - patch_platforms 加 verify() 逐項 assert，patch 失效大聲失敗。
 - 驗證：本機 scaffold patch verified。
+
+## 更新流程審查修復
+- 查到更新先顯示版本+更新說明、按「下載更新」才下載，不自動下載。
+- 失敗進度不再滿格；release 抓 50 個取版本最大者而非第一個。
+- 可攜版腳本加 -ExecutionPolicy Bypass，robocopy 失敗碼檢查。
+- 驗證：analyze No issues、test 全過。
