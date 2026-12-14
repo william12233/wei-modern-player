@@ -165,3 +165,7 @@
 - 驗證：analyze No issues、test 全過。
 - 發現：PopupMenuButton 預設 tooltip "Show menu" 違反無 tooltip 定案，
   已設 tooltip:''；測試改為斷言所有 Tooltip message 為空。12 項全過。
+
+## 設定損壞防護
+- enum byName 改安全解析，舊/損壞值回退預設不 crash，加測試。
+- 驗證：analyze No issues、test 13 項全過。

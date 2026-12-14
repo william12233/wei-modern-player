@@ -16,6 +16,15 @@ class SettingsStore extends ChangeNotifier {
 
   final SharedPreferences _prefs;
 
+  /// Corrupt or legacy stored values must never crash startup.
+  static T _enumByName<T extends Enum>(
+      List<T> values, String? name, T fallback) {
+    for (final v in values) {
+      if (v.name == name) return v;
+    }
+    return fallback;
+  }
+
   static Future<SettingsStore> load() async {
     final prefs = await SharedPreferences.getInstance();
     // One-time: earlier defaults (high preset + ewa_lanczossharp) were
@@ -37,16 +46,16 @@ class SettingsStore extends ChangeNotifier {
     return SettingsStore(prefs);
   }
 
-  AppTheme get theme =>
-      AppTheme.values.byName(_prefs.getString('theme') ?? 'graphite');
+  AppTheme get theme => _enumByName(
+      AppTheme.values, _prefs.getString('theme'), AppTheme.graphite);
   set theme(AppTheme v) {
     _prefs.setString('theme', v.name);
     notifyListeners();
   }
 
   /// Media library style. Default: folder.
-  LibraryStyle get libraryStyle =>
-      LibraryStyle.values.byName(_prefs.getString('libraryStyle') ?? 'folder');
+  LibraryStyle get libraryStyle => _enumByName(LibraryStyle.values,
+      _prefs.getString('libraryStyle'), LibraryStyle.folder);
   set libraryStyle(LibraryStyle v) {
     _prefs.setString('libraryStyle', v.name);
     notifyListeners();
@@ -59,15 +68,15 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  UpdateChannel get updateChannel => UpdateChannel.values
-      .byName(_prefs.getString('updateChannel') ?? 'stable');
+  UpdateChannel get updateChannel => _enumByName(UpdateChannel.values,
+      _prefs.getString('updateChannel'), UpdateChannel.stable);
   set updateChannel(UpdateChannel v) {
     _prefs.setString('updateChannel', v.name);
     notifyListeners();
   }
 
-  QualityPreset get qualityPreset => QualityPreset.values
-      .byName(_prefs.getString('qualityPreset') ?? 'balanced');
+  QualityPreset get qualityPreset => _enumByName(QualityPreset.values,
+      _prefs.getString('qualityPreset'), QualityPreset.balanced);
   set qualityPreset(QualityPreset v) {
     _prefs.setString('qualityPreset', v.name);
     // A preset must actually change the pipeline, not just the label.

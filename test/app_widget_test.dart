@@ -25,7 +25,8 @@ void main() {
   testWidgets('settings has categories, no tooltip', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final settings = await SettingsStore.load();
-    await tester.pumpWidget(MaterialApp(home: SettingsPage(settings: settings)));
+    await tester
+        .pumpWidget(MaterialApp(home: SettingsPage(settings: settings)));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('外觀'), findsWidgets);
     for (final w in tester.widgetList<Tooltip>(find.byType(Tooltip))) {

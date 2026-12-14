@@ -50,6 +50,19 @@ void main() {
     expect(s.interpolation, isTrue);
   });
 
+  test('corrupt enum values fall back instead of crashing', () async {
+    final s = await store({
+      'theme': 'blueViolet',
+      'libraryStyle': 'grid',
+      'qualityPreset': 'ultra',
+      'updateChannel': 'beta',
+    });
+    expect(s.theme, AppTheme.graphite);
+    expect(s.libraryStyle, LibraryStyle.folder);
+    expect(s.qualityPreset, QualityPreset.balanced);
+    expect(s.updateChannel, UpdateChannel.stable);
+  });
+
   test('defaults: graphite, folder library, balanced', () async {
     final s = await store({});
     expect(s.theme, AppTheme.graphite);
