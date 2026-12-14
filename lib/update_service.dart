@@ -137,16 +137,22 @@ class UpdateService {
     // The zip contains a single top-level folder; flatten it.
     final inner = staging.listSync().whereType<Directory>().firstOrNull;
     final source = inner?.path ?? staging.path;
-    final script = File('${zip.parent.path}/wmp-apply-update.bat');
+    final exeName = File(Platform.resolvedExecutable).uri.pathSegments.last;
+    // Wait for this process by exact PID via PowerShell. The old batch
+    // version grepped tasklist output for the PID digits, which also
+    // matched memory-usage numbers and looped forever.
+    final script = File('${zip.parent.path}/wmp-apply-update.ps1');
     await script.writeAsString('''
-@echo off
-:wait
-tasklist /FI "PID eq $pid" | find "$pid" >nul && (timeout /t 1 /nobreak >nul & goto wait)
-robocopy "$source" "$exeDir" /E /NFL /NDL /NJH /NJS >nul
-start "" "$exeDir\\wei_modern_player.exe"
-del "%~f0"
+\$ErrorActionPreference = 'SilentlyContinue'
+Wait-Process -Id $pid -Timeout 30
+Start-Sleep -Milliseconds 500
+robocopy "$source" "$exeDir" /E /NFL /NDL /NJH /NJS | Out-Null
+Start-Process "$exeDir\\$exeName"
+Remove-Item \$MyInvocation.MyCommand.Path -Force
 ''');
-    await Process.start('cmd', ['/c', script.path],
+    await Process.start(
+        'powershell',
+        ['-NoProfile', '-WindowStyle', 'Hidden', '-File', script.path],
         mode: ProcessStartMode.detached);
     exit(0);
   }
