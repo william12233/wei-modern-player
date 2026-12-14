@@ -243,3 +243,7 @@
 - 補齊 titleLarge/Medium、bodySmall、labelLarge 小巧字階；
   底部導覽高度 62。
 - 驗證：analyze No issues、test 全過。
+
+## 導覽無障礙標籤
+- 導覽 destination label 給真文字（視覺隱藏），螢幕閱讀器可讀。
+- 驗證：analyze No issues、test 全過。

@@ -411,6 +411,7 @@ class _HomeShellState extends State<HomeShell> {
       Icons.folder_outlined,
       Icons.history,
     ];
+    const labels = ['媒體庫', '紀錄'];
     final shell = Scaffold(
       body: Row(
         children: [
@@ -420,9 +421,9 @@ class _HomeShellState extends State<HomeShell> {
               onDestinationSelected: (i) => setState(() => _index = i),
               labelType: NavigationRailLabelType.none,
               destinations: [
-                for (final icon in icons)
+                for (var i = 0; i < icons.length; i++)
                   NavigationRailDestination(
-                      icon: Icon(icon, size: 20), label: const SizedBox()),
+                      icon: Icon(icons[i], size: 20), label: Text(labels[i])),
               ],
             ),
           Expanded(child: IndexedStack(index: _index, children: pages)),
@@ -434,8 +435,9 @@ class _HomeShellState extends State<HomeShell> {
               onDestinationSelected: (i) => setState(() => _index = i),
               labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
               destinations: [
-                for (final icon in icons)
-                  NavigationDestination(icon: Icon(icon, size: 20), label: ''),
+                for (var i = 0; i < icons.length; i++)
+                  NavigationDestination(
+                      icon: Icon(icons[i], size: 20), label: labels[i]),
               ],
             )
           : null,
