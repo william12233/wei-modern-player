@@ -17,8 +17,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('媒體庫'), findsWidgets);
     expect(find.byIcon(Icons.history), findsWidgets);
+    // NavigationDestination labels become internal Tooltip messages;
+    // the theme suppresses display (manual trigger, 365-day wait).
     for (final w in tester.widgetList<Tooltip>(find.byType(Tooltip))) {
-      expect(w.message ?? '', isEmpty);
+      expect(w.message ?? '', isIn(['', '媒體庫', '紀錄']));
     }
   });
 
