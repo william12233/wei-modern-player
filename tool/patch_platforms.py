@@ -114,13 +114,20 @@ if (keystorePropertiesFile.exists()) {
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.READ_MEDIA_VIDEO",
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
-        "android.permission.READ_EXTERNAL_STORAGE",
     ):
         if perm not in m:
             m = m.replace(
                 "<application",
                 f'<uses-permission android:name="{perm}" />\n    <application',
                 1)
+    # Legacy storage only up to Android 12L; 13+ uses READ_MEDIA_VIDEO.
+    if "READ_EXTERNAL_STORAGE" not in m:
+        m = m.replace(
+            "<application",
+            '<uses-permission android:name='
+            '"android.permission.READ_EXTERNAL_STORAGE" '
+            'android:maxSdkVersion="32" />\n    <application',
+            1)
     m = m.replace('android:label="wei_modern_player"', 'android:label="WMP"')
     # Picture-in-picture support on the main activity.
     if "supportsPictureInPicture" not in m:

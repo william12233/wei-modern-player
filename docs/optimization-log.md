@@ -178,3 +178,8 @@
 - 發現字幕/音訊延遲設定先前未真的套用到 mpv（replace 未命中），
   已接進 _applyQualitySettings；睡眠定時 dispose 補取消。
 - 驗證：analyze No issues、grep 確認 sub-delay 存在。
+
+## 平台 patch 驗證
+- READ_EXTERNAL_STORAGE 加 maxSdkVersion=32。
+- 本機 scaffold 跑 patch 兩次驗證冪等：獨顯匯出只一份、權限不重複、
+  manifest XML 合法、applicationId/abiFilters/compileSdk 正確。
