@@ -255,6 +255,54 @@ kbd{background:var(--surface2);border:1px solid var(--line);border-bottom-width:
   .search{display:none}
   .hero h3{font-size:20px}
 }
+
+/* ---------- Space utilization pass ---------- */
+.main{padding:18px 24px 32px;max-width:1320px}
+.topbar{margin-bottom:14px}
+h2.sec{margin:20px 0 10px}
+.hero{min-height:176px}
+.hero-body{padding:18px 20px}
+.hero h3{font-size:22px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:14px}
+.card{padding:16px}
+.settings-grid{gap:14px}
+.set-row{padding:9px 0}
+.player-layout{gap:14px;grid-template-columns:1fr 280px}
+.info-row{margin-top:12px}
+.row-item{padding:9px 14px}
+.q-item{padding:8px 12px}
+@media(max-width:1020px){.player-layout{grid-template-columns:1fr}}
+@media(max-width:820px){
+  .main{padding:12px 12px 82px}
+  .topbar{margin-bottom:12px}
+  .topbar h1{font-size:17px}
+  .topbar .sub{display:none}
+  .hero{min-height:148px}
+  .hero-body{padding:15px 16px}
+  .hero h3{font-size:19px}
+  .hero .mini-progress{width:130px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+  .poster{padding:9px;border-radius:10px}
+  .poster .big{font-size:21px}
+  .poster-card .t{font-size:12.5px;margin-top:7px}
+  .stage{border-radius:12px}
+  .player-layout{gap:12px}
+  .info-row{margin-top:11px;gap:9px}
+  .info-row h3{font-size:15.5px}
+  .chip{padding:1px 7px;font-size:10.5px}
+  .queue-head{padding:11px 14px 8px}
+  .card{padding:14px}
+  .settings-grid{gap:12px}
+  .filter-row{gap:8px}
+  .seg button{padding:5px 10px}
+  .thumb{width:54px;height:32px}
+  .row-item{padding:8px 12px;gap:10px}
+  .sidebar{padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+  .nav-item{height:38px}
+  .overlay.bottom{padding:4px 9px 5px}
+  .seek{height:13px}
+  .ctl{height:28px}
+}
 </style>
 </head>
 <body>
