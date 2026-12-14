@@ -1077,7 +1077,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(selected == null
-              ? '設置'
+              ? '設定'
               : _categories.firstWhere((c) => c.$1 == selected).$2),
           leading: narrow && selected != null
               ? IconButton(
