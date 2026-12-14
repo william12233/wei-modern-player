@@ -115,7 +115,8 @@ class _PlayerPageState extends State<PlayerPage> {
       // Throttle: at most one write per 5 seconds of playback.
       if (pos.inSeconds - _lastSavedSecond >= 5) {
         _lastSavedSecond = pos.inSeconds;
-        widget.settings.saveResume(_currentPath, pos);
+        widget.settings
+            .saveResume(_currentPath, pos, duration: _player.state.duration);
       }
     }));
     _subs.add(_player.stream.completed.listen((done) async {
@@ -356,7 +357,8 @@ class _PlayerPageState extends State<PlayerPage> {
       sub.cancel();
     }
     if (widget.settings.boolOf('rememberPos', true)) {
-      widget.settings.saveResume(_currentPath, _player.state.position);
+      widget.settings.saveResume(_currentPath, _player.state.position,
+          duration: _player.state.duration);
     }
     _focusNode.dispose();
     WakelockPlus.disable();

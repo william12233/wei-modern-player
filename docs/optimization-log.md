@@ -251,3 +251,7 @@
 ## 海報牆對齊
 - 標題固定兩行高，格子列對齊。
 - 驗證：analyze No issues、test 全過。
+
+## 繼續觀看進度條
+- 續播同時存總長，紀錄頁顯示真實進度條。
+- 驗證：analyze No issues、test 全過。

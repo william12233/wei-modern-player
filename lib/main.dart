@@ -1035,7 +1035,10 @@ class HistoryPage extends StatelessWidget {
                 for (final p in continuing)
                   _historyTile(context, p,
                       subtitle:
-                          '看到 ${(resume[p]! ~/ 60)}:${(resume[p]! % 60).toString().padLeft(2, '0')}'),
+                          '看到 ${(resume[p]! ~/ 60)}:${(resume[p]! % 60).toString().padLeft(2, '0')}',
+                      progress: (settings.resumeDurations[p] ?? 0) > 0
+                          ? resume[p]! / settings.resumeDurations[p]!
+                          : null),
                 const SizedBox(height: 16),
               ],
               const _SectionTitle('最近播放'),
@@ -1049,7 +1052,8 @@ class HistoryPage extends StatelessWidget {
     );
   }
 
-  Widget _historyTile(BuildContext context, String path, {String? subtitle}) {
+  Widget _historyTile(BuildContext context, String path,
+      {String? subtitle, double? progress}) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
@@ -1058,7 +1062,19 @@ class HistoryPage extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 13.5)),
-        subtitle: subtitle == null ? null : Text(subtitle),
+        subtitle: subtitle == null
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(subtitle),
+                  if (progress != null) ...[
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                        value: progress.clamp(0, 1), minHeight: 3),
+                  ],
+                ],
+              ),
         onLongPress: () => settings.removeRecent(path),
         onTap: () => Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => PlayerPage(
