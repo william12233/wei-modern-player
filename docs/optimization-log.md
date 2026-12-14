@@ -93,3 +93,9 @@
   改 isNewer 純函式（正式版只比版本、預覽比 build），加單元測試 4 項。
 - GitHub API 20 秒逾時；下載完整性檢查（received != total 報錯）。
 - 驗證：analyze No issues、test 10 項全過。
+
+## 資料夾封面
+- 資料夾列 leading 改第一支影片真縮圖（16:9），不再只有資料夾圖示。
+- ui-ux-pro-max skill 倉庫過大且結構複雜，本輪不安裝；已用
+  frontend-design + M3 角色色打磨。
+- 驗證：analyze No issues。

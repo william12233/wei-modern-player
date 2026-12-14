@@ -672,14 +672,20 @@ class _LibraryPageState extends State<LibraryPage> {
         final f = shown[i];
         return Card(
           child: ListTile(
-            leading: Container(
-              width: 52,
+            leading: SizedBox(
+              width: 88,
               height: 52,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.folder_outlined, size: 26),
+              child: f.videos.isEmpty
+                  ? Container(
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.folder_outlined, size: 26),
+                    )
+                  : VideoThumb(path: f.videos.first.path),
             ),
             title: Text(f.name, style: const TextStyle(fontSize: 14)),
             subtitle: Column(
