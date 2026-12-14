@@ -204,14 +204,15 @@ class _PlayerPageState extends State<PlayerPage> {
     // Requesting d3d11va keeps hardware decode where the interop allows
     // it, and the discrete-GPU exports in the runner keep the whole
     // pipeline off the iGPU. Shader cost is cut below instead.
-    // Android: mediacodec zero-copy (AImageReader/EGLImage) first,
-    // mediacodec-copy only as fallback (copy can leak on AV1).
+    // Android: mediacodec-copy only. Direct mediacodec renders to a
+    // surface media_kit's texture does not consume -> white screen
+    // (regression in preview.18, confirmed on device).
     final hwdec = switch (s.decodeMode) {
       'software' => 'no',
       // Force: hardware only, no copy/software fallback in the list.
-      'force' => Platform.isAndroid ? 'mediacodec' : 'd3d11va',
+      'force' => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va',
       _ => Platform.isAndroid
-          ? 'mediacodec,mediacodec-copy'
+          ? 'mediacodec-copy'
           : 'd3d11va,dxva2-copy',
     };
     await platform.setProperty('hwdec', hwdec);
