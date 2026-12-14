@@ -992,6 +992,20 @@ class HistoryPage extends StatelessWidget {
   }
 }
 
+class _ThemeDot extends StatelessWidget {
+  const _ThemeDot(this.color);
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 12,
+        height: 12,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(4),
+        ),
+      );
+}
+
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.text);
   final String text;
@@ -1132,8 +1146,20 @@ class _SettingsPageState extends State<SettingsPage> {
             SegmentedButton<AppTheme>(
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: AppTheme.graphite, label: Text('石墨柔和')),
-                ButtonSegment(value: AppTheme.blackGold, label: Text('影院黑金')),
+                ButtonSegment(
+                    value: AppTheme.graphite,
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [
+                      _ThemeDot(Color(0xFFB8C4CE)),
+                      SizedBox(width: 6),
+                      Text('石墨柔和'),
+                    ])),
+                ButtonSegment(
+                    value: AppTheme.blackGold,
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [
+                      _ThemeDot(Color(0xFFD8B36A)),
+                      SizedBox(width: 6),
+                      Text('影院黑金'),
+                    ])),
               ],
               selected: {s.theme},
               onSelectionChanged: (v) => s.theme = v.first,
