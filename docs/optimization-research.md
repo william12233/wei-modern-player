@@ -40,3 +40,30 @@
 ## Skill 查詢結果
 - 系統 skill 目錄無 Flutter 影片/ mpv / GPU 渲染相關 skill。
 - 已建立自訂 skill：~/workspace/custom-skills/wmp-video-optimization/
+
+## UI 設計知識（長途優化依據）
+- 系統 skill 目錄無 UI/Flutter skill；外部已安裝 anthropics/skills 的
+  frontend-design（Apache-2.0）至 ~/workspace/custom-skills/frontend-design/，
+  要點：先定美學方向與設計計畫（4–6 色、字體、版面概念），避免模板化
+  AI 預設外觀；每個選擇要有理由、貼合產品本身。
+- Material 3：顏色用角色不用色碼（primary/onPrimary/container/surface/
+  surfaceContainer*/outline 成對保證對比）；形狀圓角階梯 4/8/12/16/20/28；
+  字階 Display/Headline/Title/Body/Label × S/M/L；動效 spring 物理，
+  空間動效可 overshoot、顏色/透明度不可。WMP 已定案覆蓋 M3 預設：
+  圓角矩形不用膠囊、石墨/黑金雙主題、小巧控件、無 tooltip、圖示不加字。
+- Flutter 效能：Impeller 預設（Android Vulkan）；const、狀態下放、
+  ListenableBuilder 範圍縮小、RepaintBoundary 隔離播放器覆蓋層、
+  列表 lazy build、圖片 cacheWidth 限制解碼尺寸、避免 Opacity 包大子樹
+  與 saveLayer；profile build + DevTools 量測，不用 debug 判斷。
+- 播放器 UI 慣例：控制欄自動隱藏、單擊只升降欄位、雙擊兩側快進退、
+  手勢（亮度/音量/進度）手機專屬、快捷鍵/滑鼠側鍵/右鍵桌面專屬、
+  彈出選單不超出播放器邊界、真實解析度/HDR/解碼方式顯示不造假。
+
+## 長途優化清單（待 Chou 指示執行）
+1. Windows 獨顯匯出符號 + GraphicsPreference（CI patch windows runner）。
+2. Windows shader 成本：sigmoid-upscaling=no、平衡 deband 關（已做未打包）、
+   顯示 hwdec-current 驗證（已做未打包）。
+3. Android hwdec=mediacodec 優先、mediacodec-copy 備援、AV1 退軟解。
+4. UI 寬度分級 compact/medium/expanded 全面套用，內容限寬、rail 標籤。
+5. Flutter rebuild 範圍縮小、縮圖 cacheWidth、RepaintBoundary。
+6. 圖標透明四角（已做未打包）。
