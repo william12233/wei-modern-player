@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:file_picker/file_picker.dart';
@@ -20,6 +21,38 @@ Future<void> main() async {
   runApp(WmpApp(settings: settings));
 }
 
+
+/// Back/forward navigation between pages: phone system back and mouse
+/// side buttons both go to the previous/next page instead of closing.
+class PageNav {
+  static bool Function()? onBack;
+  static bool Function()? onForward;
+  static final List<WidgetBuilder> _forwardRoutes = [];
+
+  static void recordPopped(Route<dynamic> route) {
+    if (route is MaterialPageRoute) _forwardRoutes.add(route.builder);
+  }
+
+  static Future<void> back(NavigatorState nav) async {
+    if (onBack?.call() == true) return;
+    await nav.maybePop();
+  }
+
+  static void forward(NavigatorState nav) {
+    if (onForward?.call() == true) return;
+    if (_forwardRoutes.isEmpty) return;
+    final builder = _forwardRoutes.removeLast();
+    nav.push(MaterialPageRoute(builder: builder));
+  }
+}
+
+class _NavObserver extends NavigatorObserver {
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    PageNav.recordPopped(route);
+  }
+}
+
 class WmpApp extends StatelessWidget {
   const WmpApp({super.key, required this.settings});
 
@@ -33,6 +66,18 @@ class WmpApp extends StatelessWidget {
         title: 'WMP',
         debugShowCheckedModeBanner: false,
         theme: _theme(settings.theme),
+        navigatorObservers: [_NavObserver()],
+        builder: (context, child) => Listener(
+          onPointerDown: (event) {
+            final nav = Navigator.of(context);
+            if (event.buttons & kBackMouseButton != 0) {
+              PageNav.back(nav);
+            } else if (event.buttons & kForwardMouseButton != 0) {
+              PageNav.forward(nav);
+            }
+          },
+          child: child!,
+        ),
         home: HomeShell(settings: settings),
       ),
     );
@@ -290,6 +335,25 @@ class LibraryPage extends StatefulWidget {
 class _LibraryPageState extends State<LibraryPage> {
   List<_FolderEntry> _folders = [];
   Directory? _openFolder;
+  Directory? _forwardFolder;
+
+  bool _navBack() {
+    if (!mounted || _openFolder == null) return false;
+    setState(() {
+      _forwardFolder = _openFolder;
+      _openFolder = null;
+    });
+    return true;
+  }
+
+  bool _navForward() {
+    if (!mounted || _forwardFolder == null || _openFolder != null) return false;
+    setState(() {
+      _openFolder = _forwardFolder;
+      _forwardFolder = null;
+    });
+    return true;
+  }
 
   @override
   void initState() {
@@ -384,7 +448,14 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
+    PageNav.onBack = _navBack;
+    PageNav.onForward = _navForward;
+    return PopScope(
+      canPop: _openFolder == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _navBack();
+      },
+      child: ListenableBuilder(
       listenable: widget.settings,
       builder: (_, __) {
         final style = widget.settings.libraryStyle;
@@ -416,6 +487,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   : _posterGrid(),
         );
       },
+      ),
     );
   }
 
@@ -632,6 +704,25 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   String? _category; // null = category list (narrow layout)
+  String? _forwardCategory;
+
+  bool _navBack() {
+    if (!mounted || _category == null) return false;
+    setState(() {
+      _forwardCategory = _category;
+      _category = null;
+    });
+    return true;
+  }
+
+  bool _navForward() {
+    if (!mounted || _forwardCategory == null || _category != null) return false;
+    setState(() {
+      _category = _forwardCategory;
+      _forwardCategory = null;
+    });
+    return true;
+  }
 
   List<(String, String)> get _categories => [
         ('appearance', '外觀'),
@@ -644,12 +735,14 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    PageNav.onBack = _navBack;
+    PageNav.onForward = _navForward;
     final narrow = MediaQuery.sizeOf(context).width <= 820;
     final selected = _category ?? (narrow ? null : 'appearance');
     return PopScope(
       canPop: !(narrow && selected != null),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _category = null);
+        if (!didPop) _navBack();
       },
       child: Scaffold(
       appBar: AppBar(
