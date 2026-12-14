@@ -135,3 +135,8 @@
 - 排序選單依名稱/大小/日期，持久化。
 - 修：資料夾開啟中重新整理後清單變空會 crash（firstWhere orElse first）。
 - 驗證：analyze No issues、test 全過。
+
+## 睡眠定時與鎖定控制
+- 右鍵選單睡眠定時 15–90 分鐘到時暫停；Android 鎖定控制
+  （隱藏覆蓋欄、單擊不反應、點鎖頭解鎖）。
+- 驗證：analyze No issues。

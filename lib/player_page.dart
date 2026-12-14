@@ -58,6 +58,8 @@ class _PlayerPageState extends State<PlayerPage> {
   Timer? _hideTimer;
   double? _abA;
   BoxFit _fit = BoxFit.contain;
+  Timer? _sleepTimer;
+  bool _locked = false;
   late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
   bool _fullscreen = false;
   String? _error;
@@ -391,7 +393,11 @@ class _PlayerPageState extends State<PlayerPage> {
                     onHover: (_) => _wake(),
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: s.boolOf('gTap', true) ? _toggleOverlay : null,
+                      onTap: _locked
+                          ? () => setState(() => _gestureHint = '已鎖定，點鎖頭解鎖')
+                          : s.boolOf('gTap', true)
+                              ? _toggleOverlay
+                              : null,
                       onSecondaryTapDown: Platform.isWindows
                           ? (d) => _showContextMenu(d.globalPosition)
                           : null,
@@ -524,8 +530,21 @@ class _PlayerPageState extends State<PlayerPage> {
                                         color: Colors.white, fontSize: 14)),
                               ),
                             ),
-                          RepaintBoundary(child: _topBar()),
-                          RepaintBoundary(child: _bottomBar(narrow)),
+                          if (!_locked) ...[
+                            RepaintBoundary(child: _topBar()),
+                            RepaintBoundary(child: _bottomBar(narrow)),
+                          ] else
+                            Positioned(
+                              left: 16,
+                              bottom: 16,
+                              child: _bareIcon(Icons.lock_outline,
+                                  label: '解鎖',
+                                  onTap: () => setState(() {
+                                        _locked = false;
+                                        _gestureHint = null;
+                                        _wake();
+                                      })),
+                            ),
                         ],
                       ),
                     ),
@@ -949,6 +968,36 @@ class _PlayerPageState extends State<PlayerPage> {
     _wake();
   }
 
+  Future<void> _showSleepMenu() async {
+    final minutes = await showModalBottomSheet<int>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final m in [0, 15, 30, 45, 60, 90])
+            ListTile(
+              title: Text(m == 0 ? '關閉' : '$m 分鐘'),
+              onTap: () => Navigator.pop(context, m),
+            ),
+        ]),
+      ),
+    );
+    if (minutes == null) return;
+    _sleepTimer?.cancel();
+    if (minutes > 0) {
+      _sleepTimer = Timer(Duration(minutes: minutes), () {
+        _player.pause();
+        if (mounted) setState(() => _gestureHint = '睡眠定時：已暫停');
+      });
+      if (mounted) setState(() => _gestureHint = '$minutes 分鐘後暫停');
+    } else if (mounted) {
+      setState(() => _gestureHint = '睡眠定時已關閉');
+    }
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _gestureHint = null);
+    });
+    _wake();
+  }
+
   Future<void> _showQueueMenu() async {
     _wake();
     await showModalBottomSheet<void>(
@@ -999,6 +1048,9 @@ class _PlayerPageState extends State<PlayerPage> {
         PopupMenuItem(value: 'screenshot', child: Text('截圖')),
         PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
         PopupMenuItem(value: 'fit', child: Text('畫面比例')),
+        PopupMenuItem(value: 'sleep', child: Text('睡眠定時')),
+        if (Platform.isAndroid)
+          PopupMenuItem(value: 'lock', child: Text('鎖定控制')),
         PopupMenuItem(value: 'fullscreen', child: Text('全螢幕')),
       ],
     );
@@ -1017,6 +1069,13 @@ class _PlayerPageState extends State<PlayerPage> {
         _screenshot();
       case 'abLoop':
         _toggleAbLoop();
+      case 'sleep':
+        _showSleepMenu();
+      case 'lock':
+        setState(() {
+          _locked = true;
+          _overlayVisible = false;
+        });
       case 'fit':
         setState(() {
           _fit = switch (_fit) {
