@@ -89,15 +89,26 @@ class _PlayerPageState extends State<PlayerPage> {
     final platform = _player.platform;
     if (platform is! NativePlayer) return;
     final s = widget.settings;
-    // Windows: d3d11va direct (zero-copy on the GPU). Copy-back forces
-    // every frame through system memory and stutters even at 1080p.
-    // Android: mediacodec-copy so GPU scaling still applies.
+    // Windows: media_kit renders via ANGLE/OpenGL with an internal
+    // dxva2-copy request; there is no gpu-next/d3d11 zero-copy path.
+    // Requesting d3d11va keeps hardware decode where the interop allows
+    // it, and the discrete-GPU exports in the runner keep the whole
+    // pipeline off the iGPU. Shader cost is cut below instead.
+    // Android: mediacodec zero-copy (AImageReader/EGLImage) first,
+    // mediacodec-copy only as fallback (copy can leak on AV1).
     final hwdec = switch (s.decodeMode) {
       'software' => 'no',
-      _ => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va',
+      _ => Platform.isAndroid ? 'mediacodec,mediacodec-copy' : 'd3d11va',
     };
     await platform.setProperty('hwdec', hwdec);
     await platform.setProperty('scale', s.scaleAlgo);
+    // Sigmoid upscaling is on by default in mpv and costs real GPU time
+    // on every upscaled frame; only the extreme preset pays for it.
+    await platform.setProperty('sigmoid-upscaling',
+        s.qualityPreset == QualityPreset.extreme ? 'yes' : 'no');
+    await platform.setProperty('framedrop', 'vo');
+    await platform.setProperty('demuxer-max-bytes', '64MiB');
+    await platform.setProperty('demuxer-max-back-bytes', '32MiB');
     await platform.setProperty('dscale', 'mitchell');
     final extreme = s.qualityPreset == QualityPreset.extreme;
     await platform.setProperty(
@@ -250,10 +261,10 @@ class _PlayerPageState extends State<PlayerPage> {
                         fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (widget.settings.decodeMode != 'software') ...[
-                  _chip(Platform.isAndroid
-                      ? '硬解 · MediaCodec'
-                      : '硬解 · D3D11VA'),
+                if (_hwdecCurrent != null &&
+                    _hwdecCurrent!.isNotEmpty &&
+                    _hwdecCurrent != 'no') ...[
+                  _chip('硬解 · $_hwdecCurrent'),
                   const SizedBox(width: 6),
                 ],
                 if (_videoLabel != null) _chip(_videoLabel!),

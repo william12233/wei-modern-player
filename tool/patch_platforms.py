@@ -134,6 +134,30 @@ def patch_windows() -> None:
         text = rc.read_text(errors="ignore")
         text = text.replace("wei_modern_player", "WMP")
         rc.write_text(text)
+    # Prefer the discrete GPU on hybrid systems: NVIDIA Optimus and AMD
+    # PowerXpress drivers check these exported symbols at process start.
+    # Without them Windows/ANGLE defaults to the integrated GPU and the
+    # whole video pipeline saturates its 3D engine.
+    main_cpp = ROOT / "windows/runner/main.cpp"
+    if main_cpp.exists():
+        text = main_cpp.read_text()
+        if "NvOptimusEnablement" not in text:
+            exports = (
+                "\n// Prefer discrete GPU (NVIDIA Optimus / AMD PowerXpress).\n"
+                'extern "C" {\n'
+                "  __declspec(dllexport) unsigned long NvOptimusEnablement = 1;\n"
+                "  __declspec(dllexport) int "
+                "AmdPowerXpressRequestHighPerformance = 1;\n"
+                "}\n"
+            )
+            # Insert after the include block so DWORD-free types are safe.
+            lines = text.splitlines(keepends=True)
+            idx = 0
+            for i, line in enumerate(lines):
+                if line.startswith("#include"):
+                    idx = i + 1
+            lines.insert(idx, exports)
+            main_cpp.write_text("".join(lines))
     print("windows patched")
 
 
