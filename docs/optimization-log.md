@@ -63,3 +63,9 @@
   本機 flutter test 全過；CI 新增 check job（analyze+test）擋在打包前。
 - 發現：window_manager 0.7 nativeapi hook 在 Linux 測試環境直接失敗且
   API 剛改版，退回穩定 0.5.1 正式 API，功能相同、風險低。
+
+## 媒體庫效能與搜尋
+- 發現：檔案列 build 時同步 lengthSync 做 IO；改掃描時記錄大小。
+- 縮圖產生並發上限 4，避免同時擷取塞爆解碼器；cacheWidth 640。
+- 媒體庫搜尋（資料夾/檔案/海報皆過濾）、空結果提示。
+- 驗證：analyze No issues、test 全過。

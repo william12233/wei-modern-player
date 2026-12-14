@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
@@ -255,6 +256,24 @@ class VideoThumb extends StatefulWidget {
 
 class _VideoThumbState extends State<VideoThumb> {
   static final _cache = <String, Future<String?>>{};
+  static int _active = 0;
+  static final List<void Function()> _waiters = [];
+
+  static Future<void> _acquire() async {
+    if (_active < 4) {
+      _active++;
+      return;
+    }
+    final completer = Completer<void>();
+    _waiters.add(completer.complete);
+    await completer.future;
+    _active++;
+  }
+
+  static void _release() {
+    _active--;
+    if (_waiters.isNotEmpty) _waiters.removeAt(0)();
+  }
   late Future<String?> _future;
 
   @override
@@ -264,6 +283,7 @@ class _VideoThumbState extends State<VideoThumb> {
   }
 
   static Future<String?> _generate(String path) async {
+    await _acquire();
     try {
       final dir = await getTemporaryDirectory();
       final key = path.hashCode.toUnsigned(32).toRadixString(16);
@@ -280,6 +300,8 @@ class _VideoThumbState extends State<VideoThumb> {
       return ok ? dest : null;
     } catch (_) {
       return null;
+    } finally {
+      _release();
     }
   }
 
@@ -395,10 +417,11 @@ const _videoExts = {
 };
 
 class _FolderEntry {
-  const _FolderEntry(this.dir, this.videos, this.totalBytes);
+  const _FolderEntry(this.dir, this.videos, this.totalBytes, this.sizes);
   final Directory dir;
   final List<File> videos;
   final int totalBytes;
+  final Map<String, int> sizes;
   String get name => dir.path.split(Platform.pathSeparator).last;
 }
 
@@ -414,6 +437,8 @@ class LibraryPage extends StatefulWidget {
 class _LibraryPageState extends State<LibraryPage> {
   List<_FolderEntry> _folders = [];
   bool _scanning = true;
+  bool _searching = false;
+  String _query = '';
   Directory? _openFolder;
   Directory? _forwardFolder;
 
@@ -480,6 +505,7 @@ class _LibraryPageState extends State<LibraryPage> {
       Directory dir, int depth, List<_FolderEntry> out) async {
     if (!dir.existsSync()) return;
     final videos = <File>[];
+    final sizes = <String, int>{};
     var bytes = 0;
     final subdirs = <Directory>[];
     try {
@@ -487,7 +513,9 @@ class _LibraryPageState extends State<LibraryPage> {
         if (e is File &&
             _videoExts.contains(e.path.split('.').last.toLowerCase())) {
           videos.add(e);
-          bytes += e.lengthSync();
+          final len = e.lengthSync();
+          sizes[e.path] = len;
+          bytes += len;
         } else if (e is Directory && depth < 2) {
           final name = e.path.split(Platform.pathSeparator).last;
           if (!name.startsWith('.') && name != 'Android') subdirs.add(e);
@@ -496,7 +524,9 @@ class _LibraryPageState extends State<LibraryPage> {
     } catch (_) {
       return;
     }
-    if (videos.isNotEmpty) out.add(_FolderEntry(dir, videos, bytes));
+    if (videos.isNotEmpty) {
+      out.add(_FolderEntry(dir, videos, bytes, sizes));
+    }
     for (final sub in subdirs) {
       await _scanDir(sub, depth + 1, out);
     }
@@ -556,9 +586,19 @@ class _LibraryPageState extends State<LibraryPage> {
         final style = widget.settings.libraryStyle;
         return Scaffold(
           appBar: AppBar(
-            title: Text(_openFolder == null
-                ? '媒體庫'
-                : _openFolder!.path.split(Platform.pathSeparator).last),
+            title: _searching
+                ? TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      hintText: '搜尋影片',
+                      border: InputBorder.none,
+                    ),
+                    style: const TextStyle(fontSize: 14),
+                    onChanged: (v) => setState(() => _query = v.trim()),
+                  )
+                : Text(_openFolder == null
+                    ? '媒體庫'
+                    : _openFolder!.path.split(Platform.pathSeparator).last),
             leading: _openFolder == null
                 ? null
                 : IconButton(
@@ -566,6 +606,13 @@ class _LibraryPageState extends State<LibraryPage> {
                     onPressed: () => setState(() => _openFolder = null),
                   ),
             actions: [
+              IconButton(
+                  icon: Icon(_searching ? Icons.close : Icons.search,
+                      size: 20),
+                  onPressed: () => setState(() {
+                        _searching = !_searching;
+                        if (!_searching) _query = '';
+                      })),
               IconButton(
                   icon: const Icon(Icons.folder_open_outlined, size: 20),
                   onPressed: _openFile),
@@ -590,6 +637,10 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
+  bool _matches(String path) =>
+      _query.isEmpty ||
+      path.toLowerCase().contains(_query.toLowerCase());
+
   Widget _folderList() {
     if (_folders.isEmpty) {
       return ListView(children: [
@@ -602,12 +653,21 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       ]);
     }
+    final shown = _query.isEmpty
+        ? _folders
+        : _folders
+            .where((f) =>
+                _matches(f.name) || f.videos.any((v) => _matches(v.path)))
+            .toList();
+    if (shown.isEmpty) {
+      return const Center(child: Text('找不到符合的影片'));
+    }
     return ListView.separated(
       padding: const EdgeInsets.all(12),
-      itemCount: _folders.length,
+      itemCount: shown.length,
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
-        final f = _folders[i];
+        final f = shown[i];
         return Card(
           child: ListTile(
             leading: Container(
@@ -642,12 +702,16 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _fileList(_FolderEntry folder) {
+    final videos = folder.videos.where((v) => _matches(v.path)).toList();
+    if (videos.isEmpty) {
+      return const Center(child: Text('找不到符合的影片'));
+    }
     return ListView.separated(
       padding: const EdgeInsets.all(12),
-      itemCount: folder.videos.length,
+      itemCount: videos.length,
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
-        final v = folder.videos[i];
+        final v = videos[i];
         return Card(
           child: ListTile(
             leading: SizedBox(
@@ -659,7 +723,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 style: const TextStyle(fontSize: 13.5)),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: _metaChip(_size(v.lengthSync())),
+              child: _metaChip(_size(folder.sizes[v.path] ?? 0)),
             ),
             onTap: () => _play(v.path,
                 queue: [for (final f in folder.videos) f.path]),
@@ -670,7 +734,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _posterGrid() {
-    final all = [for (final f in _folders) ...f.videos];
+    final all = [
+      for (final f in _folders)
+        ...f.videos.where((v) => _matches(v.path))
+    ];
     if (all.isEmpty) {
       return ListView(children: [
         SizedBox(
