@@ -181,10 +181,12 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:4px;bac
 .seek-hint.show{animation:flash .6s ease}
 .seek-hint.left{left:12%}.seek-hint.right{right:12%}
 /* popover menus inside player */
-.pop{position:absolute;right:14px;bottom:108px;z-index:8;min-width:196px;background:rgba(22,24,29,.96);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:6px;box-shadow:var(--shadow);display:none;backdrop-filter:blur(10px)}
+.pop{position:absolute;right:12px;bottom:74px;z-index:8;min-width:188px;max-height:calc(100% - 86px);overflow-y:auto;background:rgba(22,24,29,.96);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:6px;box-shadow:var(--shadow);display:none;backdrop-filter:blur(10px)}
 .pop.on{display:block;animation:fade .15s ease}
+#pop-speed [data-menu]{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+@media(max-width:820px){.pop{bottom:66px;max-height:calc(100% - 76px)}}
 .pop h4{margin:6px 10px 5px;font-size:11px;color:rgba(255,255,255,.55);font-weight:600;letter-spacing:.08em}
-.pop button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:7px 10px;border-radius:7px;color:#eef0f4;font-size:12.5px}
+.pop button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:6px 10px;border-radius:7px;color:#eef0f4;font-size:12.5px}
 .pop button:hover{background:rgba(255,255,255,.1)}
 .pop button .check{width:15px;color:var(--accent);opacity:0}
 .pop button.sel .check{opacity:1}
@@ -346,7 +348,7 @@ h2.sec{margin:20px 0 10px}
     </div>
     <button class="nav-item on" data-page="library" aria-label="媒體庫"><svg class="ic"><use href="#i-lib"/></svg></button>
     <button class="nav-item" data-page="player" aria-label="播放器"><svg class="ic"><use href="#i-play-sq"/></svg></button>
-    <button class="nav-item" data-page="playlist" aria-label="播放清單"><svg class="ic"><use href="#i-list"/></svg></button>
+    <button class="nav-item" data-page="playlist" aria-label="紀錄"><svg class="ic"><use href="#i-list"/></svg></button>
     <button class="nav-item" data-page="settings" aria-label="設置"><svg class="ic"><use href="#i-gear"/></svg></button>
     <div class="side-foot">
       <div class="lbl">主題</div>
@@ -372,7 +374,7 @@ h2.sec{margin:20px 0 10px}
     <section class="page on" id="page-library">
       <div class="hero">
         <div class="hero-body">
-          <div class="kicker">繼續觀看</div>
+          <div class="kicker">精選</div>
           <h3>沙丘：第二部</h3>
           <div class="meta">2024 · 科幻 · 4K HEVC 10-bit · HDR · 多音軌 · ASS 字幕</div>
           <div class="rowline">
@@ -394,8 +396,6 @@ h2.sec{margin:20px 0 10px}
       <div style="height:16px"></div>
       <div class="grid" id="poster-grid"></div>
 
-      <h2 class="sec">最近播放</h2>
-      <div class="list-card" id="recent-list"></div>
     </section>
 
     <!-- ===== Player ===== -->
@@ -481,40 +481,29 @@ h2.sec{margin:20px 0 10px}
           </div>
 
           <div class="info-row">
-            <div>
-              <h3>沙丘：第二部</h3>
-              <div class="muted small" style="margin-top:3px">2024 · 2 小時 46 分 · HEVC 10-bit · Dolby Vision / HDR10 · TrueHD 7.1</div>
-              <div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap">
-                <span class="chip">硬解開啟</span><span class="chip">gpu-next</span><span class="chip">ewa_lanczossharp</span><span class="chip">去色帶開</span><span class="chip">掉幀 0</span>
-              </div>
+            <div class="muted small">2024 · 2 小時 46 分 · HEVC 10-bit · HDR · TrueHD 7.1
+              <span style="margin-left:8px;font-size:11px;color:var(--faint)">掉幀 0</span>
             </div>
             <div class="sp"></div>
             <button class="btn sm icon-only" aria-label="收藏" onclick="toast('已加入收藏')"><svg class="ic"><use href="#i-heart"/></svg></button>
-            <button class="btn sm icon-only" aria-label="加入清單" onclick="toast('已加入播放清單')"><svg class="ic"><use href="#i-plus"/></svg></button>
+            <button class="btn sm icon-only" aria-label="加入清單" onclick="toast('已加入清單')"><svg class="ic"><use href="#i-plus"/></svg></button>
             <button class="btn sm icon-only" aria-label="畫質設置" onclick="go('settings')"><svg class="ic"><use href="#i-info"/></svg></button>
           </div>
         </div>
 
         <div class="queue-card">
-          <div class="queue-head"><span class="t">接下來播放</span><div class="sp"></div><button class="btn sm" onclick="go('playlist')">管理清單</button></div>
+          <div class="queue-head"><span class="t">接下來播放</span><div class="sp"></div><button class="btn sm" onclick="go('playlist')">紀錄</button></div>
           <div id="queue-list"></div>
         </div>
       </div>
     </section>
 
-    <!-- ===== Playlist ===== -->
+    <!-- ===== History: continue watching + recently played ===== -->
     <section class="page" id="page-playlist">
-      <div class="filter-row">
-        <div class="seg" data-seg>
-          <button class="on">目前清單</button><button>我的收藏</button><button>稍後觀看</button>
-        </div>
-        <div class="sp"></div>
-        <button class="btn sm icon-only" aria-label="新清單" onclick="toast('已建立新播放清單')"><svg class="ic"><use href="#i-plus"/></svg></button>
-        <button class="btn sm primary icon-only" aria-label="全部播放" onclick="go('player')"><svg class="ic fill"><use href="#i-play"/></svg></button>
-      </div>
-      <div style="height:16px"></div>
-      <div class="list-card" id="playlist-list"></div>
-      <p class="muted small" style="margin-top:12px">拖曳左側把手可排序；清單與播放進度在 Windows / Android 之間共用同一份資料格式。</p>
+      <h2 class="sec">繼續觀看</h2>
+      <div class="list-card" id="continue-list"></div>
+      <h2 class="sec">最近播放</h2>
+      <div class="list-card" id="recent-list"></div>
     </section>
 
     <!-- ===== Settings ===== -->
@@ -665,7 +654,18 @@ $('#queue-list').innerHTML=queue.map(q=>`
     ${q.playing?'<span class="eq"><i></i><i></i><i></i></span>':''}
   </div>`).join('');
 
-$('#recent-list').innerHTML=queue.slice(0,4).map(q=>`
+const progressMap={'沙丘：第二部':38,'沙丘':64,'銀翼殺手 2049':12};
+$('#continue-list').innerHTML=queue.filter(q=>progressMap[q.t]).map(q=>`
+  <div class="row-item">
+    <div class="thumb" style="background:${q.g}"></div>
+    <div style="flex:1;min-width:0">
+      <div class="t">${q.t}</div><div class="m">${q.m} · 已看 ${progressMap[q.t]}%</div>
+      <div class="mini-progress" style="margin-top:6px"><i style="width:${progressMap[q.t]}%"></i></div>
+    </div>
+    <span class="dur">${q.d}</span>
+    <button class="icon-btn" onclick="go('player')" aria-label="播放"><svg class="ic fill"><use href="#i-play"/></svg></button>
+  </div>`).join('');
+$('#recent-list').innerHTML=queue.map(q=>`
   <div class="row-item">
     <div class="thumb" style="background:${q.g}"></div>
     <div style="flex:1;min-width:0"><div class="t">${q.t}</div><div class="m">${q.m}</div></div>
@@ -673,21 +673,10 @@ $('#recent-list').innerHTML=queue.slice(0,4).map(q=>`
     <button class="icon-btn" onclick="go('player')" aria-label="播放"><svg class="ic fill"><use href="#i-play"/></svg></button>
   </div>`).join('');
 
-$('#playlist-list').innerHTML=queue.map((q,i)=>`
-  <div class="row-item">
-    <span style="color:var(--faint);display:flex"><svg class="ic"><use href="#i-drag"/></svg></span>
-    <span class="muted small" style="width:18px;text-align:center">${i+1}</span>
-    <div class="thumb" style="background:${q.g}"></div>
-    <div style="flex:1;min-width:0"><div class="t">${q.t}</div><div class="m">${q.m}</div></div>
-    ${q.playing?'<span class="eq"><i></i><i></i><i></i></span>':''}
-    <span class="dur">${q.d}</span>
-    <button class="icon-btn" onclick="go('player')" aria-label="播放"><svg class="ic fill"><use href="#i-play"/></svg></button>
-    <button class="icon-btn" onclick="this.closest('.row-item').remove();toast('已從清單移除')" aria-label="移除"><svg class="ic"><use href="#i-x"/></svg></button>
-  </div>`).join('');
 
 /* ---------- navigation ---------- */
 const titles={library:['媒體庫','本機與已加入的媒體'],player:['播放器','覆蓋控制欄會自動隱藏'],
-  playlist:['播放清單','目前清單 · 5 部'],settings:['設置','外觀、解碼畫質、播放、字幕與音訊']};
+  playlist:['紀錄','繼續觀看與最近播放'],settings:['設置','外觀、解碼畫質、播放、字幕與音訊']};
 function go(page){
   $$('.page').forEach(p=>p.classList.toggle('on',p.id==='page-'+page));
   $$('.nav-item').forEach(n=>n.classList.toggle('on',n.dataset.page===page));
