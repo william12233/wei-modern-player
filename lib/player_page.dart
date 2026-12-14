@@ -56,6 +56,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   bool _overlayVisible = true;
   Timer? _hideTimer;
+  double? _abA;
   late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
   bool _fullscreen = false;
   String? _error;
@@ -920,6 +921,32 @@ class _PlayerPageState extends State<PlayerPage> {
     _wake();
   }
 
+  Future<void> _toggleAbLoop() async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    final pos = _player.state.position.inMilliseconds / 1000;
+    try {
+      if (_abA == null) {
+        _abA = pos;
+        await platform.setProperty('ab-loop-a', '$pos');
+        if (mounted) setState(() => _gestureHint = 'A 點已設，再按設 B');
+      } else if (_abA! >= 0) {
+        await platform.setProperty('ab-loop-b', '$pos');
+        _abA = -1;
+        if (mounted) setState(() => _gestureHint = 'A-B 循環中');
+      } else {
+        await platform.setProperty('ab-loop-a', 'no');
+        await platform.setProperty('ab-loop-b', 'no');
+        _abA = null;
+        if (mounted) setState(() => _gestureHint = 'A-B 循環已取消');
+      }
+    } catch (_) {}
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _gestureHint = null);
+    });
+    _wake();
+  }
+
   Future<void> _showQueueMenu() async {
     _wake();
     await showModalBottomSheet<void>(
@@ -968,6 +995,7 @@ class _PlayerPageState extends State<PlayerPage> {
         PopupMenuItem(value: 'quality', child: Text('畫質')),
         PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
         PopupMenuItem(value: 'screenshot', child: Text('截圖')),
+        PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
         PopupMenuItem(value: 'fullscreen', child: Text('全螢幕')),
       ],
     );
@@ -984,6 +1012,8 @@ class _PlayerPageState extends State<PlayerPage> {
         _skipChapter(1);
       case 'screenshot':
         _screenshot();
+      case 'abLoop':
+        _toggleAbLoop();
       case 'fullscreen':
         _toggleFullscreen();
     }

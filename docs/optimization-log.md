@@ -114,3 +114,7 @@
 ## 緩衝指示
 - 進度條底層顯示 buffered 比例（stream buffer 真實值）。
 - 驗證：analyze No issues。
+
+## A-B 循環
+- 右鍵選單 A-B 循環（設 A → 設 B → 取消，mpv ab-loop 屬性）。
+- 驗證：analyze No issues。
