@@ -15,7 +15,7 @@ dependencies:
   flutter:
     sdk: flutter
   # Playback core: libmpv on both platforms.
-  # Windows: D3D11VA/NVDEC hardware decode; Android: MediaCodec.
+  # Windows: OpenGL render API + ANGLE (dxva2-copy internally); Android: MediaCodec.
   media_kit: ^1.1.11
   media_kit_video: ^2.0.1
   media_kit_libs_android_video: ^1.3.7
