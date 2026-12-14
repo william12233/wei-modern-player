@@ -28,6 +28,7 @@ dependencies:
   package_info_plus: ^10.2.2
   material_ui: ^1.13.0
   permission_handler: ^13.1.1
+  fc_native_video_thumbnail: ^4.0.0
 
 dev_dependencies:
   flutter_test:

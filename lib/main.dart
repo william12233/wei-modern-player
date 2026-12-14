@@ -1,6 +1,9 @@
 import 'dart:io';
 
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -139,6 +142,69 @@ class HomeShell extends StatefulWidget {
 
   @override
   State<HomeShell> createState() => _HomeShellState();
+}
+
+
+/// Real video thumbnail, generated natively and cached on disk.
+class VideoThumb extends StatefulWidget {
+  const VideoThumb({super.key, required this.path, this.radius = 10});
+  final String path;
+  final double radius;
+
+  @override
+  State<VideoThumb> createState() => _VideoThumbState();
+}
+
+class _VideoThumbState extends State<VideoThumb> {
+  static final _cache = <String, Future<String?>>{};
+  late Future<String?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _cache.putIfAbsent(widget.path, () => _generate(widget.path));
+  }
+
+  static Future<String?> _generate(String path) async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final key = path.hashCode.toUnsigned(32).toRadixString(16);
+      final dest = '${dir.path}/wmp_thumb_$key.jpg';
+      if (File(dest).existsSync()) return dest;
+      final ok = await FcNativeVideoThumbnail().saveThumbnailToFile(
+        srcFile: path,
+        destFile: dest,
+        width: 320,
+        height: 180,
+        quality: 80,
+        at: FcVideoThumbnailTime(3, FcVideoThumbnailTimeUnit.seconds),
+      );
+      return ok ? dest : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FutureBuilder<String?>(
+      future: _future,
+      builder: (_, snap) {
+        final file = snap.data;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(widget.radius),
+          child: file != null
+              ? Image.file(File(file), fit: BoxFit.cover)
+              : Container(
+                  color: scheme.surfaceContainerHighest,
+                  child: const Center(
+                      child: Icon(Icons.movie_outlined, size: 22)),
+                ),
+        );
+      },
+    );
+  }
 }
 
 class _HomeShellState extends State<HomeShell> {
@@ -405,14 +471,10 @@ class _LibraryPageState extends State<LibraryPage> {
         final v = folder.videos[i];
         return Card(
           child: ListTile(
-            leading: Container(
+            leading: SizedBox(
               width: 104,
               height: 58,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.movie_outlined, size: 22),
+              child: VideoThumb(path: v.path),
             ),
             title: Text(v.path.split(Platform.pathSeparator).last,
                 style: const TextStyle(fontSize: 13.5)),
@@ -451,15 +513,8 @@ class _LibraryPageState extends State<LibraryPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Center(
-                      child: Icon(Icons.movie_outlined, size: 30)),
-                ),
+                child: SizedBox.expand(
+                    child: VideoThumb(path: v.path, radius: 12)),
               ),
               const SizedBox(height: 6),
               Text(name,
@@ -531,7 +586,8 @@ class HistoryPage extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: const Icon(Icons.play_circle_outline, size: 22),
+        leading: SizedBox(
+            width: 88, height: 50, child: VideoThumb(path: path)),
         title: Text(path.split(Platform.pathSeparator).last,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

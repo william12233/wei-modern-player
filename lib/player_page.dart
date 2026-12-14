@@ -43,6 +43,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Timer? _hideTimer;
   double _rate = 1.0;
   bool _fullscreen = false;
+  String? _error;
 
   @override
   void initState() {
@@ -51,6 +52,9 @@ class _PlayerPageState extends State<PlayerPage> {
     final resume = widget.settings.resumePositions[widget.path] ?? 0;
     _player.open(Media(widget.path), play: true).then((_) {
       if (resume > 5) _player.seek(Duration(seconds: resume));
+    });
+    _player.stream.error.listen((e) {
+      if (mounted) setState(() => _error = e);
     });
     _player.stream.position.listen((pos) {
       if (pos.inSeconds % 5 == 0) {
@@ -65,12 +69,11 @@ class _PlayerPageState extends State<PlayerPage> {
     if (platform is! NativePlayer) return;
     final s = widget.settings;
     final hwdec = switch (s.decodeMode) {
-      'force' => Platform.isAndroid ? 'mediacodec' : 'd3d11va',
+      'force' => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va',
       'software' => 'no',
       _ => 'auto-safe',
     };
     await platform.setProperty('hwdec', hwdec);
-    await platform.setProperty('vo', 'gpu-next');
     await platform.setProperty('scale', s.scaleAlgo);
     await platform.setProperty('cscale', 'krigbilateral');
     await platform.setProperty('tone-mapping', s.toneMapping);
@@ -155,6 +158,15 @@ class _PlayerPageState extends State<PlayerPage> {
                     fit: StackFit.expand,
                     children: [
                       Video(controller: _controller, controls: NoVideoControls),
+                      if (_error != null)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text('播放失敗：$_error',
+                                style: const TextStyle(
+                                    color: Colors.white70, fontSize: 13)),
+                          ),
+                        ),
                       _topBar(),
                       _bottomBar(narrow),
                     ],
