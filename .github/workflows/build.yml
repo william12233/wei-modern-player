@@ -69,6 +69,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.3
           cache: true
       - run: flutter pub get
       - run: flutter analyze
@@ -86,6 +87,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.3
           cache: true
       - name: Generate platform folders
         run: flutter create --platforms=android --org com.wei --project-name wei_modern_player .
@@ -93,15 +95,17 @@ jobs:
         run: |
           python3 tool/patch_platforms.py
           dart run flutter_launcher_icons -f tool/icon-android.yaml
-      - name: Write formal signing key
-        if: env.HAS_ANDROID_KEY == 'true'
+      - name: Write formal signing key (fail fast, never debug-sign a release)
         env:
-          HAS_ANDROID_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret missing; refusing to publish a debug-signed release"
+            exit 1
+          fi
           printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/app/wmp-release.jks
           printf 'storeFile=wmp-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
@@ -129,6 +133,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.3
           cache: true
       - name: Generate platform folders
         run: flutter create --platforms=windows --org com.wei --project-name wei_modern_player .

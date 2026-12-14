@@ -226,3 +226,9 @@
 - VideoThumb didUpdateWidget：列表回收不再顯示別支影片縮圖。
 - deband 預設改 false，與平衡預設一致。
 - 驗證：analyze No issues、test 13 項全過。
+
+## 打包審查修復
+- 簽章 fail-fast：缺 keystore secret 直接失敗，絕不發 debug 簽名 release。
+- Flutter 釘版 3.50.3（build + ci）。
+- patch_platforms 加 verify() 逐項 assert，patch 失效大聲失敗。
+- 驗證：本機 scaffold patch verified。

@@ -176,7 +176,31 @@ def patch_windows() -> None:
     print("windows patched")
 
 
+def verify() -> None:
+    """Fail loudly instead of silently shipping a wrong package."""
+    gradle = ROOT / "android/app/build.gradle.kts"
+    if gradle.exists():
+        text = gradle.read_text()
+        assert f'applicationId = "{APP_ID}"' in text, "applicationId patch failed"
+        assert "arm64-v8a" in text, "abiFilters patch failed"
+        assert "key.properties" in text, "signing patch failed"
+    manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
+    if manifest.exists():
+        m = manifest.read_text()
+        for perm in ("READ_MEDIA_VIDEO", "REQUEST_INSTALL_PACKAGES",
+                     "supportsPictureInPicture"):
+            assert perm in m, f"manifest patch failed: {perm}"
+        assert m.count("android:configChanges") <= 1, "duplicate configChanges"
+    main_cpp = ROOT / "windows/runner/main.cpp"
+    if main_cpp.exists():
+        text = main_cpp.read_text()
+        assert "NvOptimusEnablement" in text, "GPU export patch failed"
+        assert "AmdPowerXpressRequestHighPerformance" in text
+
+
 if __name__ == "__main__":
     patch_android()
     patch_windows()
+    verify()
+    print("patch verified")
     sys.exit(0)
