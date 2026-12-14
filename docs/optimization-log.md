@@ -140,3 +140,5 @@
 - 右鍵選單睡眠定時 15–90 分鐘到時暫停；Android 鎖定控制
   （隱藏覆蓋欄、單擊不反應、點鎖頭解鎖）。
 - 驗證：analyze No issues。
+- 修正：選單 const list 含 Platform 條件導致 analyze error，已修；
+  之後 commit 前必須確認 analyze 輸出為 No issues（不可只看 tail）。

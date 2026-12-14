@@ -1039,8 +1039,8 @@ class _PlayerPageState extends State<PlayerPage> {
       context: context,
       position: RelativeRect.fromLTRB(
           position.dx, position.dy, position.dx, position.dy),
-      items: const [
-        PopupMenuItem(value: 'play', child: Text('播放 / 暫停')),
+      items: [
+        const PopupMenuItem(value: 'play', child: Text('播放 / 暫停')),
         PopupMenuItem(value: 'subtitle', child: Text('字幕')),
         PopupMenuItem(value: 'audio', child: Text('音軌')),
         PopupMenuItem(value: 'quality', child: Text('畫質')),
