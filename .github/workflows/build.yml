@@ -80,7 +80,9 @@ jobs:
       - name: Patch platform config (arm64-v8a, signing, permissions)
         run: python3 tool/patch_platforms.py
       - name: Write formal signing key
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_ANDROID_KEY == 'true'
+        env:
+          HAS_ANDROID_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
           echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/wmp-release.jks
           cat > android/key.properties <<EOF
@@ -140,7 +142,9 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
             "/DMyAppVersion=${{ needs.meta.outputs.version }}" installer\wmp.iss
       - name: Sign installer (optional, needs code-signing certificate)
-        if: ${{ secrets.WINDOWS_CERT_BASE64 != '' }}
+        if: env.HAS_WINDOWS_CERT == 'true'
+        env:
+          HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERT_BASE64 != '' }}
         shell: pwsh
         run: |
           [IO.File]::WriteAllBytes("cert.pfx",
