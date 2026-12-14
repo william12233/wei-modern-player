@@ -169,3 +169,7 @@
 ## 設定損壞防護
 - enum byName 改安全解析，舊/損壞值回退預設不 crash，加測試。
 - 驗證：analyze No issues、test 13 項全過。
+
+## 網路影片標題
+- URL 標題取最後一段路徑，不再整串網址。
+- 驗證：analyze No issues。

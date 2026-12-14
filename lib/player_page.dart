@@ -72,7 +72,14 @@ class _PlayerPageState extends State<PlayerPage> {
   int _lastSavedSecond = -1;
   late int _index = widget.queue.indexOf(widget.path).clamp(0, 1 << 30);
   late String _currentPath = widget.path;
-  String get _currentTitle => _currentPath.split(Platform.pathSeparator).last;
+  String get _currentTitle {
+    if (_currentPath.startsWith('http')) {
+      return Uri.tryParse(_currentPath)?.pathSegments.lastOrNull ??
+          _currentPath;
+    }
+    return _currentPath.split(Platform.pathSeparator).last;
+  }
+
   bool get _hasQueue => widget.queue.length > 1;
   String? _gestureHint;
   double _dragStartX = 0;
