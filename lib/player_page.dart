@@ -9,6 +9,7 @@ import 'package:floating/floating.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
@@ -313,6 +314,8 @@ class _PlayerPageState extends State<PlayerPage> {
       }
     } else if (key == LogicalKeyboardKey.keyQ) {
       _showQualityMenu();
+    } else if (key == LogicalKeyboardKey.keyS) {
+      _screenshot();
     } else if (key == LogicalKeyboardKey.keyM) {
       _player.setVolume(_player.state.volume <= 0 ? 100 : 0);
     } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
@@ -843,6 +846,54 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // Popover menus are bottom sheets constrained to the player area;
   // they never overflow the player bounds.
+  Future<void> _skipChapter(int delta) async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    try {
+      final count = int.tryParse(await platform.getProperty('chapters')) ?? 0;
+      final current =
+          int.tryParse(await platform.getProperty('chapter')) ?? -1;
+      if (count == 0) {
+        if (mounted) setState(() => _gestureHint = '沒有章節');
+      } else {
+        final target = (current + delta).clamp(0, count - 1);
+        await platform.setProperty('chapter', '$target');
+        if (mounted) {
+          setState(() => _gestureHint = '章節 ${target + 1} / $count');
+        }
+      }
+    } catch (_) {}
+    Future.delayed(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _gestureHint = null);
+    });
+    _wake();
+  }
+
+  Future<void> _screenshot() async {
+    try {
+      final bytes = await _player.screenshot(format: 'image/png');
+      if (bytes == null) return;
+      final dir = Platform.isAndroid
+          ? Directory('/storage/emulated/0/Pictures')
+          : await getDownloadsDirectory() ??
+              await getApplicationDocumentsDirectory();
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(RegExp(r'[:.]'), '-')
+          .substring(0, 19);
+      final file = File('${dir.path}/WMP_$stamp.png');
+      await file.writeAsBytes(bytes);
+      if (mounted) setState(() => _gestureHint = '截圖已存');
+    } catch (_) {
+      if (mounted) setState(() => _gestureHint = '截圖失敗');
+    }
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _gestureHint = null);
+    });
+    _wake();
+  }
+
   Future<void> _showQueueMenu() async {
     _wake();
     await showModalBottomSheet<void>(
@@ -889,6 +940,8 @@ class _PlayerPageState extends State<PlayerPage> {
         PopupMenuItem(value: 'subtitle', child: Text('字幕')),
         PopupMenuItem(value: 'audio', child: Text('音軌')),
         PopupMenuItem(value: 'quality', child: Text('畫質')),
+        PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
+        PopupMenuItem(value: 'screenshot', child: Text('截圖')),
         PopupMenuItem(value: 'fullscreen', child: Text('全螢幕')),
       ],
     );
@@ -901,6 +954,10 @@ class _PlayerPageState extends State<PlayerPage> {
         _showTrackMenu(subtitle: false);
       case 'quality':
         _showQualityMenu();
+      case 'chapterNext':
+        _skipChapter(1);
+      case 'screenshot':
+        _screenshot();
       case 'fullscreen':
         _toggleFullscreen();
     }

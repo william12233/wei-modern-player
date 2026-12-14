@@ -82,3 +82,8 @@
   以 XML 解析驗證。
 - Windows 視窗標題 WMP、最小尺寸 720×480。
 - 驗證：analyze No issues、patch 後 manifest XML 合法。
+
+## 章節與截圖
+- 右鍵選單加下一章節（mpv chapters/chapter 屬性，無章節有提示）、
+  截圖（player.screenshot 存 Pictures/Downloads，S 鍵）。
+- 驗證：analyze No issues。
