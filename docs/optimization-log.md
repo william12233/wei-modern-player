@@ -127,3 +127,6 @@
 ## 畫面比例
 - 右鍵選單切換原始比例/填滿裁切/拉伸（Video fit）。
 - 驗證：analyze No issues。
+
+## CI 檢查
+- 新增 ci.yml：push main / PR 跑 analyze+test，不打包不發布。
