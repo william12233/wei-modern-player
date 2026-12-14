@@ -1345,6 +1345,31 @@ class _SettingsPageState extends State<SettingsPage> {
               onSelectionChanged: (v) => s.updateChannel = v.first,
             )),
         Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            title: const Text('還原預設設定'),
+            trailing: const Icon(Icons.restart_alt, size: 20),
+            onTap: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (_) => AlertDialog(
+                  title: const Text('還原預設設定'),
+                  content: const Text('所有設定回到預設，紀錄與播放進度保留。'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('取消')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('還原')),
+                  ],
+                ),
+              );
+              if (ok == true) await s.resetPreferences();
+            },
+          ),
+        ),
+        Card(
           child: ListTile(
             title: const Text('檢查更新'),
             trailing: const Icon(Icons.system_update_outlined, size: 20),

@@ -165,6 +165,20 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reset preferences to defaults; keep history and resume positions.
+  Future<void> resetPreferences() async {
+    final recent = _prefs.getStringList('recentFiles');
+    final resume = _prefs.getStringList('resumePositions');
+    await _prefs.clear();
+    if (recent != null) await _prefs.setStringList('recentFiles', recent);
+    if (resume != null) {
+      await _prefs.setStringList('resumePositions', resume);
+    }
+    await _prefs.setBool('perfProfileV2', true);
+    await _prefs.setBool('perfProfileV3', true);
+    notifyListeners();
+  }
+
   void clearHistory() {
     _prefs.remove('recentFiles');
     _prefs.remove('resumePositions');
