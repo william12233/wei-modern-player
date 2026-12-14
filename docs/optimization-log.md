@@ -118,3 +118,8 @@
 ## A-B 循環
 - 右鍵選單 A-B 循環（設 A → 設 B → 取消，mpv ab-loop 屬性）。
 - 驗證：analyze No issues。
+
+## 字幕/音訊延遲
+- 設定滑桿 ±5 秒（0.1 步進），播放時套用 sub-delay/audio-delay。
+- 快捷鍵表補 M/S/Esc。
+- 驗證：analyze No issues。

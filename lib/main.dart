@@ -1140,6 +1140,20 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setDouble('subtitleSize', v)),
         _switchRow('優先繁體字幕', s.boolOf('preferZhTw', true),
             (v) => s.setBool('preferZhTw', v)),
+        _sliderRow(
+            '字幕延遲（秒）',
+            s.doubleOf('subDelay', 0).toStringAsFixed(1),
+            s.doubleOf('subDelay', 0),
+            -5,
+            5,
+            (v) => s.setDouble('subDelay', (v * 10).round() / 10)),
+        _sliderRow(
+            '音訊延遲（秒）',
+            s.doubleOf('audioDelay', 0).toStringAsFixed(1),
+            s.doubleOf('audioDelay', 0),
+            -5,
+            5,
+            (v) => s.setDouble('audioDelay', (v * 10).round() / 10)),
         _switchRow('音量正規化', s.boolOf('loudnorm', false),
             (v) => s.setBool('loudnorm', v)),
         if (Platform.isWindows)
@@ -1168,6 +1182,9 @@ class _SettingsPageState extends State<SettingsPage> {
           ('全螢幕', 'F'),
           ('字幕開關', 'V'),
           ('畫質面板', 'Q'),
+          ('靜音', 'M'),
+          ('截圖', 'S'),
+          ('離開全螢幕', 'Esc'),
         ])
           Card(
             margin: const EdgeInsets.only(bottom: 8),
