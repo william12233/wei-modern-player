@@ -52,6 +52,25 @@ class SettingsStore extends ChangeNotifier {
       QualityPreset.values.byName(_prefs.getString('qualityPreset') ?? 'high');
   set qualityPreset(QualityPreset v) {
     _prefs.setString('qualityPreset', v.name);
+    // A preset must actually change the pipeline, not just the label.
+    switch (v) {
+      case QualityPreset.saver:
+        _prefs.setString('scaleAlgo', 'bilinear');
+        _prefs.setBool('deband', false);
+        _prefs.setBool('interpolation', false);
+      case QualityPreset.balanced:
+        _prefs.setString('scaleAlgo', 'spline36');
+        _prefs.setBool('deband', true);
+        _prefs.setBool('interpolation', false);
+      case QualityPreset.high:
+        _prefs.setString('scaleAlgo', 'ewa_lanczossharp');
+        _prefs.setBool('deband', true);
+        _prefs.setBool('interpolation', false);
+      case QualityPreset.extreme:
+        _prefs.setString('scaleAlgo', 'ewa_lanczossharp');
+        _prefs.setBool('deband', true);
+        _prefs.setBool('interpolation', true);
+    }
     notifyListeners();
   }
 

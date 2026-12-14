@@ -48,6 +48,7 @@ class _PlayerPageState extends State<PlayerPage> {
   double _rate = 1.0;
   bool _fullscreen = false;
   String? _error;
+  String? _videoLabel;
 
   @override
   void initState() {
@@ -56,6 +57,14 @@ class _PlayerPageState extends State<PlayerPage> {
     final resume = widget.settings.resumePositions[widget.path] ?? 0;
     _player.open(Media(widget.path), play: true).then((_) {
       if (resume > 5) _player.seek(Duration(seconds: resume));
+    });
+    _player.stream.videoParams.listen((v) {
+      if (v.dw == null || v.dh == null) return;
+      final hdr = v.gamma == 'pq' || v.gamma == 'hlg';
+      final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
+      if (mounted && label != _videoLabel) {
+        setState(() => _videoLabel = label);
+      }
     });
     _player.stream.error.listen((e) {
       if (mounted) setState(() => _error = e);
@@ -84,7 +93,6 @@ class _PlayerPageState extends State<PlayerPage> {
     await platform.setProperty('cscale', 'krigbilateral');
     await platform.setProperty('scale-antiring', '0.6');
     await platform.setProperty('cscale-antiring', '0.6');
-    await platform.setProperty('sharpen', '0.25');
     await platform.setProperty('tone-mapping', s.toneMapping);
     await platform.setProperty('hdr-compute-peak', 'yes');
     await platform.setProperty('target-prim', 'auto');
@@ -230,9 +238,13 @@ class _PlayerPageState extends State<PlayerPage> {
                         fontWeight: FontWeight.w600),
                   ),
                 ),
-                _chip(Platform.isAndroid ? '硬解 · MediaCodec' : '硬解 · D3D11VA'),
-                const SizedBox(width: 6),
-                _chip('4K HDR'),
+                if (widget.settings.decodeMode != 'software') ...[
+                  _chip(Platform.isAndroid
+                      ? '硬解 · MediaCodec'
+                      : '硬解 · D3D11VA'),
+                  const SizedBox(width: 6),
+                ],
+                if (_videoLabel != null) _chip(_videoLabel!),
               ],
             ),
           ),

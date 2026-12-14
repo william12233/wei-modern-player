@@ -216,14 +216,14 @@ class _VideoThumbState extends State<VideoThumb> {
     try {
       final dir = await getTemporaryDirectory();
       final key = path.hashCode.toUnsigned(32).toRadixString(16);
-      final dest = '${dir.path}/wmp_thumb_$key.jpg';
+      final dest = '${dir.path}/wmp_thumb_v2_$key.jpg';
       if (File(dest).existsSync()) return dest;
       final ok = await FcNativeVideoThumbnail().saveThumbnailToFile(
         srcFile: path,
         destFile: dest,
-        width: 320,
-        height: 180,
-        quality: 80,
+        width: 640,
+        height: 640,
+        quality: 92,
         at: FcVideoThumbnailTime(3, FcVideoThumbnailTimeUnit.seconds),
       );
       return ok ? dest : null;
@@ -818,6 +818,7 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _appearance(SettingsStore s) => [
         _row('主題',
             SegmentedButton<AppTheme>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: AppTheme.graphite, label: Text('石墨柔和')),
                 ButtonSegment(value: AppTheme.blackGold, label: Text('影院黑金')),
@@ -827,6 +828,7 @@ class _SettingsPageState extends State<SettingsPage> {
             )),
         _row('媒體庫樣式',
             SegmentedButton<LibraryStyle>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: LibraryStyle.folder, label: Text('資料夾')),
                 ButtonSegment(value: LibraryStyle.poster, label: Text('海報')),
@@ -849,6 +851,7 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _quality(SettingsStore s) => [
         _row('畫質預設',
             SegmentedButton<QualityPreset>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: QualityPreset.saver, label: Text('省電')),
                 ButtonSegment(value: QualityPreset.balanced, label: Text('平衡')),
@@ -865,6 +868,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ], (v) => s.decodeMode = v),
         _choiceRow('縮放演算法', s.scaleAlgo, const [
           ('bilinear', 'bilinear'),
+          ('spline36', 'spline36'),
           ('ewa_lanczossharp', 'ewa_lanczossharp'),
           ('ewa_lanczos', 'ewa_lanczos'),
         ], (v) => s.scaleAlgo = v),
@@ -964,6 +968,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         _row('更新通道',
             SegmentedButton<UpdateChannel>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: UpdateChannel.stable, label: Text('正式版')),
                 ButtonSegment(
@@ -1100,10 +1105,11 @@ class _SettingsPageState extends State<SettingsPage> {
         title: Text(title, style: const TextStyle(fontSize: 13.5)),
         trailing: DropdownButton<String>(
           value: value,
+          alignment: Alignment.centerRight,
           underline: const SizedBox(),
           items: [
             for (final (v, label) in options)
-              DropdownMenuItem(value: v, child: Text(label)),
+              DropdownMenuItem(value: v, alignment: Alignment.centerRight, child: Text(label)),
           ],
           onChanged: (v) {
             if (v != null) onChanged(v);
