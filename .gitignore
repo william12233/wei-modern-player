@@ -7,3 +7,5 @@ android/key.properties
 *.keystore
 dist/
 assets/media-generation-*.json
+__pycache__/
+*.pyc
