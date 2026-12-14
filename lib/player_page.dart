@@ -8,6 +8,9 @@ import 'package:media_kit/media_kit.dart';
 import 'package:floating/floating.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'settings_store.dart';
@@ -52,7 +55,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   bool _overlayVisible = true;
   Timer? _hideTimer;
-  double _rate = 1.0;
+  late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
   bool _fullscreen = false;
   String? _error;
   String? _videoLabel;
@@ -90,6 +93,7 @@ class _PlayerPageState extends State<PlayerPage> {
       if (mounted && e.isNotEmpty) setState(() => _error = e);
     }));
     _subs.add(_player.stream.playing.listen((playing) {
+      WakelockPlus.toggle(enable: playing);
       if (playing && _error != null && mounted) {
         setState(() => _error = null);
       }
@@ -139,6 +143,7 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     if (!mounted) return;
     widget.settings.addRecent(_currentPath);
+    if (_rate != 1.0) await _player.setRate(_rate);
     if (resume && widget.settings.boolOf('rememberPos', true)) {
       final pos = widget.settings.resumePositions[_currentPath] ?? 0;
       final dur = _player.state.duration.inSeconds;
@@ -330,6 +335,7 @@ class _PlayerPageState extends State<PlayerPage> {
       widget.settings.saveResume(_currentPath, _player.state.position);
     }
     _focusNode.dispose();
+    WakelockPlus.disable();
     if (_fullscreen && Platform.isWindows) {
       WindowManager.instance.getCurrent()?.isFullScreen = false;
     }
@@ -363,11 +369,29 @@ class _PlayerPageState extends State<PlayerPage> {
         child: Column(
           children: [
             Expanded(
-              child: MouseRegion(
+              child: Listener(
+                onPointerSignal: (event) {
+                  if (event is PointerScrollEvent && Platform.isWindows) {
+                    final vol = (_player.state.volume -
+                            event.scrollDelta.dy.sign * 5)
+                        .clamp(0, 100)
+                        .toDouble();
+                    _player.setVolume(vol);
+                    setState(() => _gestureHint = '音量 ${vol.round()}%');
+                    Future.delayed(const Duration(milliseconds: 800), () {
+                      if (mounted) setState(() => _gestureHint = null);
+                    });
+                    _wake();
+                  }
+                },
+                child: MouseRegion(
                 onHover: (_) => _wake(),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: s.boolOf('gTap', true) ? _toggleOverlay : null,
+                  onSecondaryTapDown: Platform.isWindows
+                      ? (d) => _showContextMenu(d.globalPosition)
+                      : null,
                   onDoubleTapDown: s.boolOf('gDouble', true)
                       ? (d) {
                           final pos = _player.state.position;
@@ -471,6 +495,14 @@ class _PlayerPageState extends State<PlayerPage> {
                                     color: Colors.white70, fontSize: 13)),
                           ),
                         ),
+                      StreamBuilder<bool>(
+                        stream: _player.stream.buffering,
+                        builder: (_, snap) => (snap.data ?? false)
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                    color: Colors.white70))
+                            : const SizedBox.shrink(),
+                      ),
                       if (_gestureHint != null)
                         Center(
                           child: Container(
@@ -489,6 +521,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       _bottomBar(narrow),
                     ],
                   ),
+                ),
                 ),
               ),
             ),
@@ -798,6 +831,46 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // Popover menus are bottom sheets constrained to the player area;
   // they never overflow the player bounds.
+  Future<void> _showContextMenu(Offset position) async {
+    _wake();
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+          position.dx, position.dy, position.dx, position.dy),
+      items: const [
+        PopupMenuItem(value: 'play', child: Text('播放 / 暫停')),
+        PopupMenuItem(value: 'subtitle', child: Text('字幕')),
+        PopupMenuItem(value: 'audio', child: Text('音軌')),
+        PopupMenuItem(value: 'quality', child: Text('畫質')),
+        PopupMenuItem(value: 'fullscreen', child: Text('全螢幕')),
+      ],
+    );
+    switch (picked) {
+      case 'play':
+        _player.playOrPause();
+      case 'subtitle':
+        _showTrackMenu(subtitle: true);
+      case 'audio':
+        _showTrackMenu(subtitle: false);
+      case 'quality':
+        _showQualityMenu();
+      case 'fullscreen':
+        _toggleFullscreen();
+    }
+    _wake();
+  }
+
+  Future<void> _loadExternalSubtitle() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['srt', 'ass', 'ssa', 'vtt', 'sub'],
+    );
+    final path = files.firstOrNull?.path;
+    if (path != null) {
+      await _player.setSubtitleTrack(SubtitleTrack.uri(path));
+    }
+  }
+
   Future<void> _showSpeedMenu() async {
     _wake();
     const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -825,6 +898,7 @@ class _PlayerPageState extends State<PlayerPage> {
     );
     if (picked != null) {
       setState(() => _rate = picked);
+      widget.settings.setDouble('playbackRate', picked);
       await _player.setRate(picked);
     }
     _wake();
@@ -860,6 +934,15 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
                 if (items.length <= 2)
                   const ListTile(title: Text('沒有其他軌道')),
+                if (subtitle)
+                  ListTile(
+                    leading: const Icon(Icons.folder_open_outlined, size: 18),
+                    title: const Text('載入外部字幕'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _loadExternalSubtitle();
+                    },
+                  ),
                 for (final t in items)
                   ListTile(
                     leading: Icon(Icons.check,

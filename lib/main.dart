@@ -1000,12 +1000,9 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('rememberPos', v)),
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
-        if (Platform.isAndroid) ...[
-          _switchRow('背景播放', s.boolOf('backgroundPlay', false),
-              (v) => s.setBool('backgroundPlay', v)),
+        if (Platform.isAndroid)
           _switchRow('子母畫面', s.boolOf('pip', true),
               (v) => s.setBool('pip', v)),
-        ],
         if (Platform.isWindows) ...[
           _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false), (v) {
             s.setBool('alwaysOnTop', v);
@@ -1044,8 +1041,6 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('gVolume', v)),
         _switchRow('長按暫時倍速', s.boolOf('gLongPress', true),
             (v) => s.setBool('gLongPress', v)),
-        _switchRow('雙指縮放畫面', s.boolOf('gPinch', false),
-            (v) => s.setBool('gPinch', v)),
       ];
 
   List<Widget> _shortcuts() => [

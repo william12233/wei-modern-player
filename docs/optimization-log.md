@@ -51,3 +51,9 @@
 - 主題補齊 M3 surface container 階梯與 onSurfaceVariant/outlineVariant，
   dialog/bottomSheet 圓角、divider、listTile 密度統一。
 - 驗證：flutter analyze No issues。
+
+## 播放體驗補齊
+- 外部字幕載入（srt/ass/ssa/vtt/sub）、緩衝指示、倍速持久化、
+  播放時螢幕常亮（wakelock_plus）、Windows 右鍵選單、滾輪調音量。
+- 移除假開關：背景播放、雙指縮放（未實作就不顯示，不造假）。
+- 驗證：flutter analyze No issues。

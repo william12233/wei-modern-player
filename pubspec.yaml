@@ -33,6 +33,7 @@ dependencies:
   desktop_drop: ^0.8.0
   floating: ^6.0.0
   screen_brightness: ^2.1.12
+  wakelock_plus: ^1.8.0
 
 dev_dependencies:
   flutter_test:
