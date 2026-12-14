@@ -690,6 +690,9 @@ class _PlayerPageState extends State<PlayerPage> {
                           onTap: () => _showTrackMenu(subtitle: false)),
                       _bareIcon(Icons.image_outlined, label: '畫質',
                           onTap: _showQualityMenu),
+                      if (_hasQueue)
+                        _bareIcon(Icons.playlist_play, label: '播放佇列',
+                            onTap: _showQueueMenu),
                       if (!narrow && Platform.isAndroid)
                         _bareIcon(Icons.picture_in_picture_alt_outlined, label: '子母畫面',
                             onTap: _togglePip),
@@ -840,6 +843,41 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // Popover menus are bottom sheets constrained to the player area;
   // they never overflow the player bounds.
+  Future<void> _showQueueMenu() async {
+    _wake();
+    await showModalBottomSheet<void>(
+      context: context,
+      constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+      builder: (_) => SafeArea(
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: widget.queue.length,
+          itemBuilder: (_, i) {
+            final path = widget.queue[i];
+            return ListTile(
+              leading: Icon(
+                  i == _index ? Icons.play_arrow : Icons.movie_outlined,
+                  size: 18),
+              title: Text(path.split(Platform.pathSeparator).last,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight:
+                          i == _index ? FontWeight.w700 : FontWeight.normal)),
+              onTap: () {
+                Navigator.pop(context);
+                if (i != _index) _openAt(i, resume: true);
+              },
+            );
+          },
+        ),
+      ),
+    );
+    _wake();
+  }
+
   Future<void> _showContextMenu(Offset position) async {
     _wake();
     final picked = await showMenu<String>(

@@ -121,6 +121,13 @@ if (keystorePropertiesFile.exists()) {
                 f'<uses-permission android:name="{perm}" />\n    <application',
                 1)
     m = m.replace('android:label="wei_modern_player"', 'android:label="WMP"')
+    # Picture-in-picture support on the main activity.
+    if "supportsPictureInPicture" not in m:
+        m = m.replace(
+            'android:exported="true"',
+            'android:exported="true"\n            '
+            'android:supportsPictureInPicture="true"',
+            1)
     manifest.write_text(m)
     print("android patched")
 

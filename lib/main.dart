@@ -23,6 +23,8 @@ Future<void> main() async {
   final settings = await SettingsStore.load();
   if (Platform.isWindows) {
     await windowManager.ensureInitialized();
+    await windowManager.setTitle('WMP');
+    await windowManager.setMinimumSize(const Size(720, 480));
     if (settings.boolOf('alwaysOnTop', false)) {
       await windowManager.setAlwaysOnTop(true);
     }

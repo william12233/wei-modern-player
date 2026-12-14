@@ -74,3 +74,11 @@
 - 播放器圖示鈕加 Semantics 標籤（視覺仍圖示-only、無 tooltip）。
 - 覆蓋欄 RepaintBoundary 隔離，避免與影片紋理互相重繪。
 - 驗證：analyze No issues。
+
+## 佇列 UI / PiP manifest / 視窗
+- 播放佇列清單（目前播放標示、點選跳播）。
+- Android manifest 加 supportsPictureInPicture；自我檢查發現產生的
+  manifest 已有 configChanges，重複屬性會讓建置失敗，只加 PiP 屬性並
+  以 XML 解析驗證。
+- Windows 視窗標題 WMP、最小尺寸 720×480。
+- 驗證：analyze No issues、patch 後 manifest XML 合法。
