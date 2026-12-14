@@ -183,3 +183,7 @@
 - READ_EXTERNAL_STORAGE 加 maxSdkVersion=32。
 - 本機 scaffold 跑 patch 兩次驗證冪等：獨顯匯出只一份、權限不重複、
   manifest XML 合法、applicationId/abiFilters/compileSdk 正確。
+
+## 倍速範圍
+- 倍速選單加 0.25× 與 3.0×。
+- 驗證：analyze No issues。

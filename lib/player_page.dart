@@ -1141,7 +1141,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _showSpeedMenu() async {
     _wake();
-    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    const rates = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
     final picked = await showModalBottomSheet<double>(
       context: context,
       constraints:
