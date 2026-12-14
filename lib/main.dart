@@ -43,18 +43,26 @@ class PageNav {
   static final List<WidgetBuilder> _forwardRoutes = [];
 
   static void recordPopped(Route<dynamic> route) {
-    if (route is MaterialPageRoute) _forwardRoutes.add(route.builder);
+    if (route is MaterialPageRoute) {
+      _forwardRoutes.add(route.builder);
+      if (_forwardRoutes.length > 10) _forwardRoutes.removeAt(0);
+    }
   }
+
+  static void clearForward() => _forwardRoutes.clear();
 
   static Future<void> back(NavigatorState nav) async {
     if (onBack?.call() == true) return;
     await nav.maybePop();
   }
 
+  static bool _fromForward = false;
+
   static void forward(NavigatorState nav) {
     if (onForward?.call() == true) return;
     if (_forwardRoutes.isEmpty) return;
     final builder = _forwardRoutes.removeLast();
+    _fromForward = true;
     nav.push(MaterialPageRoute(builder: builder));
   }
 }
@@ -63,6 +71,16 @@ class _NavObserver extends NavigatorObserver {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     PageNav.recordPopped(route);
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // Fresh navigation invalidates the forward stack.
+    if (PageNav._fromForward) {
+      PageNav._fromForward = false;
+    } else if (previousRoute != null) {
+      PageNav.clearForward();
+    }
   }
 }
 
@@ -85,7 +103,9 @@ Widget contentCap(Widget child) => Center(
     );
 
 class WmpApp extends StatelessWidget {
-  const WmpApp({super.key, required this.settings, this.initialFile});
+  WmpApp({super.key, required this.settings, this.initialFile});
+
+  final _navigatorKey = GlobalKey<NavigatorState>();
 
   final SettingsStore settings;
   final String? initialFile;
@@ -95,16 +115,23 @@ class WmpApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: settings,
       builder: (_, __) => MaterialApp(
+        navigatorKey: _navigatorKey,
         title: 'WMP',
         debugShowCheckedModeBanner: false,
         theme: _theme(settings.theme),
         navigatorObservers: [_NavObserver()],
         builder: (context, child) => Listener(
           onPointerDown: (event) {
-            final nav = Navigator.of(context);
-            if (event.buttons & kBackMouseButton != 0) {
+            // Check buttons first; builder context sits above Navigator,
+            // so use the navigator key instead of Navigator.of(context).
+            final isBack = event.buttons & kBackMouseButton != 0;
+            final isForward = event.buttons & kForwardMouseButton != 0;
+            if (!isBack && !isForward) return;
+            final nav = _navigatorKey.currentState;
+            if (nav == null) return;
+            if (isBack) {
               PageNav.back(nav);
-            } else if (event.buttons & kForwardMouseButton != 0) {
+            } else {
               PageNav.forward(nav);
             }
           },
@@ -286,6 +313,14 @@ class _VideoThumbState extends State<VideoThumb> {
   void initState() {
     super.initState();
     _future = _cache.putIfAbsent(widget.path, () => _generate(widget.path));
+  }
+
+  @override
+  void didUpdateWidget(VideoThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) {
+      _future = _cache.putIfAbsent(widget.path, () => _generate(widget.path));
+    }
   }
 
   static Future<String?> _generate(String path) async {

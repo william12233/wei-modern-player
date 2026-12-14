@@ -119,7 +119,7 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get deband => _prefs.getBool('deband') ?? true;
+  bool get deband => _prefs.getBool('deband') ?? false;
   set deband(bool v) {
     _prefs.setBool('deband', v);
     notifyListeners();

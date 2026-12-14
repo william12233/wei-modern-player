@@ -218,3 +218,11 @@
 - open_file_handler 需改 MainActivity 且 copyToLocal 會複製整支影片到
   cache，大檔不合適；content:// 直接餵 libmpv 未驗證。本輪不做，
   列入待實測項目。
+
+## 審查 P0 修復（UI）
+- 滑鼠側鍵：MaterialApp.builder context 在 Navigator 之上，
+  Navigator.of 必 throw；改 GlobalKey<NavigatorState> 且先判按鍵。
+- forward 堆疊：新 push 清空（PageNav.forward 本身除外）、上限 10。
+- VideoThumb didUpdateWidget：列表回收不再顯示別支影片縮圖。
+- deband 預設改 false，與平衡預設一致。
+- 驗證：analyze No issues、test 13 項全過。
