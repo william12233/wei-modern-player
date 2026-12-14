@@ -195,3 +195,7 @@
 ## 還原預設設定
 - 關於頁還原預設（保留紀錄與進度，確認彈窗）。
 - 驗證：analyze No issues、test 全過。
+
+## 縮圖快取鍵
+- 快取鍵含 mtime+size，同路徑換檔不會顯示舊縮圖。
+- 驗證：analyze No issues。

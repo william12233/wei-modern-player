@@ -288,8 +288,11 @@ class _VideoThumbState extends State<VideoThumb> {
     await _acquire();
     try {
       final dir = await getTemporaryDirectory();
-      final key = path.hashCode.toUnsigned(32).toRadixString(16);
-      final dest = '${dir.path}/wmp_thumb_v2_$key.jpg';
+      // Key includes mtime+size so a replaced file gets a fresh thumb.
+      final stat = await File(path).stat();
+      final key =
+          '${path.hashCode.toUnsigned(32).toRadixString(16)}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
+      final dest = '${dir.path}/wmp_thumb_v3_$key.jpg';
       if (File(dest).existsSync()) return dest;
       final ok = await FcNativeVideoThumbnail().saveThumbnailToFile(
         srcFile: path,
