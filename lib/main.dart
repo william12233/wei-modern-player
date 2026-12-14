@@ -18,7 +18,7 @@ import 'player_page.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   final settings = await SettingsStore.load();
@@ -30,7 +30,9 @@ Future<void> main() async {
       await windowManager.setAlwaysOnTop(true);
     }
   }
-  runApp(WmpApp(settings: settings));
+  // Windows file association / "open with" passes the file path.
+  final initialFile = args.where((a) => File(a).existsSync()).firstOrNull;
+  runApp(WmpApp(settings: settings, initialFile: initialFile));
 }
 
 /// Back/forward navigation between pages: phone system back and mouse
@@ -83,9 +85,10 @@ Widget contentCap(Widget child) => Center(
     );
 
 class WmpApp extends StatelessWidget {
-  const WmpApp({super.key, required this.settings});
+  const WmpApp({super.key, required this.settings, this.initialFile});
 
   final SettingsStore settings;
+  final String? initialFile;
 
   @override
   Widget build(BuildContext context) {
@@ -107,7 +110,7 @@ class WmpApp extends StatelessWidget {
           },
           child: child!,
         ),
-        home: HomeShell(settings: settings),
+        home: HomeShell(settings: settings, initialFile: initialFile),
       ),
     );
   }
@@ -237,9 +240,10 @@ class WmpApp extends StatelessWidget {
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.settings});
+  const HomeShell({super.key, required this.settings, this.initialFile});
 
   final SettingsStore settings;
+  final String? initialFile;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -334,6 +338,25 @@ class _VideoThumbState extends State<VideoThumb> {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final file = widget.initialFile;
+    if (file != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.settings.addRecent(file);
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => PlayerPage(
+            settings: widget.settings,
+            path: file,
+            title: file.split(Platform.pathSeparator).last,
+          ),
+        ));
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

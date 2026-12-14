@@ -207,3 +207,9 @@
 ## 副檔名擴充
 - 媒體庫/拖放/開啟檔案支援 mpg/mpeg/3gp/rmvb/vob/ogv。
 - 驗證：analyze No issues。
+
+## Windows 檔案開啟
+- main 接收命令列檔案參數（檔案關聯/以 WMP 開啟），啟動直接播放。
+- 安裝程式註冊 WMP.Video ProgID 與常用副檔名 OpenWithProgids，
+  ChangesAssociations=yes，解除安裝清除。
+- 驗證：analyze No issues、test 全過。
