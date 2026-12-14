@@ -158,3 +158,8 @@
 ## 主題色點
 - 主題分段選項加主題色圓角色點，一眼分辨。
 - 驗證：analyze No issues。
+
+## Widget 測試
+- 新增 app widget 測試：媒體庫/紀錄圖示導覽、全應用無 Tooltip、
+  設定分類存在。共 12 項測試。
+- 驗證：analyze No issues、test 全過。

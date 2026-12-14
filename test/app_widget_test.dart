@@ -1,0 +1,31 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wei_modern_player/main.dart';
+import 'package:wei_modern_player/settings_store.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('app shows library and history, no tooltips', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(WmpApp(settings: settings));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('媒體庫'), findsWidgets);
+    expect(find.byIcon(Icons.history), findsWidgets);
+    expect(find.byType(Tooltip), findsNothing);
+  });
+
+  testWidgets('settings has categories, no tooltip', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(home: SettingsPage(settings: settings)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('外觀'), findsWidgets);
+    expect(find.byType(Tooltip), findsNothing);
+  });
+}
