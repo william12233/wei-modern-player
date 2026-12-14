@@ -106,3 +106,7 @@
 
 ## 格式化
 - dart format 全專案，analyze/test 仍全過。
+
+## Android 部分存取權限
+- manifest 加 READ_MEDIA_VISUAL_USER_SELECTED（Android 14+ 部分存取），
+  避免相容模式反覆提示。

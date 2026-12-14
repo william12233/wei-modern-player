@@ -113,6 +113,7 @@ if (keystorePropertiesFile.exists()) {
         "android.permission.INTERNET",
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
         "android.permission.READ_EXTERNAL_STORAGE",
     ):
         if perm not in m:
