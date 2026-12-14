@@ -778,6 +778,33 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             ),
             onTap: () => setState(() => _openFolder = f.dir),
+            onLongPress: () async {
+              final roots = widget.settings
+                  .stringOf('libraryRoots', '')
+                  .split('\n')
+                ..removeWhere((e) => e.isEmpty);
+              if (!roots.contains(f.dir.path)) return;
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (_) => AlertDialog(
+                  title: const Text('移除資料夾'),
+                  content: Text(f.dir.path),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('取消')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('移除')),
+                  ],
+                ),
+              );
+              if (ok == true) {
+                roots.remove(f.dir.path);
+                widget.settings.setString('libraryRoots', roots.join('\n'));
+                await _scan();
+              }
+            },
           ),
         );
       },

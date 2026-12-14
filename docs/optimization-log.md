@@ -150,3 +150,7 @@
 ## 真實 fps / 碼率
 - 資訊列加 estimated-vf-fps 與 video-bitrate 真實值，讀不到隱藏。
 - 驗證：analyze No issues。
+
+## 移除自訂資料夾
+- 長按自訂加入的資料夾可移除（自動掃描的系統資料夾不提供）。
+- 驗證：analyze No issues。
