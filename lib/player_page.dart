@@ -524,9 +524,22 @@ class _PlayerPageState extends State<PlayerPage> {
                             Center(
                               child: Padding(
                                 padding: const EdgeInsets.all(24),
-                                child: Text('播放失敗：$_error',
-                                    style: const TextStyle(
-                                        color: Colors.white70, fontSize: 13)),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('播放失敗：$_error',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 13)),
+                                    const SizedBox(height: 14),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          _openAt(_index, resume: true),
+                                      child: const Text('重試'),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           StreamBuilder<bool>(
