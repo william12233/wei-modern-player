@@ -123,3 +123,7 @@
 - 設定滑桿 ±5 秒（0.1 步進），播放時套用 sub-delay/audio-delay。
 - 快捷鍵表補 M/S/Esc。
 - 驗證：analyze No issues。
+
+## 畫面比例
+- 右鍵選單切換原始比例/填滿裁切/拉伸（Video fit）。
+- 驗證：analyze No issues。

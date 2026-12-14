@@ -57,6 +57,7 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _overlayVisible = true;
   Timer? _hideTimer;
   double? _abA;
+  BoxFit _fit = BoxFit.contain;
   late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
   bool _fullscreen = false;
   String? _error;
@@ -490,6 +491,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         children: [
                           Video(
                               controller: _controller,
+                              fit: _fit,
                               controls: NoVideoControls),
                           if (_error != null)
                             Center(
@@ -996,6 +998,7 @@ class _PlayerPageState extends State<PlayerPage> {
         PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
         PopupMenuItem(value: 'screenshot', child: Text('截圖')),
         PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
+        PopupMenuItem(value: 'fit', child: Text('畫面比例')),
         PopupMenuItem(value: 'fullscreen', child: Text('全螢幕')),
       ],
     );
@@ -1014,6 +1017,23 @@ class _PlayerPageState extends State<PlayerPage> {
         _screenshot();
       case 'abLoop':
         _toggleAbLoop();
+      case 'fit':
+        setState(() {
+          _fit = switch (_fit) {
+            BoxFit.contain => BoxFit.cover,
+            BoxFit.cover => BoxFit.fill,
+            _ => BoxFit.contain,
+          };
+          _gestureHint = switch (_fit) {
+            BoxFit.cover => '填滿裁切',
+            BoxFit.fill => '拉伸填滿',
+            _ => '原始比例',
+          };
+        });
+        Future.delayed(const Duration(milliseconds: 900), () {
+          if (mounted) setState(() => _gestureHint = null);
+        });
+        _wake();
       case 'fullscreen':
         _toggleFullscreen();
     }
