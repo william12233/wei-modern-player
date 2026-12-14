@@ -17,21 +17,21 @@ dependencies:
   # Playback core: libmpv on both platforms.
   # Windows: D3D11VA/NVDEC hardware decode; Android: MediaCodec.
   media_kit: ^1.1.11
-  media_kit_video: ^1.2.5
+  media_kit_video: ^2.0.1
   media_kit_libs_android_video: ^1.3.7
   media_kit_libs_windows_video: ^1.0.10
-  file_picker: ^8.1.2
+  file_picker: ^13.6.3
   shared_preferences: ^2.3.2
   http: ^1.2.2
   path_provider: ^2.1.4
-  open_filex: ^4.5.0
-  package_info_plus: ^8.0.2
+  open_filex: ^5.0.0
+  package_info_plus: ^10.2.2
   material_ui: ^1.13.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true

@@ -191,7 +191,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _addFolder() async {
-    final path = await FilePicker.platform.getDirectoryPath();
+    final uri = await FilePicker.pickDirectory();
+    final path = uri == null
+        ? null
+        : (uri.scheme == 'file' ? uri.toFilePath() : uri.toString());
     if (path == null) return;
     final roots = widget.settings.stringOf('libraryRoots', '');
     widget.settings.setString(
@@ -200,11 +203,11 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _openFile() async {
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: _videoExts.toList(),
     );
-    final path = result?.files.single.path;
+    final path = files.firstOrNull?.path;
     if (path != null && mounted) _play(path);
   }
 
