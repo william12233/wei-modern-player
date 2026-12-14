@@ -267,3 +267,9 @@
 ## 下拉選單防護
 - 儲存值不在選項內時回退第一項，不 crash。
 - 驗證：analyze No issues、test 全過。
+
+## 結束前檢查清單
+- analyze No issues、test 13 項、CI 綠燈、patch scaffold 驗證。
+- 打包預覽後確認 Android APK / Windows setup / portable 三產物。
+- 待 Chou 實測：Windows 獨顯與 Video Decode、1080p 流暢度、
+  Android PiP/手勢/零拷貝硬解、圖標、檔案關聯、更新確認彈窗。
