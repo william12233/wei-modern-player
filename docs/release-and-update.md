@@ -7,7 +7,7 @@
 | 正式版 stable | `vX.Y.Z` | formal release | 所有人 |
 | 預覽版 preview | `vX.Y.Z-preview.N` | prerelease | 設定裡選「正式＋預覽」的人 |
 
-應用內更新（設置 → 關於 → 更新通道）：選「正式版」只檢查正式版；
+應用內更新（設定 → 關於 → 更新通道）：選「正式版」只檢查正式版；
 選「正式＋預覽」連預覽版一起檢查。手機和電腦同一套邏輯。
 
 ## 覆蓋更新的鐵則
@@ -53,8 +53,8 @@ base64 -w0 wmp-release.jks
 - `ANDROID_KEY_PASSWORD`
 - `ANDROID_STORE_PASSWORD`
 
-沒設定 secrets 時 CI 會退回 debug 簽章，產物只能測試、
-不能覆蓋正式版。
+沒設定 secrets 時 CI 直接失敗（fail-fast），絕不發布 debug 簽章
+的 release，避免破壞覆蓋更新。
 
 Windows exe 的正式簽章需要購買程式碼簽署憑證；買了之後設定
 `WINDOWS_CERT_BASE64` 與 `WINDOWS_CERT_PASSWORD`，CI 會自動簽
