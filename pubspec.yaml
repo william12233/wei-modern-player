@@ -37,12 +37,3 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-flutter_launcher_icons:
-  android: true
-  windows:
-    generate: true
-    image_path: "assets/icon.png"
-    icon_size: 256
-  image_path: "assets/icon.png"
-  adaptive_icon_background: "#0D0E10"
-  adaptive_icon_foreground: "assets/icon.png"
