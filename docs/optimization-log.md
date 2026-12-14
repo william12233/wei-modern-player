@@ -110,3 +110,7 @@
 ## Android 部分存取權限
 - manifest 加 READ_MEDIA_VISUAL_USER_SELECTED（Android 14+ 部分存取），
   避免相容模式反覆提示。
+
+## 緩衝指示
+- 進度條底層顯示 buffered 比例（stream buffer 真實值）。
+- 驗證：analyze No issues。
