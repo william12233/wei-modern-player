@@ -58,6 +58,24 @@ class _NavObserver extends NavigatorObserver {
   }
 }
 
+/// Window width classes: layout by width, never by platform.
+enum WidthClass { compact, medium, expanded }
+
+WidthClass widthClassOf(BuildContext context) {
+  final w = MediaQuery.sizeOf(context).width;
+  if (w < 600) return WidthClass.compact;
+  if (w < 840) return WidthClass.medium;
+  return WidthClass.expanded;
+}
+
+/// Cap content width on wide windows so lists stay readable.
+Widget contentCap(Widget child) => Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: child,
+      ),
+    );
+
 class WmpApp extends StatelessWidget {
   const WmpApp({super.key, required this.settings});
 
@@ -101,8 +119,14 @@ class WmpApp extends StatelessWidget {
           onSecondaryContainer: Color(0xFFE8ECEF),
           surface: Color(0xFF171B20),
           onSurface: Color(0xFFE8ECEF),
+          onSurfaceVariant: Color(0xFFA7B2BC),
+          surfaceContainerLowest: Color(0xFF101317),
+          surfaceContainerLow: Color(0xFF1B2026),
+          surfaceContainer: Color(0xFF1F252C),
+          surfaceContainerHigh: Color(0xFF232B33),
           surfaceContainerHighest: Color(0xFF262E36),
           outline: Color(0xFF4A555F),
+          outlineVariant: Color(0xFF333C45),
         ),
       // 影院黑金
       AppTheme.blackGold => const ColorScheme.dark(
@@ -115,8 +139,14 @@ class WmpApp extends StatelessWidget {
           onSecondaryContainer: Color(0xFFF2EDE3),
           surface: Color(0xFF0D0C0A),
           onSurface: Color(0xFFF2EDE3),
+          onSurfaceVariant: Color(0xFFB8AC93),
+          surfaceContainerLowest: Color(0xFF080706),
+          surfaceContainerLow: Color(0xFF14120E),
+          surfaceContainer: Color(0xFF191610),
+          surfaceContainerHigh: Color(0xFF201C14),
           surfaceContainerHighest: Color(0xFF26221A),
           outline: Color(0xFF5A4E33),
+          outlineVariant: Color(0xFF3A3222),
         ),
     };
     return ThemeData(
@@ -176,6 +206,19 @@ class WmpApp extends StatelessWidget {
             states.contains(WidgetState.selected)
                 ? scheme.primary
                 : scheme.surfaceContainerHighest),
+      ),
+      dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+      ),
+      dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+      listTileTheme: const ListTileThemeData(
+        dense: true,
+        visualDensity: VisualDensity.compact,
       ),
       // No tooltips anywhere in the app.
       tooltipTheme: const TooltipThemeData(
@@ -264,7 +307,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width <= 820;
+    final narrow = widthClassOf(context) == WidthClass.compact;
     final pages = [
       LibraryPage(settings: widget.settings),
       HistoryPage(settings: widget.settings),
@@ -287,7 +330,7 @@ class _HomeShellState extends State<HomeShell> {
                       icon: Icon(icon, size: 20), label: const SizedBox()),
               ],
             ),
-          Expanded(child: pages[_index]),
+          Expanded(child: IndexedStack(index: _index, children: pages)),
         ],
       ),
       bottomNavigationBar: narrow
@@ -367,6 +410,7 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   List<_FolderEntry> _folders = [];
+  bool _scanning = true;
   Directory? _openFolder;
   Directory? _forwardFolder;
 
@@ -395,6 +439,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _scan() async {
+    if (mounted) setState(() => _scanning = true);
     // Folder mode is the default: ask for media permission, then scan
     // the phone's folders automatically. No manual adding needed.
     if (Platform.isAndroid) {
@@ -411,8 +456,21 @@ class _LibraryPageState extends State<LibraryPage> {
     for (final root in roots) {
       await _scanDir(Directory(root), 0, entries);
     }
+    for (final e in entries) {
+      e.videos.sort((a, b) => a.path
+          .split(Platform.pathSeparator)
+          .last
+          .toLowerCase()
+          .compareTo(
+              b.path.split(Platform.pathSeparator).last.toLowerCase()));
+    }
     entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
-    if (mounted) setState(() => _folders = entries);
+    if (mounted) {
+      setState(() {
+        _folders = entries;
+        _scanning = false;
+      });
+    }
   }
 
   Future<void> _scanDir(
@@ -514,11 +572,15 @@ class _LibraryPageState extends State<LibraryPage> {
               settingsButton(context, widget.settings),
             ],
           ),
-          body: _openFolder != null
-              ? _fileList(_folders.firstWhere((f) => f.dir == _openFolder))
-              : style == LibraryStyle.folder
-                  ? _folderList()
-                  : _posterGrid(),
+          body: contentCap(RefreshIndicator(
+            onRefresh: _scan,
+            child: _openFolder != null
+                ? _fileList(_folders.firstWhere((f) => f.dir == _openFolder,
+                    orElse: () => _folders.first))
+                : style == LibraryStyle.folder
+                    ? _folderList()
+                    : _posterGrid(),
+          )),
         );
       },
       ),
@@ -527,7 +589,15 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _folderList() {
     if (_folders.isEmpty) {
-      return const Center(child: Text('尚未找到影片，點右上角加入資料夾'));
+      return ListView(children: [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.6,
+          child: Center(
+              child: _scanning
+                  ? const CircularProgressIndicator()
+                  : const Text('尚未找到影片，點右上角加入資料夾')),
+        ),
+      ]);
     }
     return ListView.separated(
       padding: const EdgeInsets.all(12),
@@ -599,7 +669,15 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget _posterGrid() {
     final all = [for (final f in _folders) ...f.videos];
     if (all.isEmpty) {
-      return const Center(child: Text('尚未找到影片，點右上角加入資料夾'));
+      return ListView(children: [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.6,
+          child: Center(
+              child: _scanning
+                  ? const CircularProgressIndicator()
+                  : const Text('尚未找到影片，點右上角加入資料夾')),
+        ),
+      ]);
     }
     return GridView.builder(
       padding: const EdgeInsets.all(12),
@@ -658,7 +736,8 @@ class HistoryPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: settings,
       builder: (_, __) {
-        final recent = settings.recentFiles;
+        final recent =
+            settings.recentFiles.where((p) => File(p).existsSync()).toList();
         final resume = settings.resumePositions;
         final continuing =
             recent.where((p) => (resume[p] ?? 0) > 5).toList();
@@ -667,7 +746,7 @@ class HistoryPage extends StatelessWidget {
             title: const Text('紀錄'),
             actions: [settingsButton(context, settings)],
           ),
-          body: ListView(
+          body: contentCap(ListView(
             padding: const EdgeInsets.all(12),
             children: [
               if (continuing.isNotEmpty) ...[
@@ -684,7 +763,7 @@ class HistoryPage extends StatelessWidget {
                     padding: EdgeInsets.all(12), child: Text('尚無紀錄')),
               for (final p in recent) _historyTile(context, p),
             ],
-          ),
+          )),
         );
       },
     );
@@ -773,7 +852,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     PageNav.onBack = _navBack;
     PageNav.onForward = _navForward;
-    final narrow = MediaQuery.sizeOf(context).width <= 820;
+    final narrow = widthClassOf(context) == WidthClass.compact;
     final selected = _category ?? (narrow ? null : 'appearance');
     return PopScope(
       canPop: !(narrow && selected != null),

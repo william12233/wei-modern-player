@@ -41,3 +41,13 @@
 - 發現：window_manager 0.7 API 全面改版，舊 windowManager 全域物件不存在，
   用新 API 寫法；floating 6.0 enable 需 ImmediatePiP 參數。
 - 驗證：flutter analyze No issues。
+
+## UI 寬度分級與打磨
+- WidthClass compact<600/medium 600-839/expanded>=840 全面套用：
+  導覽（compact 底部、其餘 rail）、設定（compact 單欄、其餘雙欄）、
+  播放器窄版判定改 <600；內容限寬 1100 置中。
+- 發現：切換底部導覽會重建媒體庫並重掃描；改 IndexedStack 保狀態。
+- 媒體庫掃描中顯示進度、下拉刷新、檔案依名稱排序；紀錄過濾已刪檔案。
+- 主題補齊 M3 surface container 階梯與 onSurfaceVariant/outlineVariant，
+  dialog/bottomSheet 圓角、divider、listTile 密度統一。
+- 驗證：flutter analyze No issues。
