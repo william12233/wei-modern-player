@@ -577,6 +577,44 @@ class _LibraryPageState extends State<LibraryPage> {
     if (path != null && mounted) _play(path);
   }
 
+  Future<void> _openUrl() async {
+    final controller = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('開啟網路影片'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(hintText: 'https://…'),
+          onSubmitted: (v) => Navigator.pop(context, v.trim()),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('播放')),
+        ],
+      ),
+    );
+    if (url == null || url.isEmpty || !mounted) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('網址格式不正確')));
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => PlayerPage(
+        settings: widget.settings,
+        path: url,
+        title: uri.pathSegments.lastOrNull ?? url,
+      ),
+    ));
+  }
+
   void _play(String path, {List<String> queue = const []}) {
     widget.settings.addRecent(path);
     Navigator.of(context).push(MaterialPageRoute(
@@ -656,6 +694,9 @@ class _LibraryPageState extends State<LibraryPage> {
                     icon:
                         const Icon(Icons.create_new_folder_outlined, size: 20),
                     onPressed: _addFolder),
+                IconButton(
+                    icon: const Icon(Icons.link, size: 20),
+                    onPressed: _openUrl),
                 settingsButton(context, widget.settings),
               ],
             ),

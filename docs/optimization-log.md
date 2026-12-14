@@ -142,3 +142,7 @@
 - 驗證：analyze No issues。
 - 修正：選單 const list 含 Platform 條件導致 analyze error，已修；
   之後 commit 前必須確認 analyze 輸出為 No issues（不可只看 tail）。
+
+## 開啟網路影片
+- 媒體庫連結按鈕輸入 http/https 網址直接播放（mpv 串流）。
+- 驗證：analyze No issues。
