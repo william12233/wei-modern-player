@@ -69,3 +69,8 @@
 - 縮圖產生並發上限 4，避免同時擷取塞爆解碼器；cacheWidth 640。
 - 媒體庫搜尋（資料夾/檔案/海報皆過濾）、空結果提示。
 - 驗證：analyze No issues、test 全過。
+
+## 無障礙與重繪隔離
+- 播放器圖示鈕加 Semantics 標籤（視覺仍圖示-only、無 tooltip）。
+- 覆蓋欄 RepaintBoundary 隔離，避免與影片紋理互相重繪。
+- 驗證：analyze No issues。

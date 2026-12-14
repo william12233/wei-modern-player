@@ -517,8 +517,8 @@ class _PlayerPageState extends State<PlayerPage> {
                                     color: Colors.white, fontSize: 14)),
                           ),
                         ),
-                      _topBar(),
-                      _bottomBar(narrow),
+                      RepaintBoundary(child: _topBar()),
+                      RepaintBoundary(child: _bottomBar(narrow)),
                     ],
                   ),
                 ),
@@ -554,7 +554,7 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
             child: Row(
               children: [
-                _bareIcon(Icons.arrow_back_ios_new, size: 18,
+                _bareIcon(Icons.arrow_back_ios_new, label: '返回', size: 18,
                     onTap: () => Navigator.of(context).maybePop()),
                 const SizedBox(width: 10),
                 Expanded(
@@ -613,6 +613,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         stream: _player.stream.playing,
                         builder: (_, snap) => _bareIcon(
                           (snap.data ?? false) ? Icons.pause : Icons.play_arrow,
+                          label: (snap.data ?? false) ? '暫停' : '播放',
                           size: 24,
                           onTap: () {
                             _player.playOrPause();
@@ -622,22 +623,22 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                       if (!narrow) ...[
                         if (_hasQueue)
-                          _bareIcon(Icons.skip_previous, onTap: () {
+                          _bareIcon(Icons.skip_previous, label: '上一部', onTap: () {
                             if (_index > 0) _openAt(_index - 1, resume: true);
                             _wake();
                           }),
-                        _bareIcon(Icons.replay_10, onTap: () {
+                        _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
                           _player.seek(_player.state.position -
                               const Duration(seconds: 10));
                           _wake();
                         }),
-                        _bareIcon(Icons.forward_10, onTap: () {
+                        _bareIcon(Icons.forward_10, label: '快進 10 秒', onTap: () {
                           _player.seek(_player.state.position +
                               const Duration(seconds: 10));
                           _wake();
                         }),
                         if (_hasQueue)
-                          _bareIcon(Icons.skip_next, onTap: () {
+                          _bareIcon(Icons.skip_next, label: '下一部', onTap: () {
                             if (_index + 1 < widget.queue.length) {
                               _openAt(_index + 1, resume: true);
                             }
@@ -652,6 +653,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                   vol <= 0
                                       ? Icons.volume_off
                                       : Icons.volume_up,
+                                  label: vol <= 0 ? '取消靜音' : '靜音',
                                   onTap: () {
                                     _player.setVolume(vol <= 0 ? 100 : 0);
                                     _wake();
@@ -682,19 +684,20 @@ class _PlayerPageState extends State<PlayerPage> {
                       const Spacer(),
                       // Right group: always pinned right, one row.
                       _speedButton(),
-                      _bareIcon(Icons.closed_caption_outlined,
+                      _bareIcon(Icons.closed_caption_outlined, label: '字幕',
                           onTap: () => _showTrackMenu(subtitle: true)),
-                      _bareIcon(Icons.audiotrack_outlined,
+                      _bareIcon(Icons.audiotrack_outlined, label: '音軌',
                           onTap: () => _showTrackMenu(subtitle: false)),
-                      _bareIcon(Icons.image_outlined,
+                      _bareIcon(Icons.image_outlined, label: '畫質',
                           onTap: _showQualityMenu),
                       if (!narrow && Platform.isAndroid)
-                        _bareIcon(Icons.picture_in_picture_alt_outlined,
+                        _bareIcon(Icons.picture_in_picture_alt_outlined, label: '子母畫面',
                             onTap: _togglePip),
                       _bareIcon(
                           _fullscreen
                               ? Icons.fullscreen_exit
                               : Icons.fullscreen,
+                          label: _fullscreen ? '離開全螢幕' : '全螢幕',
                           onTap: _toggleFullscreen),
                     ],
                   ),
@@ -772,14 +775,20 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _bareIcon(IconData icon,
-      {double size = 19, required VoidCallback onTap}) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: SizedBox(
-        width: 32,
-        height: 32,
-        child: Icon(icon, color: Colors.white, size: size),
+      {double size = 19, required String label, required VoidCallback onTap}) {
+    // Icon-only visually (no tooltip per design), but labelled for
+    // screen readers.
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: Icon(icon, color: Colors.white, size: size),
+        ),
       ),
     );
   }
