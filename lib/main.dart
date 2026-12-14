@@ -190,7 +190,13 @@ class WmpApp extends StatelessWidget {
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
       fontFamilyFallback: const ['Noto Sans TC', 'Microsoft JhengHei'],
-      textTheme: const TextTheme(bodyMedium: TextStyle(fontSize: 13.5)),
+      textTheme: const TextTheme(
+        titleLarge: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        titleMedium: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+        bodyMedium: TextStyle(fontSize: 13.5),
+        bodySmall: TextStyle(fontSize: 12),
+        labelLarge: TextStyle(fontSize: 13),
+      ),
       cardTheme: CardThemeData(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -219,6 +225,7 @@ class WmpApp extends StatelessWidget {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
+        height: 62,
         indicatorColor: scheme.primaryContainer,
         indicatorShape:
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),

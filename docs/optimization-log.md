@@ -238,3 +238,8 @@
 - 失敗進度不再滿格；release 抓 50 個取版本最大者而非第一個。
 - 可攜版腳本加 -ExecutionPolicy Bypass，robocopy 失敗碼檢查。
 - 驗證：analyze No issues、test 全過。
+
+## 字階與導覽高度
+- 補齊 titleLarge/Medium、bodySmall、labelLarge 小巧字階；
+  底部導覽高度 62。
+- 驗證：analyze No issues、test 全過。
