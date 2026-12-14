@@ -20,6 +20,9 @@ APP_ID = "com.wei.modernplayer"
 
 
 def patch_android() -> None:
+    if not (ROOT / "android").exists():
+        print("android folder absent, skipped")
+        return
     gradle = ROOT / "android/app/build.gradle.kts"
     if not gradle.exists():
         gradle = ROOT / "android/app/build.gradle"
@@ -119,6 +122,9 @@ if (keystorePropertiesFile.exists()) {
 
 
 def patch_windows() -> None:
+    if not (ROOT / "windows").exists():
+        print("windows folder absent, skipped")
+        return
     rc = ROOT / "windows/runner/Runner.rc"
     if rc.exists():
         text = rc.read_text(errors="ignore")
