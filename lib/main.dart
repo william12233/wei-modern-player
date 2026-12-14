@@ -428,6 +428,12 @@ const _videoExts = {
   'm4v',
   'ts',
   'm2ts',
+  'mpg',
+  'mpeg',
+  '3gp',
+  'rmvb',
+  'vob',
+  'ogv',
 };
 
 class _FolderEntry {

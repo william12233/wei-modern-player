@@ -203,3 +203,7 @@
 ## 拖曳預覽時間
 - 拖進度條時上方顯示目標時間。
 - 驗證：analyze No issues。
+
+## 副檔名擴充
+- 媒體庫/拖放/開啟檔案支援 mpg/mpeg/3gp/rmvb/vob/ogv。
+- 驗證：analyze No issues。
