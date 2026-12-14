@@ -49,6 +49,7 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _fullscreen = false;
   String? _error;
   String? _videoLabel;
+  String? _hwdecCurrent;
 
   @override
   void initState() {
@@ -64,6 +65,13 @@ class _PlayerPageState extends State<PlayerPage> {
       final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
       if (mounted && label != _videoLabel) {
         setState(() => _videoLabel = label);
+      }
+    });
+    Future.delayed(const Duration(seconds: 2), () async {
+      final platform = _player.platform;
+      if (platform is NativePlayer && mounted) {
+        final hw = await platform.getProperty('hwdec-current');
+        if (mounted) setState(() => _hwdecCurrent = hw);
       }
     });
     _player.stream.error.listen((e) {
@@ -94,8 +102,9 @@ class _PlayerPageState extends State<PlayerPage> {
     final extreme = s.qualityPreset == QualityPreset.extreme;
     await platform.setProperty(
         'cscale', extreme ? 'krigbilateral' : 'bilinear');
-    await platform.setProperty('scale-antiring', '0.6');
-    await platform.setProperty('cscale-antiring', '0.6');
+    final heavy = s.qualityPreset == QualityPreset.high || extreme;
+    await platform.setProperty('scale-antiring', heavy ? '0.6' : '0');
+    await platform.setProperty('cscale-antiring', heavy ? '0.6' : '0');
     await platform.setProperty('tone-mapping', s.toneMapping);
     await platform.setProperty('hdr-compute-peak', extreme ? 'yes' : 'no');
     await platform.setProperty('target-prim', 'auto');
@@ -448,6 +457,11 @@ class _PlayerPageState extends State<PlayerPage> {
                   fontSize: 12.5),
             ),
           ),
+          if (_hwdecCurrent != null)
+            Text('解碼 $_hwdecCurrent  ',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11)),
           Text('掉幀 0',
               style: TextStyle(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,

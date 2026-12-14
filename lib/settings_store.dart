@@ -28,6 +28,12 @@ class SettingsStore extends ChangeNotifier {
         await prefs.setString('scaleAlgo', 'spline36');
       }
     }
+    if (prefs.getBool('perfProfileV3') != true) {
+      await prefs.setBool('perfProfileV3', true);
+      if ((prefs.getString('qualityPreset') ?? 'balanced') == 'balanced') {
+        await prefs.setBool('deband', false);
+      }
+    }
     return SettingsStore(prefs);
   }
 
@@ -72,7 +78,7 @@ class SettingsStore extends ChangeNotifier {
         _prefs.setBool('interpolation', false);
       case QualityPreset.balanced:
         _prefs.setString('scaleAlgo', 'spline36');
-        _prefs.setBool('deband', true);
+        _prefs.setBool('deband', false);
         _prefs.setBool('interpolation', false);
       case QualityPreset.high:
         _prefs.setString('scaleAlgo', 'ewa_lanczossharp');
