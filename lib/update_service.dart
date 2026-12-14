@@ -41,13 +41,15 @@ class UpdateService {
   /// Returns update info when a newer build exists on [channel], else null.
   static Future<UpdateInfo?> check(UpdateChannel channel) async {
     final info = await PackageInfo.fromPlatform();
-    final current = _parseVersion(info.version);
     final currentBuild = int.tryParse(info.buildNumber) ?? 0;
 
-    final res = await http.get(
-      Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=20'),
-      headers: {'Accept': 'application/vnd.github+json'},
-    );
+    final res = await http
+        .get(
+          Uri.parse(
+              'https://api.github.com/repos/$_repo/releases?per_page=20'),
+          headers: {'Accept': 'application/vnd.github+json'},
+        )
+        .timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
       throw HttpException('GitHub API ${res.statusCode}');
     }
@@ -59,11 +61,7 @@ class UpdateService {
       if (channel == UpdateChannel.stable && isPreview) continue;
 
       final tag = (rel['tag_name'] as String? ?? '').replaceFirst('v', '');
-      final remote = _parseVersion(tag);
-      final remoteBuild = _buildFromTag(tag, rel);
-      final newer = _compare(remote, current) > 0 ||
-          (_compare(remote, current) == 0 && remoteBuild > currentBuild);
-      if (!newer) continue;
+      if (!isNewer(tag, info.version, currentBuild)) continue;
 
       final asset = _pickAsset((rel['assets'] as List).cast<Map<String, dynamic>>());
       if (asset == null) continue;
@@ -111,6 +109,9 @@ class UpdateService {
       if (total > 0) onProgress?.call(received / total);
     }
     await sink.close();
+    if (total > 0 && received != total) {
+      throw StateError('下載不完整：$received / $total');
+    }
     if (isPortable) {
       await _applyPortableUpdate(file);
       return;
@@ -175,13 +176,16 @@ Remove-Item \$MyInvocation.MyCommand.Path -Force
     return null;
   }
 
-  /// Preview tags carry the build number: v1.0.0-preview.123
-  static int _buildFromTag(String tag, Map<String, dynamic> rel) {
-    final m = RegExp(r'preview\.(\d+)').firstMatch(tag);
-    if (m != null) return int.parse(m.group(1)!);
-    // Stable releases encode the build in the release name if present,
-    // otherwise any stable release newer by version wins.
-    return 1 << 30;
+  /// Whether [remoteTag] is newer than the installed build.
+  static bool isNewer(String remoteTag, String currentVersion,
+      int currentBuild) {
+    final remote = _parseVersion(remoteTag);
+    final current = _parseVersion(currentVersion);
+    final cmp = _compare(remote, current);
+    if (cmp != 0) return cmp > 0;
+    final m = RegExp(r'preview\.(\d+)').firstMatch(remoteTag);
+    if (m == null) return false;
+    return int.parse(m.group(1)!) > currentBuild;
   }
 
   static List<int> _parseVersion(String v) {

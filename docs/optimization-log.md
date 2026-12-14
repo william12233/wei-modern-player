@@ -87,3 +87,9 @@
 - 右鍵選單加下一章節（mpv chapters/chapter 屬性，無章節有提示）、
   截圖（player.screenshot 存 Pictures/Downloads，S 鍵）。
 - 驗證：analyze No issues。
+
+## 更新流程修復
+- 發現：正式版同版本 remoteBuild=2^30 永遠判定有更新，會無限更新迴圈；
+  改 isNewer 純函式（正式版只比版本、預覽比 build），加單元測試 4 項。
+- GitHub API 20 秒逾時；下載完整性檢查（received != total 報錯）。
+- 驗證：analyze No issues、test 10 項全過。
