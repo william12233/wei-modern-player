@@ -25,11 +25,15 @@ class PlayerPage extends StatefulWidget {
     required this.settings,
     required this.path,
     required this.title,
+    this.queue = const [],
   });
 
   final SettingsStore settings;
   final String path;
   final String title;
+
+  /// Same-folder queue for previous/next and auto-next; empty = single file.
+  final List<String> queue;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -50,39 +54,111 @@ class _PlayerPageState extends State<PlayerPage> {
   String? _error;
   String? _videoLabel;
   String? _hwdecCurrent;
+  int? _droppedFrames;
+  double? _scrubRatio;
+  int _lastSavedSecond = -1;
+  late int _index =
+      widget.queue.indexOf(widget.path).clamp(0, 1 << 30);
+  late String _currentPath = widget.path;
+  String get _currentTitle =>
+      _currentPath.split(Platform.pathSeparator).last;
+  bool get _hasQueue => widget.queue.length > 1;
+  final List<StreamSubscription<dynamic>> _subs = [];
+  Timer? _statsTimer;
 
   @override
   void initState() {
     super.initState();
-    _applyQualitySettings();
-    final resume = widget.settings.resumePositions[widget.path] ?? 0;
-    _player.open(Media(widget.path), play: true).then((_) {
-      if (resume > 5) _player.seek(Duration(seconds: resume));
-    });
-    _player.stream.videoParams.listen((v) {
+    _subs.add(_player.stream.videoParams.listen((v) {
       if (v.dw == null || v.dh == null) return;
       final hdr = v.gamma == 'pq' || v.gamma == 'hlg';
       final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
       if (mounted && label != _videoLabel) {
         setState(() => _videoLabel = label);
       }
-    });
-    Future.delayed(const Duration(seconds: 2), () async {
-      final platform = _player.platform;
-      if (platform is NativePlayer && mounted) {
-        final hw = await platform.getProperty('hwdec-current');
-        if (mounted) setState(() => _hwdecCurrent = hw);
+    }));
+    _subs.add(_player.stream.error.listen((e) {
+      if (mounted && e.isNotEmpty) setState(() => _error = e);
+    }));
+    _subs.add(_player.stream.playing.listen((playing) {
+      if (playing && _error != null && mounted) {
+        setState(() => _error = null);
       }
-    });
-    _player.stream.error.listen((e) {
-      if (mounted) setState(() => _error = e);
-    });
-    _player.stream.position.listen((pos) {
-      if (pos.inSeconds % 5 == 0) {
-        widget.settings.saveResume(widget.path, pos);
+    }));
+    _subs.add(_player.stream.position.listen((pos) {
+      if (!widget.settings.boolOf('rememberPos', true)) return;
+      // Throttle: at most one write per 5 seconds of playback.
+      if (pos.inSeconds - _lastSavedSecond >= 5) {
+        _lastSavedSecond = pos.inSeconds;
+        widget.settings.saveResume(_currentPath, pos);
       }
-    });
+    }));
+    _subs.add(_player.stream.completed.listen((done) async {
+      if (!done) return;
+      widget.settings.clearResume(_currentPath);
+      if (widget.settings.boolOf('autoNext', false) &&
+          _index + 1 < widget.queue.length) {
+        await _openAt(_index + 1, resume: false);
+      }
+    }));
+    _statsTimer = Timer.periodic(
+        const Duration(seconds: 2), (_) => _refreshStats());
+    _start();
     _wake();
+  }
+
+  Future<void> _start() async {
+    // Apply decode/quality before loading so hwdec is not raced/reset.
+    await _applyQualitySettings();
+    if (!mounted) return;
+    await _openAt(_index, resume: true);
+    await _refreshStats();
+  }
+
+  Future<void> _openAt(int index, {required bool resume}) async {
+    if (widget.queue.isNotEmpty) {
+      _index = index.clamp(0, widget.queue.length - 1);
+      _currentPath = widget.queue[_index];
+    }
+    _lastSavedSecond = -1;
+    if (mounted) setState(() => _error = null);
+    try {
+      await _player.open(Media(_currentPath), play: true);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+      return;
+    }
+    if (!mounted) return;
+    widget.settings.addRecent(_currentPath);
+    if (resume && widget.settings.boolOf('rememberPos', true)) {
+      final pos = widget.settings.resumePositions[_currentPath] ?? 0;
+      final dur = _player.state.duration.inSeconds;
+      if (pos > 5 && (dur == 0 || pos < dur - 10)) {
+        await _player.seek(Duration(seconds: pos));
+        _lastSavedSecond = pos;
+      }
+    }
+    _wake();
+  }
+
+  /// Real decoder + dropped-frame numbers from mpv; hidden when unknown.
+  Future<void> _refreshStats() async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer || !mounted) return;
+    try {
+      final hw = await platform.getProperty('hwdec-current');
+      final vo = int.tryParse(await platform.getProperty('frame-drop-count'));
+      final dec =
+          int.tryParse(await platform.getProperty('decoder-frame-drop-count'));
+      if (!mounted) return;
+      setState(() {
+        _hwdecCurrent = hw;
+        _droppedFrames =
+            (vo == null && dec == null) ? null : (vo ?? 0) + (dec ?? 0);
+      });
+    } catch (_) {
+      // Stats are best-effort; never break playback for them.
+    }
   }
 
   Future<void> _applyQualitySettings() async {
@@ -98,7 +174,11 @@ class _PlayerPageState extends State<PlayerPage> {
     // mediacodec-copy only as fallback (copy can leak on AV1).
     final hwdec = switch (s.decodeMode) {
       'software' => 'no',
-      _ => Platform.isAndroid ? 'mediacodec,mediacodec-copy' : 'd3d11va',
+      // Force: hardware only, no copy/software fallback in the list.
+      'force' => Platform.isAndroid ? 'mediacodec' : 'd3d11va',
+      _ => Platform.isAndroid
+          ? 'mediacodec,mediacodec-copy'
+          : 'd3d11va,dxva2-copy',
     };
     await platform.setProperty('hwdec', hwdec);
     await platform.setProperty('scale', s.scaleAlgo);
@@ -127,6 +207,19 @@ class _PlayerPageState extends State<PlayerPage> {
         'video-sync', s.interpolation ? 'display-resample' : 'audio');
     await platform.setProperty(
         'interpolation', s.interpolation ? 'yes' : 'no');
+    if (s.interpolation) {
+      await platform.setProperty('tscale', 'oversample');
+    }
+    await platform.setProperty(
+        'sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
+    await platform.setProperty(
+        'slang', s.boolOf('preferZhTw', true) ? 'zh-Hant,zh-TW,chi,zho' : '');
+    await platform.setProperty(
+        'af', s.boolOf('loudnorm', false) ? 'loudnorm' : '');
+    if (Platform.isWindows) {
+      await platform.setProperty('audio-spdif',
+          s.boolOf('passthrough', false) ? 'ac3,eac3,dts,dts-hd,truehd' : '');
+    }
   }
 
   void _wake() {
@@ -164,6 +257,17 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _statsTimer?.cancel();
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    if (widget.settings.boolOf('rememberPos', true)) {
+      widget.settings.saveResume(_currentPath, _player.state.position);
+    }
+    if (_fullscreen) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
     _player.dispose();
     super.dispose();
   }
@@ -252,7 +356,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    widget.title,
+                    _currentTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -314,34 +418,61 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                       ),
                       if (!narrow) ...[
-                        _bareIcon(Icons.skip_previous, onTap: () {
+                        if (_hasQueue)
+                          _bareIcon(Icons.skip_previous, onTap: () {
+                            if (_index > 0) _openAt(_index - 1, resume: true);
+                            _wake();
+                          }),
+                        _bareIcon(Icons.replay_10, onTap: () {
                           _player.seek(_player.state.position -
                               const Duration(seconds: 10));
                           _wake();
                         }),
-                        _bareIcon(Icons.skip_next, onTap: () {
+                        _bareIcon(Icons.forward_10, onTap: () {
                           _player.seek(_player.state.position +
                               const Duration(seconds: 10));
                           _wake();
                         }),
-                        _bareIcon(Icons.volume_up, onTap: _wake),
-                        SizedBox(
-                          width: 62,
-                          child: SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: 3,
-                              thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 5),
-                            ),
-                            child: Slider(
-                              value: _player.state.volume,
-                              max: 100,
-                              onChanged: (v) {
-                                _player.setVolume(v);
-                                _wake();
-                              },
-                            ),
-                          ),
+                        if (_hasQueue)
+                          _bareIcon(Icons.skip_next, onTap: () {
+                            if (_index + 1 < widget.queue.length) {
+                              _openAt(_index + 1, resume: true);
+                            }
+                            _wake();
+                          }),
+                        StreamBuilder<double>(
+                          stream: _player.stream.volume,
+                          builder: (_, snap) {
+                            final vol = snap.data ?? _player.state.volume;
+                            return Row(mainAxisSize: MainAxisSize.min, children: [
+                              _bareIcon(
+                                  vol <= 0
+                                      ? Icons.volume_off
+                                      : Icons.volume_up,
+                                  onTap: () {
+                                    _player.setVolume(vol <= 0 ? 100 : 0);
+                                    _wake();
+                                  }),
+                              SizedBox(
+                                width: 62,
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 5),
+                                  ),
+                                  child: Slider(
+                                    value: vol.clamp(0, 100),
+                                    max: 100,
+                                    onChanged: (v) {
+                                      _player.setVolume(v);
+                                      _wake();
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ]);
+                          },
                         ),
                       ],
                       _timeText(narrow),
@@ -350,6 +481,8 @@ class _PlayerPageState extends State<PlayerPage> {
                       _speedButton(),
                       _bareIcon(Icons.closed_caption_outlined,
                           onTap: () => _showTrackMenu(subtitle: true)),
+                      _bareIcon(Icons.audiotrack_outlined,
+                          onTap: () => _showTrackMenu(subtitle: false)),
                       _bareIcon(Icons.image_outlined,
                           onTap: _showQualityMenu),
                       if (!narrow)
@@ -384,9 +517,14 @@ class _PlayerPageState extends State<PlayerPage> {
             overlayShape: SliderComponentShape.noOverlay,
           ),
           child: Slider(
-            value: ratio.clamp(0, 1),
+            value: (_scrubRatio ?? ratio).clamp(0, 1),
             onChanged: (v) {
+              setState(() => _scrubRatio = v);
+              _wake();
+            },
+            onChangeEnd: (v) {
               _player.seek(dur * v);
+              setState(() => _scrubRatio = null);
               _wake();
             },
           ),
@@ -460,7 +598,7 @@ class _PlayerPageState extends State<PlayerPage> {
         children: [
           Expanded(
             child: Text(
-              widget.path.split(Platform.pathSeparator).last,
+              _currentTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -468,15 +606,17 @@ class _PlayerPageState extends State<PlayerPage> {
                   fontSize: 12.5),
             ),
           ),
-          if (_hwdecCurrent != null)
-            Text('解碼 $_hwdecCurrent  ',
+          if (_hwdecCurrent != null && _hwdecCurrent!.isNotEmpty)
+            Text(
+                '解碼 ${_hwdecCurrent == 'no' ? '軟解' : _hwdecCurrent}  ',
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 11)),
-          Text('掉幀 0',
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 11)),
+          if (_droppedFrames != null)
+            Text('掉幀 $_droppedFrames',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11)),
         ],
       ),
     );
@@ -518,38 +658,54 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _showTrackMenu({required bool subtitle}) async {
     _wake();
-    final tracks = _player.state.tracks;
     await showModalBottomSheet<void>(
       context: context,
       constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.6),
       builder: (_) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-              title: Text(subtitle ? '字幕' : '音軌',
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-            ),
-            if (subtitle)
-              for (final t in tracks.subtitle)
+        child: StreamBuilder<Tracks>(
+          stream: _player.stream.tracks,
+          builder: (_, snap) {
+            final tracks = snap.data ?? _player.state.tracks;
+            final current = _player.state.track;
+            String label(dynamic t) {
+              if (t.id == 'auto') return '自動';
+              if (t.id == 'no') return '關閉';
+              return t.title ?? t.language ?? t.id;
+            }
+
+            final items = subtitle ? tracks.subtitle : tracks.audio;
+            final currentId =
+                subtitle ? current.subtitle.id : current.audio.id;
+            return ListView(
+              shrinkWrap: true,
+              children: [
                 ListTile(
-                  title: Text(t.title ?? t.language ?? t.id),
-                  onTap: () {
-                    _player.setSubtitleTrack(t);
-                    Navigator.pop(context);
-                  },
+                  title: Text(subtitle ? '字幕' : '音軌',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
-            if (!subtitle)
-              for (final t in tracks.audio)
-                ListTile(
-                  title: Text(t.title ?? t.language ?? t.id),
-                  onTap: () {
-                    _player.setAudioTrack(t);
-                    Navigator.pop(context);
-                  },
-                ),
-          ],
+                if (items.length <= 2)
+                  const ListTile(title: Text('沒有其他軌道')),
+                for (final t in items)
+                  ListTile(
+                    leading: Icon(Icons.check,
+                        size: 16,
+                        color: t.id == currentId
+                            ? null
+                            : Colors.transparent),
+                    title: Text(label(t)),
+                    onTap: () async {
+                      if (subtitle) {
+                        await _player.setSubtitleTrack(t as SubtitleTrack);
+                      } else {
+                        await _player.setAudioTrack(t as AudioTrack);
+                      }
+                      if (mounted) Navigator.pop(context);
+                    },
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

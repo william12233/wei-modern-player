@@ -14,3 +14,19 @@
 - 驗證：本機 flutter create 產生 windows/android scaffold 後跑 patch，
   匯出符號與 compileSdk/abiFilters/applicationId 皆正確注入；
   flutter analyze No issues。
+
+## 播放器核心修復（審查員報告驅動）
+- 掉幀改讀 mpv frame-drop-count + decoder-frame-drop-count，讀不到隱藏，
+  不再硬寫 0；解碼 chip 綁 hwdec-current 實測。
+- 啟動競態：await 套用畫質設定後才 open；訂閱全部保存並在 dispose 取消；
+  錯誤在恢復播放時清除；open 失敗有 catch。
+- 續播：rememberPos 接線、5 秒節流寫入、播完清除、clamp 不 seek 到結尾、
+  路徑含 | 不錯位、損壞紀錄不 crash、上限 100 筆、dispose 存最後位置。
+- 音量滑桿綁 stream.volume、圖示可靜音切換；進度條拖曳本地 scrub、
+  放開才 seek。
+- 音軌入口補上（右側同排）；軌道選單串流更新、自動/關閉標籤、目前勾選、
+  空狀態；字幕大小/優先繁體/音量正規化/passthrough 設定接線到 mpv 屬性。
+- 播放佇列：同資料夾清單傳入播放器，上一部/下一部、autoNext 接線、
+  標題隨佇列更新；±10 秒圖示改 replay_10/forward_10 不再冒充切集。
+- 強制硬解與自動硬解行為區分（force 不含 copy 備援）。
+- 驗證：flutter analyze No issues。

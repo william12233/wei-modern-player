@@ -431,13 +431,14 @@ class _LibraryPageState extends State<LibraryPage> {
     if (path != null && mounted) _play(path);
   }
 
-  void _play(String path) {
+  void _play(String path, {List<String> queue = const []}) {
     widget.settings.addRecent(path);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => PlayerPage(
         settings: widget.settings,
         path: path,
         title: path.split(Platform.pathSeparator).last,
+        queue: queue,
       ),
     ));
   }
@@ -556,7 +557,8 @@ class _LibraryPageState extends State<LibraryPage> {
               padding: const EdgeInsets.only(top: 6),
               child: _metaChip(_size(v.lengthSync())),
             ),
-            onTap: () => _play(v.path),
+            onTap: () => _play(v.path,
+                queue: [for (final f in folder.videos) f.path]),
           ),
         );
       },
@@ -582,7 +584,8 @@ class _LibraryPageState extends State<LibraryPage> {
         final name = v.path.split(Platform.pathSeparator).last;
         return InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => _play(v.path),
+          onTap: () =>
+              _play(v.path, queue: [for (final f in all) f.path]),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

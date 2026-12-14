@@ -151,14 +151,30 @@ class SettingsStore extends ChangeNotifier {
 
   Map<String, int> get resumePositions {
     final raw = _prefs.getStringList('resumePositions') ?? [];
-    return {
-      for (final e in raw)
-        if (e.contains('|')) e.split('|').first: int.parse(e.split('|').last),
-    };
+    final map = <String, int>{};
+    for (final e in raw) {
+      final i = e.lastIndexOf('|');
+      if (i <= 0) continue;
+      final secs = int.tryParse(e.substring(i + 1));
+      if (secs != null) map[e.substring(0, i)] = secs;
+    }
+    return map;
   }
 
   void saveResume(String path, Duration position) {
-    final map = resumePositions..[path] = position.inSeconds;
+    if (position.inSeconds < 5) return;
+    final map = resumePositions
+      ..remove(path)
+      ..[path] = position.inSeconds;
+    final entries = map.entries.toList();
+    final capped =
+        entries.length > 100 ? entries.sublist(entries.length - 100) : entries;
+    _prefs.setStringList(
+        'resumePositions', capped.map((e) => '${e.key}|${e.value}').toList());
+  }
+
+  void clearResume(String path) {
+    final map = resumePositions..remove(path);
     _prefs.setStringList(
         'resumePositions', map.entries.map((e) => '${e.key}|${e.value}').toList());
   }
