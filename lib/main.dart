@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'player_page.dart';
 import 'settings_store.dart';
@@ -39,14 +40,30 @@ class WmpApp extends StatelessWidget {
       // 石墨柔和 (default)
       AppTheme.graphite => const ColorScheme.dark(
           primary: Color(0xFFB8C4CE),
+          onPrimary: Color(0xFF14181D),
+          primaryContainer: Color(0xFF39434D),
+          onPrimaryContainer: Color(0xFFE8ECEF),
+          secondary: Color(0xFF9FB0BE),
+          secondaryContainer: Color(0xFF2E3740),
+          onSecondaryContainer: Color(0xFFE8ECEF),
           surface: Color(0xFF171B20),
           onSurface: Color(0xFFE8ECEF),
+          surfaceContainerHighest: Color(0xFF262E36),
+          outline: Color(0xFF4A555F),
         ),
       // 影院黑金
       AppTheme.blackGold => const ColorScheme.dark(
           primary: Color(0xFFD8B36A),
+          onPrimary: Color(0xFF1A1408),
+          primaryContainer: Color(0xFF4A3A1C),
+          onPrimaryContainer: Color(0xFFF2EDE3),
+          secondary: Color(0xFFC9A85C),
+          secondaryContainer: Color(0xFF3A2E16),
+          onSecondaryContainer: Color(0xFFF2EDE3),
           surface: Color(0xFF0D0C0A),
           onSurface: Color(0xFFF2EDE3),
+          surfaceContainerHighest: Color(0xFF26221A),
+          outline: Color(0xFF5A4E33),
         ),
     };
     return ThemeData(
@@ -56,7 +73,54 @@ class WmpApp extends StatelessWidget {
       fontFamilyFallback: const ['Noto Sans TC', 'Microsoft JhengHei'],
       textTheme: const TextTheme(bodyMedium: TextStyle(fontSize: 13.5)),
       cardTheme: CardThemeData(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      appBarTheme: const AppBarTheme(
+        titleSpacing: 0,
+        leadingWidth: 48,
+        centerTitle: false,
+      ),
+      // Rounded rectangles everywhere, never pills/capsules.
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.selected)
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerHighest),
+          foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
+          side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
+          visualDensity: VisualDensity.compact,
+          textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 13)),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        indicatorColor: scheme.primaryContainer,
+        indicatorShape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        indicatorColor: scheme.primaryContainer,
+        indicatorShape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: scheme.primary,
+        thumbColor: scheme.primary,
+        inactiveTrackColor: scheme.surfaceContainerHighest,
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? scheme.onPrimary
+                : scheme.onSurfaceVariant),
+        trackColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.surfaceContainerHighest),
       ),
       // No tooltips anywhere in the app.
       tooltipTheme: const TooltipThemeData(
@@ -86,12 +150,10 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       LibraryPage(settings: widget.settings),
       HistoryPage(settings: widget.settings),
-      SettingsPage(settings: widget.settings),
     ];
     const icons = [
       Icons.folder_outlined,
       Icons.history,
-      Icons.tune,
     ];
     return Scaffold(
       body: Row(
@@ -123,6 +185,19 @@ class _HomeShellState extends State<HomeShell> {
           : null,
     );
   }
+}
+
+void openSettings(BuildContext context, SettingsStore settings) {
+  Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => SettingsPage(settings: settings),
+  ));
+}
+
+Widget settingsButton(BuildContext context, SettingsStore settings) {
+  return IconButton(
+    icon: const Icon(Icons.tune, size: 20),
+    onPressed: () => openSettings(context, settings),
+  );
 }
 
 const _videoExts = {
@@ -157,12 +232,13 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _scan() async {
+    // Folder mode is the default: ask for media permission, then scan
+    // the phone's folders automatically. No manual adding needed.
+    if (Platform.isAndroid) {
+      await [Permission.videos, Permission.storage].request();
+    }
     final roots = <String>[
-      if (Platform.isAndroid) ...[
-        '/storage/emulated/0/Movies',
-        '/storage/emulated/0/Download',
-        '/storage/emulated/0/DCIM',
-      ],
+      if (Platform.isAndroid) '/storage/emulated/0',
       if (Platform.isWindows)
         '${Platform.environment['USERPROFILE']}\\Videos',
       ...widget.settings.stringOf('libraryRoots', '').split('\n')
@@ -170,24 +246,36 @@ class _LibraryPageState extends State<LibraryPage> {
     ];
     final entries = <_FolderEntry>[];
     for (final root in roots) {
-      final dir = Directory(root);
-      if (!dir.existsSync()) continue;
-      final videos = <File>[];
-      var bytes = 0;
-      try {
-        await for (final e in dir.list(recursive: false)) {
-          if (e is File &&
-              _videoExts.contains(e.path.split('.').last.toLowerCase())) {
-            videos.add(e);
-            bytes += e.lengthSync();
-          }
-        }
-      } catch (_) {
-        continue;
-      }
-      if (videos.isNotEmpty) entries.add(_FolderEntry(dir, videos, bytes));
+      await _scanDir(Directory(root), 0, entries);
     }
+    entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
     if (mounted) setState(() => _folders = entries);
+  }
+
+  Future<void> _scanDir(
+      Directory dir, int depth, List<_FolderEntry> out) async {
+    if (!dir.existsSync()) return;
+    final videos = <File>[];
+    var bytes = 0;
+    final subdirs = <Directory>[];
+    try {
+      await for (final e in dir.list(recursive: false)) {
+        if (e is File &&
+            _videoExts.contains(e.path.split('.').last.toLowerCase())) {
+          videos.add(e);
+          bytes += e.lengthSync();
+        } else if (e is Directory && depth < 2) {
+          final name = e.path.split(Platform.pathSeparator).last;
+          if (!name.startsWith('.') && name != 'Android') subdirs.add(e);
+        }
+      }
+    } catch (_) {
+      return;
+    }
+    if (videos.isNotEmpty) out.add(_FolderEntry(dir, videos, bytes));
+    for (final sub in subdirs) {
+      await _scanDir(sub, depth + 1, out);
+    }
   }
 
   Future<void> _addFolder() async {
@@ -252,6 +340,7 @@ class _LibraryPageState extends State<LibraryPage> {
               IconButton(
                   icon: const Icon(Icons.create_new_folder_outlined, size: 20),
                   onPressed: _addFolder),
+              settingsButton(context, widget.settings),
             ],
           ),
           body: _openFolder != null
@@ -411,7 +500,10 @@ class HistoryPage extends StatelessWidget {
         final continuing =
             recent.where((p) => (resume[p] ?? 0) > 5).toList();
         return Scaffold(
-          appBar: AppBar(title: const Text('紀錄')),
+          appBar: AppBar(
+            title: const Text('紀錄'),
+            actions: [settingsButton(context, settings)],
+          ),
           body: ListView(
             padding: const EdgeInsets.all(12),
             children: [
@@ -498,7 +590,12 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width <= 820;
     final selected = _category ?? (narrow ? null : 'appearance');
-    return Scaffold(
+    return PopScope(
+      canPop: !(narrow && selected != null),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _category = null);
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(selected == null
             ? '設置'
@@ -525,6 +622,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Expanded(child: _categoryBody(selected!)),
               ],
             ),
+      ),
     );
   }
 
@@ -567,7 +665,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   List<Widget> _appearance(SettingsStore s) => [
-        _row('主題', '石墨柔和 / 影院黑金',
+        _row('主題',
             SegmentedButton<AppTheme>(
               segments: const [
                 ButtonSegment(value: AppTheme.graphite, label: Text('石墨柔和')),
@@ -576,7 +674,7 @@ class _SettingsPageState extends State<SettingsPage> {
               selected: {s.theme},
               onSelectionChanged: (v) => s.theme = v.first,
             )),
-        _row('媒體庫樣式', '資料夾列表或海報牆',
+        _row('媒體庫樣式',
             SegmentedButton<LibraryStyle>(
               segments: const [
                 ButtonSegment(value: LibraryStyle.folder, label: Text('資料夾')),
@@ -598,11 +696,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ];
 
   List<Widget> _quality(SettingsStore s) => [
-        _row(
-            '畫質預設',
-            Platform.isAndroid
-                ? 'libmpv · MediaCodec 硬解直達原生表面'
-                : 'libmpv · D3D11VA / NVDEC 硬解直達原生表面',
+        _row('畫質預設',
             SegmentedButton<QualityPreset>(
               segments: const [
                 ButtonSegment(value: QualityPreset.saver, label: Text('省電')),
@@ -717,7 +811,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
         ),
-        _row('更新通道', '只檢查正式版，或連預覽版一起檢查',
+        _row('更新通道',
             SegmentedButton<UpdateChannel>(
               segments: const [
                 ButtonSegment(value: UpdateChannel.stable, label: Text('正式版')),
@@ -782,13 +876,19 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Widget _row(String title, String subtitle, Widget trailing) {
+  Widget _row(String title, Widget control) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        title: Text(title, style: const TextStyle(fontSize: 13.5)),
-        subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5)),
-        trailing: trailing,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontSize: 13.5)),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: control),
+          ],
+        ),
       ),
     );
   }
