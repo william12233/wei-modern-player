@@ -277,3 +277,10 @@
 ## 打包失敗修復
 - Inno Setup Registry ValueData 引號跳脫錯誤導致 Windows job 失敗，
   已修正為雙引號跳脫後重打。
+
+## 打包結果
+- preview.17 Windows installer 引號錯誤失敗，修復後 preview.18
+  全 job 成功（check/meta/android/windows/release）。
+- 產物：WMP-0.1.0-preview.18-android-arm64.apk、
+  WMP-0.1.0-preview.18-setup.exe、
+  WMP-0.1.0-preview.18-windows-portable.zip。
