@@ -130,3 +130,8 @@
 
 ## CI 檢查
 - 新增 ci.yml：push main / PR 跑 analyze+test，不打包不發布。
+
+## 媒體庫排序 + 空清單防護
+- 排序選單依名稱/大小/日期，持久化。
+- 修：資料夾開啟中重新整理後清單變空會 crash（firstWhere orElse first）。
+- 驗證：analyze No issues、test 全過。

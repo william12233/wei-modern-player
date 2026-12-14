@@ -494,13 +494,7 @@ class _LibraryPageState extends State<LibraryPage> {
     for (final root in roots) {
       await _scanDir(Directory(root), 0, entries);
     }
-    for (final e in entries) {
-      e.videos.sort((a, b) => a.path
-          .split(Platform.pathSeparator)
-          .last
-          .toLowerCase()
-          .compareTo(b.path.split(Platform.pathSeparator).last.toLowerCase()));
-    }
+    _sortEntries(entries);
     entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
     if (mounted) {
       setState(() {
@@ -508,6 +502,27 @@ class _LibraryPageState extends State<LibraryPage> {
         _scanning = false;
       });
     }
+  }
+
+  void _sortEntries(List<_FolderEntry> entries) {
+    final mode = widget.settings.stringOf('librarySort', 'name');
+    for (final e in entries) {
+      e.videos.sort((a, b) => switch (mode) {
+            'size' => (e.sizes[b.path] ?? 0).compareTo(e.sizes[a.path] ?? 0),
+            'date' => b.statSync().modified.compareTo(a.statSync().modified),
+            _ => a.path
+                .split(Platform.pathSeparator)
+                .last
+                .toLowerCase()
+                .compareTo(
+                    b.path.split(Platform.pathSeparator).last.toLowerCase()),
+          });
+    }
+  }
+
+  void _applySort() {
+    _sortEntries(_folders);
+    if (mounted) setState(() {});
   }
 
   Future<void> _scanDir(
@@ -622,6 +637,18 @@ class _LibraryPageState extends State<LibraryPage> {
                           _searching = !_searching;
                           if (!_searching) _query = '';
                         })),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.sort, size: 20),
+                  onSelected: (v) {
+                    widget.settings.setString('librarySort', v);
+                    _applySort();
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'name', child: Text('依名稱')),
+                    PopupMenuItem(value: 'size', child: Text('依大小')),
+                    PopupMenuItem(value: 'date', child: Text('依日期')),
+                  ],
+                ),
                 IconButton(
                     icon: const Icon(Icons.folder_open_outlined, size: 20),
                     onPressed: _openFile),
@@ -634,7 +661,7 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             body: contentCap(RefreshIndicator(
               onRefresh: _scan,
-              child: _openFolder != null
+              child: _openFolder != null && _folders.isNotEmpty
                   ? _fileList(_folders.firstWhere((f) => f.dir == _openFolder,
                       orElse: () => _folders.first))
                   : style == LibraryStyle.folder
