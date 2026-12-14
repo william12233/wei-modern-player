@@ -199,3 +199,7 @@
 ## 縮圖快取鍵
 - 快取鍵含 mtime+size，同路徑換檔不會顯示舊縮圖。
 - 驗證：analyze No issues。
+
+## 拖曳預覽時間
+- 拖進度條時上方顯示目標時間。
+- 驗證：analyze No issues。

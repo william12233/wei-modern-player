@@ -779,41 +779,47 @@ class _PlayerPageState extends State<PlayerPage> {
         final bufferRatio = dur.inMilliseconds == 0
             ? 0.0
             : (buffer.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: LinearProgressIndicator(
-                value: bufferRatio,
-                minHeight: 4,
-                backgroundColor: Colors.white12,
-                color: Colors.white24,
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_scrubRatio != null)
+            Text(_fmt(dur * _scrubRatio!),
+                style: const TextStyle(color: Colors.white, fontSize: 12)),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: LinearProgressIndicator(
+                  value: bufferRatio,
+                  minHeight: 4,
+                  backgroundColor: Colors.white12,
+                  color: Colors.white24,
+                ),
               ),
-            ),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                activeTrackColor: Colors.white,
-                inactiveTrackColor: Colors.transparent,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: SliderComponentShape.noOverlay,
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 4,
+                  activeTrackColor: Colors.white,
+                  inactiveTrackColor: Colors.transparent,
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 6),
+                  overlayShape: SliderComponentShape.noOverlay,
+                ),
+                child: Slider(
+                  value: (_scrubRatio ?? ratio).clamp(0, 1),
+                  onChanged: (v) {
+                    setState(() => _scrubRatio = v);
+                    _wake();
+                  },
+                  onChangeEnd: (v) {
+                    _player.seek(dur * v);
+                    setState(() => _scrubRatio = null);
+                    _wake();
+                  },
+                ),
               ),
-              child: Slider(
-                value: (_scrubRatio ?? ratio).clamp(0, 1),
-                onChanged: (v) {
-                  setState(() => _scrubRatio = v);
-                  _wake();
-                },
-                onChangeEnd: (v) {
-                  _player.seek(dur * v);
-                  setState(() => _scrubRatio = null);
-                  _wake();
-                },
-              ),
-            ),
-          ],
-        );
+            ],
+          ),
+        ]);
       },
     );
   }
