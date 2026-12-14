@@ -81,24 +81,27 @@ class _PlayerPageState extends State<PlayerPage> {
     final platform = _player.platform;
     if (platform is! NativePlayer) return;
     final s = widget.settings;
-    // Copy-back hardware decode so the GPU scaler/shaders actually run
-    // on full-resolution frames (direct surface decode looks soft).
+    // Windows: d3d11va direct (zero-copy on the GPU). Copy-back forces
+    // every frame through system memory and stutters even at 1080p.
+    // Android: mediacodec-copy so GPU scaling still applies.
     final hwdec = switch (s.decodeMode) {
       'software' => 'no',
-      _ => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va-copy',
+      _ => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va',
     };
     await platform.setProperty('hwdec', hwdec);
     await platform.setProperty('scale', s.scaleAlgo);
     await platform.setProperty('dscale', 'mitchell');
-    await platform.setProperty('cscale', 'krigbilateral');
+    final extreme = s.qualityPreset == QualityPreset.extreme;
+    await platform.setProperty(
+        'cscale', extreme ? 'krigbilateral' : 'bilinear');
     await platform.setProperty('scale-antiring', '0.6');
     await platform.setProperty('cscale-antiring', '0.6');
     await platform.setProperty('tone-mapping', s.toneMapping);
-    await platform.setProperty('hdr-compute-peak', 'yes');
+    await platform.setProperty('hdr-compute-peak', extreme ? 'yes' : 'no');
     await platform.setProperty('target-prim', 'auto');
     await platform.setProperty('target-trc', 'auto');
     await platform.setProperty('deband', s.deband ? 'yes' : 'no');
-    await platform.setProperty('deband-iterations', '2');
+    await platform.setProperty('deband-iterations', '1');
     await platform.setProperty('deband-threshold', '35');
     await platform.setProperty(
         'video-sync', s.interpolation ? 'display-resample' : 'audio');

@@ -16,8 +16,20 @@ class SettingsStore extends ChangeNotifier {
 
   final SharedPreferences _prefs;
 
-  static Future<SettingsStore> load() async =>
-      SettingsStore(await SharedPreferences.getInstance());
+  static Future<SettingsStore> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    // One-time: earlier defaults (high preset + ewa_lanczossharp) were
+    // too heavy and stuttered on Windows. Move untouched installs to
+    // the balanced profile; users can re-pick high/extreme anytime.
+    if (prefs.getBool('perfProfileV2') != true) {
+      await prefs.setBool('perfProfileV2', true);
+      if ((prefs.getString('qualityPreset') ?? 'high') == 'high') {
+        await prefs.setString('qualityPreset', 'balanced');
+        await prefs.setString('scaleAlgo', 'spline36');
+      }
+    }
+    return SettingsStore(prefs);
+  }
 
   AppTheme get theme =>
       AppTheme.values.byName(_prefs.getString('theme') ?? 'graphite');
@@ -49,7 +61,7 @@ class SettingsStore extends ChangeNotifier {
   }
 
   QualityPreset get qualityPreset =>
-      QualityPreset.values.byName(_prefs.getString('qualityPreset') ?? 'high');
+      QualityPreset.values.byName(_prefs.getString('qualityPreset') ?? 'balanced');
   set qualityPreset(QualityPreset v) {
     _prefs.setString('qualityPreset', v.name);
     // A preset must actually change the pipeline, not just the label.
@@ -80,7 +92,7 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get scaleAlgo => _prefs.getString('scaleAlgo') ?? 'ewa_lanczossharp';
+  String get scaleAlgo => _prefs.getString('scaleAlgo') ?? 'spline36';
   set scaleAlgo(String v) {
     _prefs.setString('scaleAlgo', v);
     notifyListeners();
