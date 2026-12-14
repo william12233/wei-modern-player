@@ -143,36 +143,27 @@ class UpdateService {
     final inner = staging.listSync().whereType<Directory>().firstOrNull;
     final source = inner?.path ?? staging.path;
     final exeName = File(Platform.resolvedExecutable).uri.pathSegments.last;
-    // Wait for this process by exact PID via PowerShell. The old batch
-    // version grepped tasklist output for the PID digits, which also
-    // matched memory-usage numbers and looped forever.
-    final script = File('${zip.parent.path}/wmp-apply-update.ps1');
+    String win(String path) => path.replaceAll('/', r'\');
+    // Batch updater launched via `start` so it fully detaches from this
+    // process (a Dart detached child can die with the parent on
+    // Windows). Everything is logged for diagnosis.
+    final script = File('${zip.parent.path}/wmp-apply-update.bat');
     await script.writeAsString('''
-\$ErrorActionPreference = 'SilentlyContinue'
-Wait-Process -Id $pid -Timeout 30
-Start-Sleep -Milliseconds 500
-robocopy "$source" "$exeDir" /E /NFL /NDL /NJH /NJS | Out-Null
-if (\$LASTEXITCODE -ge 8) {
-  # Copy failed: relaunch the old build instead of a half-swapped one.
-  Start-Process "$exeDir\\$exeName"
-  Remove-Item \$MyInvocation.MyCommand.Path -Force
-  exit 1
-}
-Start-Process "$exeDir\\$exeName"
-Remove-Item \$MyInvocation.MyCommand.Path -Force
+@echo off
+set LOG=%TEMP%\\wmp-update.log
+echo [%date% %time%] waiting for pid $pid >> "%LOG%"
+powershell -NoProfile -Command "Wait-Process -Id $pid -Timeout 30 -ErrorAction SilentlyContinue"
+timeout /t 1 /nobreak >nul
+robocopy "${win(source)}" "${win(exeDir)}" /E /NFL /NDL /NJH /NJS >> "%LOG%" 2>&1
+echo robocopy exit %ERRORLEVEL% >> "%LOG%"
+start "" "${win(exeDir)}\\$exeName"
+del "%~f0"
 ''');
     await Process.start(
-        'powershell',
-        [
-          '-NoProfile',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-WindowStyle',
-          'Hidden',
-          '-File',
-          script.path
-        ],
+        'cmd', ['/c', 'start', '', '/min', win(script.path)],
         mode: ProcessStartMode.detached);
+    // Give the detached updater a moment to spawn before exiting.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
     exit(0);
   }
 
