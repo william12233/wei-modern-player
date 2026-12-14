@@ -124,8 +124,10 @@ class WmpApp extends StatelessWidget {
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
+      // Big title aligns with section titles below (12 padding + 4),
+      // same position on every page.
       appBarTheme: const AppBarTheme(
-        titleSpacing: 0,
+        titleSpacing: 16,
         leadingWidth: 48,
         centerTitle: false,
       ),
