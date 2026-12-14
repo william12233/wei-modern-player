@@ -161,8 +161,17 @@ if (\$LASTEXITCODE -ge 8) {
 Start-Process "$exeDir\\$exeName"
 Remove-Item \$MyInvocation.MyCommand.Path -Force
 ''');
-    await Process.start('powershell',
-        ['-NoProfile', '-WindowStyle', 'Hidden', '-File', script.path],
+    await Process.start(
+        'powershell',
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-File',
+          script.path
+        ],
         mode: ProcessStartMode.detached);
     exit(0);
   }
