@@ -78,7 +78,9 @@ jobs:
       - name: Generate platform folders
         run: flutter create --platforms=android --org com.wei --project-name wei_modern_player .
       - name: Patch platform config (arm64-v8a, signing, permissions)
-        run: python3 tool/patch_platforms.py
+        run: |
+          python3 tool/patch_platforms.py
+          dart run flutter_launcher_icons
       - name: Write formal signing key
         if: env.HAS_ANDROID_KEY == 'true'
         env:
@@ -119,7 +121,9 @@ jobs:
       - name: Generate platform folders
         run: flutter create --platforms=windows --org com.wei --project-name wei_modern_player .
       - name: Patch platform config
-        run: python tool/patch_platforms.py
+        run: |
+          python tool/patch_platforms.py
+          dart run flutter_launcher_icons
       - name: Build Windows
         run: >
           flutter build windows --release
