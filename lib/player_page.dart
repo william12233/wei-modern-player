@@ -207,15 +207,17 @@ class _PlayerPageState extends State<PlayerPage> {
     // Requesting d3d11va keeps hardware decode where the interop allows
     // it, and the discrete-GPU exports in the runner keep the whole
     // pipeline off the iGPU. Shader cost is cut below instead.
-    // Android: mediacodec-copy only. Direct mediacodec renders to a
-    // surface media_kit's texture does not consume -> white screen
-    // (regression in preview.18, confirmed on device).
+    // Android default: mediacodec-copy (device-verified path).
+    // Direct mediacodec zero-copy is unverified with media_kit's
+    // texture, so it sits behind a default-off setting.
+    final zeroCopy = Platform.isAndroid && s.boolOf('zeroCopyHwdec', false);
     final hwdec = switch (s.decodeMode) {
       'software' => 'no',
-      // Force: hardware only, no copy/software fallback in the list.
-      'force' => Platform.isAndroid ? 'mediacodec-copy' : 'd3d11va',
+      'force' => Platform.isAndroid
+          ? (zeroCopy ? 'mediacodec' : 'mediacodec-copy')
+          : 'd3d11va',
       _ => Platform.isAndroid
-          ? 'mediacodec-copy'
+          ? (zeroCopy ? 'mediacodec,mediacodec-copy' : 'mediacodec-copy')
           : 'd3d11va,dxva2-copy',
     };
     await platform.setProperty('hwdec', hwdec);
@@ -242,6 +244,28 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     await platform.setProperty(
         'sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
+    // Restored optimizations: each guarded so one bad property can
+    // never block or break playback (applied after open).
+    Future<void> opt(String k, String v) async {
+      try {
+        await platform
+            .setProperty(k, v)
+            .timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
+    }
+
+    await opt('sigmoid-upscaling', extreme ? 'yes' : 'no');
+    await opt('framedrop', 'vo');
+    await opt('demuxer-max-bytes', '64MiB');
+    await opt('demuxer-max-back-bytes', '32MiB');
+    await opt('slang', s.boolOf('preferZhTw', true) ? 'zh-Hant,zh-TW,chi,zho' : '');
+    await opt('sub-delay', '${s.doubleOf('subDelay', 0)}');
+    await opt('audio-delay', '${s.doubleOf('audioDelay', 0)}');
+    await opt('af', s.boolOf('loudnorm', false) ? 'loudnorm' : '');
+    if (Platform.isWindows) {
+      await opt('audio-spdif',
+          s.boolOf('passthrough', false) ? 'ac3,eac3,dts,dts-hd,truehd' : '');
+    }
   }
 
   void _wake() {

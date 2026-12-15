@@ -850,6 +850,7 @@ class _LibraryPageState extends State<LibraryPage> {
         ],
       ),
     );
+    controller.dispose();
     if (url == null || url.isEmpty || !mounted) return;
     final uri = Uri.tryParse(url);
     if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
@@ -1882,6 +1883,9 @@ class _SettingsPageState extends State<SettingsPage> {
               ('hable', 'Hable'),
             ],
             (v) => s.toneMapping = v),
+        if (Platform.isAndroid)
+          _switchRow('零拷貝硬解（實驗）', s.boolOf('zeroCopyHwdec', false),
+              (v) => s.setBool('zeroCopyHwdec', v)),
         _switchRow('去色帶', s.deband, (v) => s.deband = v),
         _switchRow('補幀（display-resample）', s.interpolation,
             (v) => s.interpolation = v),

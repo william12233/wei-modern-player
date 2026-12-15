@@ -35,4 +35,14 @@ void main() {
       expect(w.message ?? '', isEmpty);
     }
   });
+
+  testWidgets('history page pumps without layout error', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    await tester
+        .pumpWidget(MaterialApp(home: HistoryPage(settings: settings)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('紀錄'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 }
