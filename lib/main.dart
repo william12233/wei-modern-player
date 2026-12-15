@@ -512,6 +512,134 @@ class _FolderEntry {
   String get name => dir.path.split(Platform.pathSeparator).last;
 }
 
+
+/// Real per-file metadata (duration / resolution / fps), probed with a
+/// paused media_kit player and cached in SharedPreferences keyed by
+/// path+mtime+size. Failures show nothing; values are never invented.
+class VideoMeta {
+  const VideoMeta({this.durationSec, this.width, this.height, this.fps});
+  final int? durationSec;
+  final int? width;
+  final int? height;
+  final double? fps;
+}
+
+class MetaProbe {
+  static final _cache = <String, VideoMeta>{};
+  static final _durationByPath = <String, int>{};
+  static final _futures = <String, Future<VideoMeta?>>{};
+  static bool _loaded = false;
+  static int _active = 0;
+  static final List<void Function()> _waiters = [];
+
+  static void ensureLoaded(SettingsStore settings) {
+    if (_loaded) return;
+    _loaded = true;
+    for (final line in settings.stringOf('videoMetaCache', '').split('\n')) {
+      final f = line.split('|');
+      if (f.length != 7) continue;
+      final meta = VideoMeta(
+        durationSec: int.tryParse(f[3]),
+        width: int.tryParse(f[4]),
+        height: int.tryParse(f[5]),
+        fps: double.tryParse(f[6]),
+      );
+      _cache['${f[0]}|${f[1]}|${f[2]}'] = meta;
+      if (meta.durationSec != null) _durationByPath[f[0]] = meta.durationSec!;
+    }
+  }
+
+  /// Cached duration for sorting; null when not probed yet.
+  static int? cachedDuration(String path) => _durationByPath[path];
+
+  static Future<void> _acquire() async {
+    if (_active < 2) {
+      _active++;
+      return;
+    }
+    final completer = Completer<void>();
+    _waiters.add(completer.complete);
+    await completer.future;
+    _active++;
+  }
+
+  static void _release() {
+    _active--;
+    if (_waiters.isNotEmpty) _waiters.removeAt(0)();
+  }
+
+  static Future<VideoMeta?> get(SettingsStore settings, String path) {
+    ensureLoaded(settings);
+    return _futures.putIfAbsent(path, () => _probe(settings, path));
+  }
+
+  static Future<VideoMeta?> _probe(SettingsStore settings, String path) async {
+    try {
+      final stat = await File(path).stat();
+      final key =
+          '$path|${stat.modified.millisecondsSinceEpoch}|${stat.size}';
+      final hit = _cache[key];
+      if (hit != null) return hit;
+      await _acquire();
+      try {
+        final player = Player();
+        try {
+          await player.open(Media(path), play: false);
+          // Poll briefly until mpv reports duration / video params.
+          for (var i = 0; i < 30; i++) {
+            final d = player.state.duration;
+            final v = player.state.videoParams;
+            if (d.inSeconds > 0 && (v.dw ?? 0) > 0) break;
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          double? fps;
+          final platform = player.platform;
+          if (platform is NativePlayer) {
+            fps = double.tryParse(
+                await platform.getProperty('container-fps'));
+            fps ??= double.tryParse(
+                await platform.getProperty('estimated-vf-fps'));
+          }
+          final v = player.state.videoParams;
+          final meta = VideoMeta(
+            durationSec: player.state.duration.inSeconds > 0
+                ? player.state.duration.inSeconds
+                : null,
+            width: (v.dw ?? 0) > 0 ? v.dw : null,
+            height: (v.dh ?? 0) > 0 ? v.dh : null,
+            fps: (fps != null && fps > 0) ? fps : null,
+          );
+          if (meta.durationSec == null && meta.width == null) return null;
+          _cache[key] = meta;
+          if (meta.durationSec != null) {
+            _durationByPath[path] = meta.durationSec!;
+          }
+          _persist(settings);
+          return meta;
+        } finally {
+          await player.dispose();
+        }
+      } finally {
+        _release();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void _persist(SettingsStore settings) {
+    final entries = _cache.entries.toList();
+    final capped =
+        entries.length > 500 ? entries.sublist(entries.length - 500) : entries;
+    settings.setStringSilent(
+        'videoMetaCache',
+        capped
+            .map((e) =>
+                '${e.key}|${e.value.durationSec ?? ''}|${e.value.width ?? ''}|${e.value.height ?? ''}|${e.value.fps ?? ''}')
+            .join('\n'));
+  }
+}
+
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, required this.settings});
 
@@ -528,6 +656,7 @@ class _LibraryPageState extends State<LibraryPage> {
   String _query = '';
   Directory? _openFolder;
   Directory? _forwardFolder;
+  final Map<String, int> _sizes = {};
 
   bool _navBack() {
     if (!mounted || _openFolder == null) return false;
@@ -573,6 +702,10 @@ class _LibraryPageState extends State<LibraryPage> {
     // Custom roots may overlap the auto-scanned root; dedupe by path.
     final seen = <String>{};
     entries.retainWhere((e) => seen.add(e.dir.path));
+    MetaProbe.ensureLoaded(widget.settings);
+    _sizes
+      ..clear()
+      ..addEntries(entries.expand((e) => e.sizes.entries));
     _sortEntries(entries);
     entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
     if (mounted) {
@@ -583,19 +716,39 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
+  String get _sortMode => widget.settings.stringOf('librarySort', 'name');
+  bool get _sortAsc => widget.settings.boolOf('librarySortAsc', true);
+  String get _viewMode => widget.settings.stringOf('libraryViewMode',
+      widget.settings.libraryStyle == LibraryStyle.poster ? 'all' : 'folder');
+  String get _layout => widget.settings.stringOf('libraryLayout',
+      widget.settings.libraryStyle == LibraryStyle.poster ? 'grid' : 'list');
+
+  int _compareVideos(File a, File b) {
+    final mode = _sortMode;
+    if (mode == 'duration') {
+      final da = MetaProbe.cachedDuration(a.path);
+      final db = MetaProbe.cachedDuration(b.path);
+      // Unprobed files always go last, whichever direction.
+      if (da == null && db == null) return 0;
+      if (da == null) return 1;
+      if (db == null) return -1;
+      return _sortAsc ? da.compareTo(db) : db.compareTo(da);
+    }
+    final c = switch (mode) {
+      'size' => (_sizes[a.path] ?? 0).compareTo(_sizes[b.path] ?? 0),
+      'date' => a.statSync().modified.compareTo(b.statSync().modified),
+      _ => a.path
+          .split(Platform.pathSeparator)
+          .last
+          .toLowerCase()
+          .compareTo(b.path.split(Platform.pathSeparator).last.toLowerCase()),
+    };
+    return _sortAsc ? c : -c;
+  }
+
   void _sortEntries(List<_FolderEntry> entries) {
-    final mode = widget.settings.stringOf('librarySort', 'name');
     for (final e in entries) {
-      e.videos.sort((a, b) => switch (mode) {
-            'size' => (e.sizes[b.path] ?? 0).compareTo(e.sizes[a.path] ?? 0),
-            'date' => b.statSync().modified.compareTo(a.statSync().modified),
-            _ => a.path
-                .split(Platform.pathSeparator)
-                .last
-                .toLowerCase()
-                .compareTo(
-                    b.path.split(Platform.pathSeparator).last.toLowerCase()),
-          });
+      e.videos.sort(_compareVideos);
     }
   }
 
@@ -712,7 +865,6 @@ class _LibraryPageState extends State<LibraryPage> {
       child: ListenableBuilder(
         listenable: widget.settings,
         builder: (_, __) {
-          final style = widget.settings.libraryStyle;
           return Scaffold(
             appBar: AppBar(
               title: _searching
@@ -742,19 +894,9 @@ class _LibraryPageState extends State<LibraryPage> {
                           _searching = !_searching;
                           if (!_searching) _query = '';
                         })),
-                PopupMenuButton<String>(
-                  tooltip: '',
-                  icon: const Icon(Icons.sort, size: 20),
-                  onSelected: (v) {
-                    widget.settings.setString('librarySort', v);
-                    _applySort();
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'name', child: Text('依名稱')),
-                    PopupMenuItem(value: 'size', child: Text('依大小')),
-                    PopupMenuItem(value: 'date', child: Text('依日期')),
-                  ],
-                ),
+                IconButton(
+                    icon: const Icon(Icons.tune, size: 20),
+                    onPressed: _showSortViewDialog),
                 IconButton(
                     icon: const Icon(Icons.folder_open_outlined, size: 20),
                     onPressed: _openFile),
@@ -767,11 +909,14 @@ class _LibraryPageState extends State<LibraryPage> {
             body: contentCap(RefreshIndicator(
               onRefresh: _scan,
               child: _openFolder != null && _folders.isNotEmpty
-                  ? _fileList(_folders.firstWhere((f) => f.dir == _openFolder,
-                      orElse: () => _folders.first))
-                  : style == LibraryStyle.folder
-                      ? _folderList()
-                      : _posterGrid(),
+                  ? _videoCollection(_folders
+                      .firstWhere((f) => f.dir == _openFolder,
+                          orElse: () => _folders.first)
+                      .videos)
+                  : _viewMode == 'all'
+                      ? _videoCollection(
+                          [for (final f in _folders) ...f.videos])
+                      : _folderList(),
             )),
           );
         },
@@ -790,7 +935,7 @@ class _LibraryPageState extends State<LibraryPage> {
           child: Center(
               child: _scanning
                   ? const CircularProgressIndicator()
-                  : const Text('尚未找到影片，點右上角加入資料夾')),
+                  : const Text('尚未找到影片')),
         ),
       ]);
     }
@@ -802,6 +947,54 @@ class _LibraryPageState extends State<LibraryPage> {
             .toList();
     if (shown.isEmpty) {
       return const Center(child: Text('找不到符合的影片'));
+    }
+    if (_layout == 'grid') {
+      return GridView.builder(
+        padding: const EdgeInsets.all(12),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 210,
+          childAspectRatio: 0.95,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+        ),
+        itemCount: shown.length,
+        itemBuilder: (_, i) {
+          final f = shown[i];
+          return InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _openFolder = f.dir),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: f.videos.isEmpty
+                      ? Container(
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.folder_outlined, size: 26),
+                        )
+                      : VideoThumb(path: f.videos.first.path),
+                ),
+                const SizedBox(height: 6),
+                Text(f.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  _metaChip('${f.videos.length} 部影片'),
+                  _metaChip(_size(f.totalBytes)),
+                ]),
+              ],
+            ),
+          );
+        },
+      );
     }
     return ListView.separated(
       padding: const EdgeInsets.all(12),
@@ -875,87 +1068,428 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget _fileList(_FolderEntry folder) {
-    final videos = folder.videos.where((v) => _matches(v.path)).toList();
+  Widget _videoCollection(List<File> source) {
+    final videos = source.where((v) => _matches(v.path)).toList()
+      ..sort(_compareVideos);
     if (videos.isEmpty) {
-      return const Center(child: Text('找不到符合的影片'));
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: videos.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, i) {
-        final v = videos[i];
-        return Card(
-          child: ListTile(
-            leading: SizedBox(
-              width: 144,
-              height: 81,
-              child: VideoThumb(path: v.path),
-            ),
-            title: Text(v.path.split(Platform.pathSeparator).last,
-                style: const TextStyle(fontSize: 13.5)),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: _metaChip(_size(folder.sizes[v.path] ?? 0)),
-            ),
-            onTap: () =>
-                _play(v.path, queue: [for (final f in folder.videos) f.path]),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _posterGrid() {
-    final all = [
-      for (final f in _folders) ...f.videos.where((v) => _matches(v.path))
-    ];
-    if (all.isEmpty) {
       return ListView(children: [
         SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.6,
           child: Center(
               child: _scanning
                   ? const CircularProgressIndicator()
-                  : const Text('尚未找到影片，點右上角加入資料夾')),
+                  : const Text('找不到符合的影片')),
         ),
       ]);
     }
-    return GridView.builder(
+    final queue = [for (final v in videos) v.path];
+    if (_layout == 'grid') {
+      return GridView.builder(
+        padding: const EdgeInsets.all(12),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 210,
+          childAspectRatio: 0.78,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+        ),
+        itemCount: videos.length,
+        itemBuilder: (_, i) => _videoGridCard(videos[i], queue),
+      );
+    }
+    return ListView.separated(
       padding: const EdgeInsets.all(12),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 210,
-        childAspectRatio: 0.68,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
+      itemCount: videos.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (_, i) => _videoListCard(videos[i], queue),
+    );
+  }
+
+  bool _field(String key, bool fallback) =>
+      widget.settings.boolOf(key, fallback);
+
+  String _durationLabel(int sec) {
+    final h = sec ~/ 3600;
+    final m = (sec % 3600) ~/ 60;
+    final sec2 = (sec % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec2' : '$m:$sec2';
+  }
+
+  bool _hasSidecarSubtitle(String path) {
+    final dot = path.lastIndexOf('.');
+    if (dot <= 0) return false;
+    final base = path.substring(0, dot);
+    return ['.srt', '.ass', '.ssa', '.vtt']
+        .any((ext) => File('$base$ext').existsSync());
+  }
+
+  Widget _thumbWithBadge(String path, VideoMeta? meta) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        VideoThumb(path: path),
+        if (meta?.durationSec != null)
+          Positioned(
+            right: 6,
+            bottom: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(_durationLabel(meta!.durationSec!),
+                  style: const TextStyle(color: Colors.white, fontSize: 11)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _videoChips(File v, VideoMeta? meta) {
+    final chips = <Widget>[];
+    if (_field('fieldSize', true)) {
+      chips.add(_metaChip(_size(_sizes[v.path] ?? 0)));
+    }
+    final showRes = _field('fieldResolution', true) && meta?.height != null;
+    final showFps = _field('fieldFramerate', true) && meta?.fps != null;
+    if (showRes || showFps) {
+      final res = showRes ? '${meta!.height}p' : '';
+      final fps = showFps ? '${meta!.fps!.round()}' : '';
+      chips.add(_metaChip(
+          showRes && showFps ? '$res@$fps' : (showRes ? res : '${fps}fps')));
+    }
+    if (_field('fieldDate', false)) {
+      final d = v.statSync().modified;
+      chips.add(_metaChip(
+          '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}'));
+    }
+    if (_field('fieldSubtitle', true) && _hasSidecarSubtitle(v.path)) {
+      chips.add(_metaChip('字幕'));
+    }
+    return chips;
+  }
+
+  Widget _videoListCard(File v, List<String> queue) {
+    final name = v.path.split(Platform.pathSeparator).last;
+    final fullName = _field('fieldFullName', false);
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _play(v.path, queue: queue),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: FutureBuilder<VideoMeta?>(
+            future: MetaProbe.get(widget.settings, v.path),
+            builder: (_, snap) {
+              final meta = snap.data;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_field('fieldThumb', true)) ...[
+                    SizedBox(
+                        width: 150,
+                        height: 84,
+                        child: _thumbWithBadge(v.path, meta)),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name,
+                            maxLines: fullName ? null : 2,
+                            overflow:
+                                fullName ? null : TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13.5)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: _videoChips(v, meta)),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
       ),
-      itemCount: all.length,
-      itemBuilder: (_, i) {
-        final v = all[i];
-        final name = v.path.split(Platform.pathSeparator).last;
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _play(v.path, queue: [for (final f in all) f.path]),
-          child: Column(
+    );
+  }
+
+  Widget _videoGridCard(File v, List<String> queue) {
+    final name = v.path.split(Platform.pathSeparator).last;
+    final fullName = _field('fieldFullName', false);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _play(v.path, queue: queue),
+      child: FutureBuilder<VideoMeta?>(
+        future: MetaProbe.get(widget.settings, v.path),
+        builder: (_, snap) {
+          final meta = snap.data;
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: SizedBox.expand(
-                    child: VideoThumb(path: v.path, radius: 12)),
-              ),
+              if (_field('fieldThumb', true))
+                AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: _thumbWithBadge(v.path, meta)),
               const SizedBox(height: 6),
-              SizedBox(
-                height: 30,
-                child: Text(name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, height: 1.25)),
-              ),
+              Text(name,
+                  maxLines: fullName ? 3 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, height: 1.25)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: _videoChips(v, meta)),
             ],
-          ),
-        );
-      },
+          );
+        },
+      ),
+    );
+  }
+
+  // ---- Sort & View dialog (mpvEx style, our themes/shapes) ----
+  Future<void> _showSortViewDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: widget.settings,
+        builder: (_, __) {
+          final scheme = Theme.of(dialogContext).colorScheme;
+          Widget sectionTitle(String t) => Padding(
+                padding: const EdgeInsets.only(top: 18, bottom: 10),
+                child: Text(t,
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w600)),
+              );
+          Widget optionTile(IconData icon, String label, bool selected,
+              VoidCallback onTap) {
+            return Expanded(
+              child: Column(
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: onTap,
+                    child: Container(
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? scheme.primaryContainer
+                            : scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Center(
+                          child: Icon(icon,
+                              size: 22,
+                              color: selected
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onSurfaceVariant)),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(label,
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.normal,
+                          color: selected
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant)),
+                ],
+              ),
+            );
+          }
+
+          Widget directionBox(String label, IconData icon, bool selected,
+              VoidCallback onTap) {
+            return Expanded(
+              child: InkWell(
+                onTap: onTap,
+                child: Container(
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? scheme.primaryContainer
+                        : Colors.transparent,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(icon, size: 16),
+                      const SizedBox(width: 6),
+                      Text(label, style: const TextStyle(fontSize: 12.5)),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+
+          final settings = widget.settings;
+          return AlertDialog(
+            title: const Text('排序與檢視', style: TextStyle(fontSize: 17)),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    sectionTitle('排序依據'),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        optionTile(Icons.text_fields, '名稱',
+                            _sortMode == 'name', () {
+                          settings.setString('librarySort', 'name');
+                          settings.setBool('librarySortAsc', true);
+                          _applySort();
+                        }),
+                        const SizedBox(width: 10),
+                        optionTile(Icons.schedule, '時長',
+                            _sortMode == 'duration', () {
+                          settings.setString('librarySort', 'duration');
+                          settings.setBool('librarySortAsc', false);
+                          _applySort();
+                        }),
+                        const SizedBox(width: 10),
+                        optionTile(Icons.calendar_month_outlined, '日期',
+                            _sortMode == 'date', () {
+                          settings.setString('librarySort', 'date');
+                          settings.setBool('librarySortAsc', false);
+                          _applySort();
+                        }),
+                        const SizedBox(width: 10),
+                        optionTile(Icons.swap_vert, '大小',
+                            _sortMode == 'size', () {
+                          settings.setString('librarySort', 'size');
+                          settings.setBool('librarySortAsc', false);
+                          _applySort();
+                        }),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: scheme.outlineVariant),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: Row(
+                          children: [
+                            directionBox(
+                                _sortMode == 'date' ? '由舊到新' : '升序',
+                                Icons.keyboard_arrow_up, _sortAsc, () {
+                              settings.setBool('librarySortAsc', true);
+                              _applySort();
+                            }),
+                            Container(
+                                width: 1,
+                                height: 40,
+                                color: scheme.outlineVariant),
+                            directionBox(
+                                _sortMode == 'date' ? '由新到舊' : '降序',
+                                Icons.keyboard_arrow_down, !_sortAsc, () {
+                              settings.setBool('librarySortAsc', false);
+                              _applySort();
+                            }),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              sectionTitle('檢視模式'),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  optionTile(Icons.folder_outlined, '資料夾',
+                                      _viewMode == 'folder', () {
+                                    settings.setString(
+                                        'libraryViewMode', 'folder');
+                                  }),
+                                  const SizedBox(width: 10),
+                                  optionTile(Icons.movie_outlined, '全部影片',
+                                      _viewMode == 'all', () {
+                                    settings.setString(
+                                        'libraryViewMode', 'all');
+                                  }),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              sectionTitle('版面'),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  optionTile(Icons.view_list_outlined, '列表',
+                                      _layout == 'list', () {
+                                    settings.setString(
+                                        'libraryLayout', 'list');
+                                  }),
+                                  const SizedBox(width: 10),
+                                  optionTile(Icons.grid_view_outlined, '網格',
+                                      _layout == 'grid', () {
+                                    settings.setString(
+                                        'libraryLayout', 'grid');
+                                  }),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    sectionTitle('顯示欄位'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (key, label, fallback) in [
+                          ('fieldThumb', '預覽圖', true),
+                          ('fieldSubtitle', '字幕標示', true),
+                          ('fieldFullName', '完整檔名', false),
+                          ('fieldSize', '大小', true),
+                          ('fieldResolution', '解析度', true),
+                          ('fieldFramerate', '幀率', true),
+                          ('fieldDate', '日期', false),
+                        ])
+                          FilterChip(
+                            label: Text(label,
+                                style: const TextStyle(fontSize: 12)),
+                            selected: _field(key, fallback),
+                            showCheckmark: false,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                            onSelected: (v) => settings.setBool(key, v),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('完成')),
+            ],
+          );
+        },
+      ),
     );
   }
 

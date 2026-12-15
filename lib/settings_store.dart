@@ -53,11 +53,28 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Media library style. Default: folder.
-  LibraryStyle get libraryStyle => _enumByName(LibraryStyle.values,
-      _prefs.getString('libraryStyle'), LibraryStyle.folder);
+  /// Media library style. Default: folder. Derived from the sort/view
+  /// dialog's view-mode + layout when those are set, so the settings
+  /// page and the dialog never disagree.
+  LibraryStyle get libraryStyle {
+    final view = _prefs.getString('libraryViewMode');
+    final layout = _prefs.getString('libraryLayout');
+    if (view != null || layout != null) {
+      return (view == 'all' && layout == 'grid')
+          ? LibraryStyle.poster
+          : LibraryStyle.folder;
+    }
+    return _enumByName(
+        LibraryStyle.values, _prefs.getString('libraryStyle'),
+        LibraryStyle.folder);
+  }
+
   set libraryStyle(LibraryStyle v) {
     _prefs.setString('libraryStyle', v.name);
+    _prefs.setString(
+        'libraryViewMode', v == LibraryStyle.poster ? 'all' : 'folder');
+    _prefs.setString(
+        'libraryLayout', v == LibraryStyle.poster ? 'grid' : 'list');
     notifyListeners();
   }
 
@@ -150,6 +167,9 @@ class SettingsStore extends ChangeNotifier {
     _prefs.setString(key, v);
     notifyListeners();
   }
+
+  /// Persist without notifying (metadata cache writes must not rebuild).
+  void setStringSilent(String key, String v) => _prefs.setString(key, v);
 
   List<String> get recentFiles => _prefs.getStringList('recentFiles') ?? [];
   void addRecent(String path) {
