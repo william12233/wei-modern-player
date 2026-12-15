@@ -2355,12 +2355,11 @@ class _SettingsPageState extends State<SettingsPage> {
           perf: '三種的效能差異很小，只在播 HDR 影片時才會用到。',
         ),
         if (Platform.isAndroid)
-          _explainDropdownRow(
+          _explainSwitchRow(
             title: '零拷貝硬解',
             unsupported: _unsupported(s, 'zeroCopyHwdec'),
-            value: s.boolOf('zeroCopyHwdec', true) ? 'on' : 'off',
-            options: const [('on', '開啟'), ('off', '關閉')],
-            onChanged: (v) => s.setBool('zeroCopyHwdec', v == 'on'),
+            value: s.boolOf('zeroCopyHwdec', true),
+            onChanged: (v) => s.setBool('zeroCopyHwdec', v),
             what: '硬解解出來的每一幀畫面，直接交給顯示晶片上螢幕，'
                 '中間不經過記憶體複製，所以叫零拷貝。',
             diff: '開啟：少一次複製，播放更順、更省電，'
@@ -2370,12 +2369,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 '可以關掉再試一次確認。',
             perf: '開啟時 CPU 與記憶體負擔較低，高解析度、高碼率影片差別較明顯。',
           ),
-        _explainDropdownRow(
+        _explainSwitchRow(
           title: '去色帶',
           unsupported: _unsupported(s, 'deband'),
-          value: s.deband ? 'on' : 'off',
-          options: const [('on', '開啟'), ('off', '關閉')],
-          onChanged: (v) => s.deband = v == 'on',
+          value: s.deband,
+          onChanged: (v) => s.deband = v,
           what: '夜空、漸層背景這類慢慢變色的畫面，有時會一圈一圈分層，'
               '像等高線一樣，這叫色帶。去色帶會把這些分層抹平。',
           diff: '開啟：漸層比較平順自然，代價是畫面會稍微柔一點。'
@@ -2384,12 +2382,11 @@ class _SettingsPageState extends State<SettingsPage> {
               '沒注意到色帶問題就不用開。',
           perf: '會多用一點 GPU，一般裝置負擔不大；效能吃緊、已經掉幀時先關掉。',
         ),
-        _explainDropdownRow(
+        _explainSwitchRow(
           title: '補幀（display-resample）',
           unsupported: _unsupported(s, 'interpolation'),
-          value: s.interpolation ? 'on' : 'off',
-          options: const [('on', '開啟'), ('off', '關閉')],
-          onChanged: (v) => s.interpolation = v == 'on',
+          value: s.interpolation,
+          onChanged: (v) => s.interpolation = v,
           what: '把影片的幀率對齊螢幕的更新率重新取樣，'
               '讓鏡頭移動的畫面看起來比較順。'
               '這不是 AI 生成新畫面，只是把現有的幀混合重排。',
@@ -2711,7 +2708,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// Dropdown row: name left, small ? help button, option right-aligned.
-  /// Tapping ? explains the setting in plain language.
+  /// Tapping the option expands a drawer of choices below the row
+  /// (custom, not the native DropdownButton menu).
   Widget _explainDropdownRow({
     required String title,
     required String value,
@@ -2723,18 +2721,43 @@ class _SettingsPageState extends State<SettingsPage> {
     required String perf,
     bool unsupported = false,
   }) {
+    return _ExplainDropdownRow(
+      title: title,
+      value: value,
+      options: options,
+      onChanged: onChanged,
+      unsupported: unsupported,
+      onHelp: () => _showSettingHelp(title, what, diff, who, perf),
+    );
+  }
+
+  /// Bool row: name left, ? , Switch right (never a menu for on/off).
+  Widget _explainSwitchRow({
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    required String what,
+    required String diff,
+    required String who,
+    required String perf,
+    bool unsupported = false,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     return Card(
-      margin: const EdgeInsets.only(bottom: 6),
+      margin: const EdgeInsets.only(bottom: 4),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+        padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
         child: Row(
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+                  Text(title,
+                      style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.3)),
                   if (unsupported)
                     Text('原生引擎不支援',
                         style: TextStyle(
@@ -2746,34 +2769,14 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: const Icon(Icons.help_outline, size: 16),
               color: scheme.onSurfaceVariant,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              constraints:
+                  const BoxConstraints.tightFor(width: 32, height: 32),
               visualDensity: VisualDensity.compact,
-              onPressed: () =>
-                  _showSettingHelp(title, what, diff, who, perf),
+              onPressed: () => _showSettingHelp(title, what, diff, who, perf),
             ),
-            DropdownButton<String>(
-              value:
-                  options.any((o) => o.$1 == value) ? value : options.first.$1,
-              alignment: Alignment.centerRight,
-              isDense: true,
-              underline: const SizedBox(),
-              borderRadius: BorderRadius.circular(10),
-              dropdownColor: scheme.surfaceContainerHigh,
-              icon: const Icon(Icons.expand_more, size: 18),
-              style: TextStyle(fontSize: 13, color: scheme.onSurface),
-              items: [
-                for (final (v, label) in options)
-                  DropdownMenuItem(
-                    value: v,
-                    alignment: Alignment.centerRight,
-                    child: Text(label, style: const TextStyle(fontSize: 13)),
-                  ),
-              ],
-              onChanged: unsupported
-                  ? null
-                  : (v) {
-                      if (v != null) onChanged(v);
-                    },
+            Switch(
+              value: value,
+              onChanged: unsupported ? null : onChanged,
             ),
           ],
         ),
@@ -2820,6 +2823,168 @@ class _SettingsPageState extends State<SettingsPage> {
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Expandable drawer dropdown: header row (name left, ? , current option
+/// right with chevron); tapping expands the option list full-width below.
+/// Selected option = bright background + primary outline, no checkmark.
+class _ExplainDropdownRow extends StatefulWidget {
+  const _ExplainDropdownRow({
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    required this.onHelp,
+    this.unsupported = false,
+  });
+
+  final String title;
+  final String value;
+  final List<(String, String)> options;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onHelp;
+  final bool unsupported;
+
+  @override
+  State<_ExplainDropdownRow> createState() => _ExplainDropdownRowState();
+}
+
+class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final current = widget.options.firstWhere(
+      (o) => o.$1 == widget.value,
+      orElse: () => widget.options.first,
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.title,
+                          style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              height: 1.3)),
+                      if (widget.unsupported)
+                        Text('原生引擎不支援',
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                color: scheme.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.help_outline, size: 16),
+                  color: scheme.onSurfaceVariant,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 32, height: 32),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: widget.onHelp,
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: widget.unsupported
+                      ? null
+                      : () => setState(() => _open = !_open),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(
+                          color: _open ? scheme.primary : scheme.outline,
+                          width: _open ? 1.2 : 0.7),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(current.$2,
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: widget.unsupported
+                                    ? scheme.onSurfaceVariant
+                                    : scheme.onSurface)),
+                        const SizedBox(width: 2),
+                        AnimatedRotation(
+                          turns: _open ? 0.5 : 0,
+                          duration: const Duration(milliseconds: 160),
+                          child: Icon(Icons.expand_more,
+                              size: 18, color: scheme.onSurface),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          AnimatedCrossFade(
+            duration: const Duration(milliseconds: 180),
+            crossFadeState:
+                _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            firstChild: const SizedBox(width: double.infinity, height: 0),
+            secondChild: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+              child: Column(
+                children: [
+                  for (final (v, label) in widget.options)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(9),
+                        onTap: () {
+                          widget.onChanged(v);
+                          setState(() => _open = false);
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: v == current.$1
+                                ? scheme.primaryContainer
+                                : scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: v == current.$1
+                                  ? scheme.primary
+                                  : scheme.outlineVariant,
+                              width: v == current.$1 ? 1.2 : 0.7,
+                            ),
+                          ),
+                          child: Text(label,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: v == current.$1
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: scheme.onSurface,
+                              )),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

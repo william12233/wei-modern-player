@@ -1238,8 +1238,11 @@ class _PlayerPageState extends State<PlayerPage> {
           children: [
             for (final r in rates)
               ListTile(
-                leading: Icon(Icons.check,
-                    size: 16, color: r == _rate ? null : Colors.transparent),
+                selected: r == _rate,
+                selectedTileColor:
+                    Theme.of(context).colorScheme.primaryContainer,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9)),
                 title: Text(
                     '${r.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '')}×'),
                 onTap: () => Navigator.pop(context, r),
@@ -1296,9 +1299,11 @@ class _PlayerPageState extends State<PlayerPage> {
                   ),
                 for (final t in items)
                   ListTile(
-                    leading: Icon(Icons.check,
-                        size: 16,
-                        color: t.id == currentId ? null : Colors.transparent),
+                    selected: t.id == currentId,
+                    selectedTileColor:
+                        Theme.of(context).colorScheme.primaryContainer,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9)),
                     title: Text(label(t)),
                     onTap: () async {
                       if (subtitle) {
@@ -1340,10 +1345,11 @@ class _PlayerPageState extends State<PlayerPage> {
               (QualityPreset.extreme, '極致'),
             ])
               ListTile(
-                leading: Icon(Icons.check,
-                    size: 16,
-                    color:
-                        s.qualityPreset == preset ? null : Colors.transparent),
+                selected: s.qualityPreset == preset,
+                selectedTileColor:
+                    Theme.of(context).colorScheme.primaryContainer,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9)),
                 title: Text(label),
                 onTap: () {
                   s.qualityPreset = preset;
@@ -1360,9 +1366,11 @@ class _PlayerPageState extends State<PlayerPage> {
               ('software', '軟解'),
             ])
               ListTile(
-                leading: Icon(Icons.check,
-                    size: 16,
-                    color: s.decodeMode == mode ? null : Colors.transparent),
+                selected: s.decodeMode == mode,
+                selectedTileColor:
+                    Theme.of(context).colorScheme.primaryContainer,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9)),
                 title: Text(label),
                 onTap: () {
                   s.decodeMode = mode;
