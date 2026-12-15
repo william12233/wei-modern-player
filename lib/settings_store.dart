@@ -11,6 +11,41 @@ enum UpdateChannel { stable, preview }
 
 enum QualityPreset { saver, balanced, high, extreme }
 
+/// Playback engine. [libmpv] is the default and the full-featured
+/// path; [native] is opt-in and uses the platform player
+/// (Android: ExoPlayer/Media3, Windows: Media Foundation).
+/// Switching takes effect the next time the player page is entered.
+enum PlaybackEngine { libmpv, native }
+
+/// Display name of the native engine on each platform.
+String nativeEngineLabel({required bool isAndroid, required bool isWindows}) {
+  if (isAndroid) return '原生（ExoPlayer）';
+  if (isWindows) return '原生（Media Foundation）';
+  return '原生';
+}
+
+/// Settings keys that only libmpv can honour. When the native engine
+/// is selected these are labelled 原生引擎不支援 in the settings UI
+/// and are not applied to native playback.
+const Set<String> libmpvOnlySettingKeys = {
+  'qualityPreset',
+  'decodeMode',
+  'scaleAlgo',
+  'toneMapping',
+  'zeroCopyHwdec',
+  'deband',
+  'interpolation',
+  'subtitleSize',
+  'preferZhTw',
+  'subDelay',
+  'audioDelay',
+  'loudnorm',
+  'passthrough',
+};
+
+bool isSettingSupportedByEngine(String key, PlaybackEngine engine) =>
+    engine == PlaybackEngine.libmpv || !libmpvOnlySettingKeys.contains(key);
+
 class SettingsStore extends ChangeNotifier {
   SettingsStore(this._prefs);
 
@@ -115,6 +150,15 @@ class SettingsStore extends ChangeNotifier {
         _prefs.setBool('deband', true);
         _prefs.setBool('interpolation', true);
     }
+    notifyListeners();
+  }
+
+  /// Default libmpv: existing installs keep the exact same behaviour
+  /// until the user explicitly opts into the native engine.
+  PlaybackEngine get playbackEngine => _enumByName(PlaybackEngine.values,
+      _prefs.getString('playbackEngine'), PlaybackEngine.libmpv);
+  set playbackEngine(PlaybackEngine v) {
+    _prefs.setString('playbackEngine', v.name);
     notifyListeners();
   }
 

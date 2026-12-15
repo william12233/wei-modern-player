@@ -2035,10 +2035,48 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
+  bool _unsupported(SettingsStore s, String key) =>
+      !isSettingSupportedByEngine(key, s.playbackEngine);
+
   // Decode & quality: dropdown rows (name left, ? help, option right).
   List<Widget> _quality(SettingsStore s) => [
         _explainDropdownRow(
+          title: '播放引擎',
+          value: s.playbackEngine.name,
+          options: [
+            ('libmpv', 'libmpv'),
+            (
+              'native',
+              nativeEngineLabel(
+                  isAndroid: Platform.isAndroid,
+                  isWindows: Platform.isWindows)
+            ),
+          ],
+          onChanged: (v) =>
+              s.playbackEngine = PlaybackEngine.values.byName(v),
+          what: '決定影片由哪個播放核心播放。libmpv 是 WMP 內建的播放核心，'
+              '功能最完整；原生是裝置系統自己的播放器'
+              '（Android 是 ExoPlayer、Windows 是 Media Foundation）。'
+              '切換後要離開播放器、重新進入才會生效，播放中不會即時切換。',
+          diff: 'libmpv：格式支援最廣（mkv、各種字幕與音軌都行），'
+              '縮放演算法、HDR 映射、去色帶、補幀、字幕大小與延遲等'
+              '本頁與字幕頁的設定都能用。'
+              '原生：用系統播放器，解碼走系統硬解，'
+              '但只支援系統認得的格式（Windows 上 mkv／HEVC 等可能播不出來，'
+              '要看系統裝了什麼解碼器），而且不支援縮放演算法、HDR 映射、'
+              '去色帶、補幀、字幕／音軌切換、字幕延遲、截圖、A-B 循環與章節，'
+              '相關設定會標示「原生引擎不支援」。'
+              '倍速、音量、續播、佇列與自動下一部兩邊都能用。',
+          who: '一般保持 libmpv 就好。想試系統播放器的解碼表現、'
+              '或 libmpv 在某支影片有問題時，再切原生試試；'
+              '原生播不出來的格式切回 libmpv 即可。',
+          perf: '兩邊都用硬解時效能接近。原生少了 libmpv 的畫面處理，'
+              '理論上更省電，但畫質調整也完全交給系統；'
+              '實際差異要看裝置與影片格式。',
+        ),
+        _explainDropdownRow(
           title: '畫質預設',
+          unsupported: _unsupported(s, 'qualityPreset'),
           value: s.qualityPreset.name,
           options: const [
             ('saver', '省電'),
@@ -2059,6 +2097,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         _explainDropdownRow(
           title: '解碼方式',
+          unsupported: _unsupported(s, 'decodeMode'),
           value: s.decodeMode,
           options: const [
             ('auto', '自動硬解'),
@@ -2078,6 +2117,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         _explainDropdownRow(
           title: '縮放演算法',
+          unsupported: _unsupported(s, 'scaleAlgo'),
           value: s.scaleAlgo,
           options: const [
             ('bilinear', 'bilinear'),
@@ -2099,6 +2139,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         _explainDropdownRow(
           title: 'HDR 色調映射',
+          unsupported: _unsupported(s, 'toneMapping'),
           value: s.toneMapping,
           options: const [
             ('bt.2390', 'BT.2390'),
@@ -2119,6 +2160,7 @@ class _SettingsPageState extends State<SettingsPage> {
         if (Platform.isAndroid)
           _explainDropdownRow(
             title: '零拷貝硬解',
+            unsupported: _unsupported(s, 'zeroCopyHwdec'),
             value: s.boolOf('zeroCopyHwdec', true) ? 'on' : 'off',
             options: const [('on', '開啟'), ('off', '關閉')],
             onChanged: (v) => s.setBool('zeroCopyHwdec', v == 'on'),
@@ -2133,6 +2175,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         _explainDropdownRow(
           title: '去色帶',
+          unsupported: _unsupported(s, 'deband'),
           value: s.deband ? 'on' : 'off',
           options: const [('on', '開啟'), ('off', '關閉')],
           onChanged: (v) => s.deband = v == 'on',
@@ -2146,6 +2189,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         _explainDropdownRow(
           title: '補幀（display-resample）',
+          unsupported: _unsupported(s, 'interpolation'),
           value: s.interpolation ? 'on' : 'off',
           options: const [('on', '開啟'), ('off', '關閉')],
           onChanged: (v) => s.interpolation = v == 'on',
@@ -2186,28 +2230,34 @@ class _SettingsPageState extends State<SettingsPage> {
             s.doubleOf('subtitleSize', 100),
             60,
             160,
-            (v) => s.setDouble('subtitleSize', v)),
+            (v) => s.setDouble('subtitleSize', v),
+            unsupported: _unsupported(s, 'subtitleSize')),
         _switchRow('優先繁體字幕', s.boolOf('preferZhTw', true),
-            (v) => s.setBool('preferZhTw', v)),
+            (v) => s.setBool('preferZhTw', v),
+            unsupported: _unsupported(s, 'preferZhTw')),
         _sliderRow(
             '字幕延遲（秒）',
             s.doubleOf('subDelay', 0).toStringAsFixed(1),
             s.doubleOf('subDelay', 0),
             -5,
             5,
-            (v) => s.setDouble('subDelay', (v * 10).round() / 10)),
+            (v) => s.setDouble('subDelay', (v * 10).round() / 10),
+            unsupported: _unsupported(s, 'subDelay')),
         _sliderRow(
             '音訊延遲（秒）',
             s.doubleOf('audioDelay', 0).toStringAsFixed(1),
             s.doubleOf('audioDelay', 0),
             -5,
             5,
-            (v) => s.setDouble('audioDelay', (v * 10).round() / 10)),
+            (v) => s.setDouble('audioDelay', (v * 10).round() / 10),
+            unsupported: _unsupported(s, 'audioDelay')),
         _switchRow('音量正規化', s.boolOf('loudnorm', false),
-            (v) => s.setBool('loudnorm', v)),
+            (v) => s.setBool('loudnorm', v),
+            unsupported: _unsupported(s, 'loudnorm')),
         if (Platform.isWindows)
           _switchRow('音訊直通（passthrough）', s.boolOf('passthrough', false),
-              (v) => s.setBool('passthrough', v)),
+              (v) => s.setBool('passthrough', v),
+              unsupported: _unsupported(s, 'passthrough')),
       ];
 
   List<Widget> _gestures(SettingsStore s) => [
@@ -2414,29 +2464,41 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged) {
+  Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged,
+      {bool unsupported = false}) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: SwitchListTile(
         title: Text(title, style: const TextStyle(fontSize: 13.5)),
+        subtitle: unsupported
+            ? const Text('原生引擎不支援', style: TextStyle(fontSize: 11.5))
+            : null,
         value: value,
-        onChanged: onChanged,
+        onChanged: unsupported ? null : onChanged,
       ),
     );
   }
 
   Widget _sliderRow(String title, String valueLabel, double value, double min,
-      double max, ValueChanged<double> onChanged) {
+      double max, ValueChanged<double> onChanged,
+      {bool unsupported = false}) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         title: Text(title, style: const TextStyle(fontSize: 13.5)),
-        subtitle: Slider(
-          value: value.clamp(min, max),
-          min: min,
-          max: max,
-          divisions: ((max - min) * 2).round(),
-          onChanged: onChanged,
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (unsupported)
+              const Text('原生引擎不支援', style: TextStyle(fontSize: 11.5)),
+            Slider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: ((max - min) * 2).round(),
+              onChanged: unsupported ? null : onChanged,
+            ),
+          ],
         ),
         trailing: Text(valueLabel),
       ),
@@ -2454,6 +2516,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required String diff,
     required String who,
     required String perf,
+    bool unsupported = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
     return Card(
@@ -2463,7 +2526,16 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Row(
           children: [
             Expanded(
-              child: Text(title, style: const TextStyle(fontSize: 13.5)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontSize: 13.5)),
+                  if (unsupported)
+                    Text('原生引擎不支援',
+                        style: TextStyle(
+                            fontSize: 11.5, color: scheme.onSurfaceVariant)),
+                ],
+              ),
             ),
             IconButton(
               icon: const Icon(Icons.help_outline, size: 16),
@@ -2492,9 +2564,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: Text(label, style: const TextStyle(fontSize: 13)),
                   ),
               ],
-              onChanged: (v) {
-                if (v != null) onChanged(v);
-              },
+              onChanged: unsupported
+                  ? null
+                  : (v) {
+                      if (v != null) onChanged(v);
+                    },
             ),
           ],
         ),

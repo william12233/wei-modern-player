@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:floating/floating.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -14,6 +13,7 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'player_engine.dart';
 import 'settings_store.dart';
 
 /// Player page.
@@ -47,12 +47,17 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> {
-  late final Player _player = Player();
-  late final VideoController _controller = VideoController(
-    _player,
-    configuration:
-        const VideoControllerConfiguration(enableHardwareAcceleration: true),
-  );
+  /// Engine is chosen once at page entry; changing it in settings
+  /// applies on the next entry (stated in the settings help).
+  /// Default libmpv keeps the exact previous behaviour.
+  late final PlayerEngine _engine =
+      createPlayerEngine(engineKindFor(widget.settings));
+  bool get _native => _engine.kind == PlaybackEngine.native;
+
+  /// libmpv player for advanced features; null on the native engine,
+  /// whose UI hides those features instead of showing dead buttons.
+  Player? get _player => _engine is LibmpvEngine ? _engine.player : null;
+  EngineSnapshot get _snap => _engine.snapshot.value;
 
   bool _overlayVisible = true;
   Timer? _hideTimer;
@@ -93,33 +98,34 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
-    _subs.add(_player.stream.videoParams.listen((v) {
-      if (v.dw == null || v.dh == null) return;
-      final hdr = v.gamma == 'pq' || v.gamma == 'hlg';
-      final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
-      if (mounted && label != _videoLabel) {
-        setState(() => _videoLabel = label);
-      }
-    }));
-    _subs.add(_player.stream.error.listen((e) {
+    if (_player != null) {
+      _subs.add(_player!.stream.videoParams.listen((v) {
+        if (v.dw == null || v.dh == null) return;
+        final hdr = v.gamma == 'pq' || v.gamma == 'hlg';
+        final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
+        if (mounted && label != _videoLabel) {
+          setState(() => _videoLabel = label);
+        }
+      }));
+    }
+    _subs.add(_engine.errorStream.listen((e) {
       if (mounted && e.isNotEmpty) setState(() => _error = e);
     }));
-    _subs.add(_player.stream.playing.listen((playing) {
+    _subs.add(_engine.playingStream.listen((playing) {
       WakelockPlus.toggle(enable: playing);
       if (playing && _error != null && mounted) {
         setState(() => _error = null);
       }
     }));
-    _subs.add(_player.stream.position.listen((pos) {
+    _subs.add(_engine.positionStream.listen((pos) {
       if (!widget.settings.boolOf('rememberPos', true)) return;
       // Throttle: at most one write per 5 seconds of playback.
       if (pos.inSeconds - _lastSavedSecond >= 5) {
         _lastSavedSecond = pos.inSeconds;
-        widget.settings
-            .saveResume(_currentPath, pos, duration: _player.state.duration);
+        widget.settings.saveResume(_currentPath, pos, duration: _snap.duration);
       }
     }));
-    _subs.add(_player.stream.completed.listen((done) async {
+    _subs.add(_engine.completedStream.listen((done) async {
       if (!done) return;
       widget.settings.clearResume(_currentPath);
       if (widget.settings.boolOf('autoNext', false) &&
@@ -127,8 +133,10 @@ class _PlayerPageState extends State<PlayerPage> {
         await _openAt(_index + 1, resume: false);
       }
     }));
-    _statsTimer =
-        Timer.periodic(const Duration(seconds: 2), (_) => _refreshStats());
+    if (!_native) {
+      _statsTimer =
+          Timer.periodic(const Duration(seconds: 2), (_) => _refreshStats());
+    }
     _start();
     _wake();
   }
@@ -150,20 +158,26 @@ class _PlayerPageState extends State<PlayerPage> {
     _lastSavedSecond = -1;
     if (mounted) setState(() => _error = null);
     try {
-      await _player.open(Media(_currentPath), play: true);
+      await _engine.open(_currentPath);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
       return;
     }
     if (!mounted) return;
+    // Native engine swaps its controller per file; rebuild so the
+    // new video surface is inserted.
+    if (mounted) setState(() {});
     widget.settings.addRecent(_currentPath);
-    if (_rate != 1.0) await _player.setRate(_rate);
-    if (resume && widget.settings.boolOf('rememberPos', true)) {
-      final pos = widget.settings.resumePositions[_currentPath] ?? 0;
-      final dur = _player.state.duration.inSeconds;
-      if (pos > 5 && (dur == 0 || pos < dur - 10)) {
-        await _player.seek(Duration(seconds: pos));
-        _lastSavedSecond = pos;
+    await _engine.setRate(_rate);
+    if (resume) {
+      final target = resumeTarget(
+        remember: widget.settings.boolOf('rememberPos', true),
+        savedSeconds: widget.settings.resumePositions[_currentPath] ?? 0,
+        durationSeconds: _snap.duration.inSeconds,
+      );
+      if (target != null) {
+        await _engine.seek(target);
+        _lastSavedSecond = target.inSeconds;
       }
     }
     _wake();
@@ -171,7 +185,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// Real decoder + dropped-frame numbers from mpv; hidden when unknown.
   Future<void> _refreshStats() async {
-    final platform = _player.platform;
+    final platform = _player?.platform;
     if (platform is! NativePlayer || !mounted) return;
     try {
       final hw = await platform
@@ -199,7 +213,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _applyQualitySettings() async {
-    final platform = _player.platform;
+    final platform = _player?.platform;
     if (platform is! NativePlayer) return;
     final s = widget.settings;
     // Windows: media_kit renders via ANGLE/OpenGL with an internal
@@ -248,14 +262,12 @@ class _PlayerPageState extends State<PlayerPage> {
     await opt('deband-threshold', '35');
     // A/V sync + frame-rate matching: sync to the audio clock by
     // default; with interpolation, resample to the display refresh.
-    await opt(
-        'video-sync', s.interpolation ? 'display-resample' : 'audio');
+    await opt('video-sync', s.interpolation ? 'display-resample' : 'audio');
     await opt('interpolation', s.interpolation ? 'yes' : 'no');
     if (s.interpolation) {
       await opt('tscale', 'oversample');
     }
-    await opt(
-        'sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
+    await opt('sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
     await opt('sigmoid-upscaling', extreme ? 'yes' : 'no');
     // Playback mechanism: buffering, precise seek, sync helpers.
     // Buffer ahead without delaying the first frame, and keep the
@@ -282,7 +294,8 @@ class _PlayerPageState extends State<PlayerPage> {
     // connection instead of hanging forever.
     await opt('stream-buffer-size', '512KiB');
     await opt('network-timeout', '10');
-    await opt('slang', s.boolOf('preferZhTw', true) ? 'zh-Hant,zh-TW,chi,zho' : '');
+    await opt(
+        'slang', s.boolOf('preferZhTw', true) ? 'zh-Hant,zh-TW,chi,zho' : '');
     await opt('sub-delay', '${s.doubleOf('subDelay', 0)}');
     await opt('audio-delay', '${s.doubleOf('audioDelay', 0)}');
     await opt('af', s.boolOf('loudnorm', false) ? 'loudnorm' : '');
@@ -318,8 +331,7 @@ class _PlayerPageState extends State<PlayerPage> {
     } else if (_fullscreen) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       // Only rotate for landscape video; portrait stays portrait.
-      final v = _player.state.videoParams;
-      if ((v.dw ?? 0) > (v.dh ?? 0)) {
+      if ((_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0)) {
         await SystemChrome.setPreferredOrientations([
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight
@@ -336,10 +348,11 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!Platform.isAndroid || !widget.settings.boolOf('pip', true)) return;
     final floating = Floating();
     if (await floating.isPipAvailable) {
-      final v = _player.state.videoParams;
       await floating.enable(ImmediatePiP(
-        aspectRatio: (v.dw != null && v.dh != null && v.dh! > 0)
-            ? Rational(v.dw!, v.dh!)
+        aspectRatio: (_snap.videoWidth != null &&
+                _snap.videoHeight != null &&
+                _snap.videoHeight! > 0)
+            ? Rational(_snap.videoWidth!, _snap.videoHeight!)
             : const Rational(16, 9),
       ));
     }
@@ -350,30 +363,30 @@ class _PlayerPageState extends State<PlayerPage> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.space) {
-      _player.playOrPause();
+      _engine.playOrPause();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
-      _player.seek(_player.state.position - const Duration(seconds: 10));
+      _engine.seek(_snap.position - const Duration(seconds: 10));
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      _player.seek(_player.state.position + const Duration(seconds: 10));
+      _engine.seek(_snap.position + const Duration(seconds: 10));
     } else if (key == LogicalKeyboardKey.arrowUp) {
-      _player.setVolume((_player.state.volume + 5).clamp(0, 100));
+      _engine.setVolume((_snap.volume + 5).clamp(0, 100));
     } else if (key == LogicalKeyboardKey.arrowDown) {
-      _player.setVolume((_player.state.volume - 5).clamp(0, 100));
+      _engine.setVolume((_snap.volume - 5).clamp(0, 100));
     } else if (key == LogicalKeyboardKey.keyF) {
       _toggleFullscreen();
-    } else if (key == LogicalKeyboardKey.keyV) {
-      final current = _player.state.track.subtitle;
+    } else if (key == LogicalKeyboardKey.keyV && !_native) {
+      final current = _player!.state.track.subtitle;
       if (current.id == 'no') {
-        _player.setSubtitleTrack(SubtitleTrack.auto());
+        _player!.setSubtitleTrack(SubtitleTrack.auto());
       } else {
-        _player.setSubtitleTrack(SubtitleTrack.no());
+        _player!.setSubtitleTrack(SubtitleTrack.no());
       }
-    } else if (key == LogicalKeyboardKey.keyQ) {
+    } else if (key == LogicalKeyboardKey.keyQ && !_native) {
       _showQualityMenu();
-    } else if (key == LogicalKeyboardKey.keyS) {
+    } else if (key == LogicalKeyboardKey.keyS && !_native) {
       _screenshot();
     } else if (key == LogicalKeyboardKey.keyM) {
-      _player.setVolume(_player.state.volume <= 0 ? 100 : 0);
+      _engine.setVolume(_snap.volume <= 0 ? 100 : 0);
     } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
       _toggleFullscreen();
     } else {
@@ -392,8 +405,8 @@ class _PlayerPageState extends State<PlayerPage> {
       sub.cancel();
     }
     if (widget.settings.boolOf('rememberPos', true)) {
-      widget.settings.saveResume(_currentPath, _player.state.position,
-          duration: _player.state.duration);
+      widget.settings
+          .saveResume(_currentPath, _snap.position, duration: _snap.duration);
     }
     _focusNode.dispose();
     WakelockPlus.disable();
@@ -404,7 +417,7 @@ class _PlayerPageState extends State<PlayerPage> {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
-    _player.dispose();
+    _engine.dispose();
     super.dispose();
   }
 
@@ -433,11 +446,10 @@ class _PlayerPageState extends State<PlayerPage> {
                 child: Listener(
                   onPointerSignal: (event) {
                     if (event is PointerScrollEvent && Platform.isWindows) {
-                      final vol =
-                          (_player.state.volume - event.scrollDelta.dy.sign * 5)
-                              .clamp(0, 100)
-                              .toDouble();
-                      _player.setVolume(vol);
+                      final vol = (_snap.volume - event.scrollDelta.dy.sign * 5)
+                          .clamp(0, 100)
+                          .toDouble();
+                      _engine.setVolume(vol);
                       setState(() => _gestureHint = '音量 ${vol.round()}%');
                       Future.delayed(const Duration(milliseconds: 800), () {
                         if (mounted) setState(() => _gestureHint = null);
@@ -459,11 +471,11 @@ class _PlayerPageState extends State<PlayerPage> {
                           : null,
                       onDoubleTapDown: s.boolOf('gDouble', true)
                           ? (d) {
-                              final pos = _player.state.position;
+                              final pos = _snap.position;
                               if (d.localPosition.dx < width * 0.4) {
-                                _player.seek(pos - const Duration(seconds: 10));
+                                _engine.seek(pos - const Duration(seconds: 10));
                               } else if (d.localPosition.dx > width * 0.6) {
-                                _player.seek(pos + const Duration(seconds: 10));
+                                _engine.seek(pos + const Duration(seconds: 10));
                               }
                               _wake();
                             }
@@ -472,7 +484,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           Platform.isAndroid && s.boolOf('gSeek', true)
                               ? (d) {
                                   _dragStartX = d.localPosition.dx;
-                                  _dragStartPos = _player.state.position;
+                                  _dragStartPos = _snap.position;
                                 }
                               : null,
                       onHorizontalDragUpdate:
@@ -498,7 +510,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                         .first
                                         .replaceAll('+', '')) ??
                                     0;
-                                _player.seek(
+                                _engine.seek(
                                     _dragStartPos + Duration(seconds: delta));
                               }
                               setState(() => _gestureHint = null);
@@ -522,10 +534,10 @@ class _PlayerPageState extends State<PlayerPage> {
                                       '亮度 ${(_brightness * 100).round()}%');
                                 }
                               } else {
-                                final vol = (_player.state.volume + dy * 100)
+                                final vol = (_snap.volume + dy * 100)
                                     .clamp(0, 100)
                                     .toDouble();
-                                _player.setVolume(vol);
+                                _engine.setVolume(vol);
                                 setState(
                                     () => _gestureHint = '音量 ${vol.round()}%');
                               }
@@ -537,24 +549,21 @@ class _PlayerPageState extends State<PlayerPage> {
                           Platform.isAndroid && s.boolOf('gLongPress', true)
                               ? (_) {
                                   _longPressSpeed = true;
-                                  _player.setRate(2.0);
+                                  _engine.setRate(2.0);
                                   setState(() => _gestureHint = '2.0×');
                                 }
                               : null,
                       onLongPressEnd: (_) {
                         if (_longPressSpeed) {
                           _longPressSpeed = false;
-                          _player.setRate(_rate);
+                          _engine.setRate(_rate);
                           setState(() => _gestureHint = null);
                         }
                       },
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          Video(
-                              controller: _controller,
-                              fit: _fit,
-                              controls: NoVideoControls),
+                          _engine.buildVideo(fit: _fit),
                           if (_error != null)
                             Center(
                               child: Padding(
@@ -577,9 +586,9 @@ class _PlayerPageState extends State<PlayerPage> {
                                 ),
                               ),
                             ),
-                          StreamBuilder<bool>(
-                            stream: _player.stream.buffering,
-                            builder: (_, snap) => (snap.data ?? false)
+                          ValueListenableBuilder<EngineSnapshot>(
+                            valueListenable: _engine.snapshot,
+                            builder: (_, snap, __) => snap.buffering
                                 ? const Center(
                                     child: CircularProgressIndicator(
                                         color: Colors.white70))
@@ -672,6 +681,13 @@ class _PlayerPageState extends State<PlayerPage> {
                   const SizedBox(width: 6),
                 ],
                 if (_videoLabel != null) _chip(_videoLabel!),
+                if (_native)
+                  ValueListenableBuilder<EngineSnapshot>(
+                    valueListenable: _engine.snapshot,
+                    builder: (_, snap, __) => _chip(
+                        '${nativeEngineLabel(isAndroid: Platform.isAndroid, isWindows: Platform.isWindows)}'
+                        '${snap.videoWidth != null && snap.videoHeight != null ? ' · ${snap.videoWidth}×${snap.videoHeight}' : ''}'),
+                  ),
               ],
             ),
           ),
@@ -706,14 +722,14 @@ class _PlayerPageState extends State<PlayerPage> {
                   _seekBar(),
                   Row(
                     children: [
-                      StreamBuilder<bool>(
-                        stream: _player.stream.playing,
-                        builder: (_, snap) => _bareIcon(
-                          (snap.data ?? false) ? Icons.pause : Icons.play_arrow,
-                          label: (snap.data ?? false) ? '暫停' : '播放',
+                      ValueListenableBuilder<EngineSnapshot>(
+                        valueListenable: _engine.snapshot,
+                        builder: (_, snap, __) => _bareIcon(
+                          snap.playing ? Icons.pause : Icons.play_arrow,
+                          label: snap.playing ? '暫停' : '播放',
                           size: 24,
                           onTap: () {
-                            _player.playOrPause();
+                            _engine.playOrPause();
                             _wake();
                           },
                         ),
@@ -726,14 +742,14 @@ class _PlayerPageState extends State<PlayerPage> {
                             _wake();
                           }),
                         _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
-                          _player.seek(_player.state.position -
-                              const Duration(seconds: 10));
+                          _engine.seek(
+                              _snap.position - const Duration(seconds: 10));
                           _wake();
                         }),
                         _bareIcon(Icons.forward_10, label: '快進 10 秒',
                             onTap: () {
-                          _player.seek(_player.state.position +
-                              const Duration(seconds: 10));
+                          _engine.seek(
+                              _snap.position + const Duration(seconds: 10));
                           _wake();
                         }),
                         if (_hasQueue)
@@ -743,10 +759,10 @@ class _PlayerPageState extends State<PlayerPage> {
                             }
                             _wake();
                           }),
-                        StreamBuilder<double>(
-                          stream: _player.stream.volume,
-                          builder: (_, snap) {
-                            final vol = snap.data ?? _player.state.volume;
+                        ValueListenableBuilder<EngineSnapshot>(
+                          valueListenable: _engine.snapshot,
+                          builder: (_, snap, __) {
+                            final vol = snap.volume;
                             return Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -756,7 +772,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                           : Icons.volume_up,
                                       label: vol <= 0 ? '取消靜音' : '靜音',
                                       onTap: () {
-                                    _player.setVolume(vol <= 0 ? 100 : 0);
+                                    _engine.setVolume(vol <= 0 ? 100 : 0);
                                     _wake();
                                   }),
                                   SizedBox(
@@ -771,7 +787,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                         value: vol.clamp(0, 100),
                                         max: 100,
                                         onChanged: (v) {
-                                          _player.setVolume(v);
+                                          _engine.setVolume(v);
                                           _wake();
                                         },
                                       ),
@@ -785,14 +801,18 @@ class _PlayerPageState extends State<PlayerPage> {
                       const Spacer(),
                       // Right group: always pinned right, one row.
                       _speedButton(),
-                      _bareIcon(Icons.closed_caption_outlined,
-                          label: '字幕',
-                          onTap: () => _showTrackMenu(subtitle: true)),
-                      _bareIcon(Icons.audiotrack_outlined,
-                          label: '音軌',
-                          onTap: () => _showTrackMenu(subtitle: false)),
-                      _bareIcon(Icons.image_outlined,
-                          label: '畫質', onTap: _showQualityMenu),
+                      // Subtitle/audio tracks and the quality pipeline
+                      // are libmpv-only; hide rather than fake them.
+                      if (!_native) ...[
+                        _bareIcon(Icons.closed_caption_outlined,
+                            label: '字幕',
+                            onTap: () => _showTrackMenu(subtitle: true)),
+                        _bareIcon(Icons.audiotrack_outlined,
+                            label: '音軌',
+                            onTap: () => _showTrackMenu(subtitle: false)),
+                        _bareIcon(Icons.image_outlined,
+                            label: '畫質', onTap: _showQualityMenu),
+                      ],
                       if (_hasQueue)
                         _bareIcon(Icons.playlist_play,
                             label: '播放佇列', onTap: _showQueueMenu),
@@ -817,15 +837,15 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _seekBar() {
-    return StreamBuilder<Duration>(
-      stream: _player.stream.position,
-      builder: (_, posSnap) {
-        final pos = posSnap.data ?? Duration.zero;
-        final dur = _player.state.duration;
+    return ValueListenableBuilder<EngineSnapshot>(
+      valueListenable: _engine.snapshot,
+      builder: (_, snap, __) {
+        final pos = snap.position;
+        final dur = snap.duration;
         final ratio = dur.inMilliseconds == 0
             ? 0.0
             : pos.inMilliseconds / dur.inMilliseconds;
-        final buffer = _player.state.buffer;
+        final buffer = snap.buffer;
         final bufferRatio = dur.inMilliseconds == 0
             ? 0.0
             : (buffer.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
@@ -861,7 +881,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     _wake();
                   },
                   onChangeEnd: (v) {
-                    _player.seek(dur * v);
+                    _engine.seek(dur * v);
                     setState(() => _scrubRatio = null);
                     _wake();
                   },
@@ -875,11 +895,11 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _timeText(bool narrow) {
-    return StreamBuilder<Duration>(
-      stream: _player.stream.position,
-      builder: (_, snap) {
-        final pos = snap.data ?? Duration.zero;
-        final dur = _player.state.duration;
+    return ValueListenableBuilder<EngineSnapshot>(
+      valueListenable: _engine.snapshot,
+      builder: (_, snap, __) {
+        final pos = snap.position;
+        final dur = snap.duration;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Text(
@@ -953,6 +973,12 @@ class _PlayerPageState extends State<PlayerPage> {
                   fontSize: 12.5),
             ),
           ),
+          if (_native)
+            Text(
+                '${nativeEngineLabel(isAndroid: Platform.isAndroid, isWindows: Platform.isWindows)}  ',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11)),
           if (_hwdecCurrent != null && _hwdecCurrent!.isNotEmpty)
             Text('解碼 ${_hwdecCurrent == 'no' ? '軟解' : _hwdecCurrent}  ',
                 style: TextStyle(
@@ -981,7 +1007,7 @@ class _PlayerPageState extends State<PlayerPage> {
   // Popover menus are bottom sheets constrained to the player area;
   // they never overflow the player bounds.
   Future<void> _skipChapter(int delta) async {
-    final platform = _player.platform;
+    final platform = _player?.platform;
     if (platform is! NativePlayer) return;
     try {
       final count = int.tryParse(await platform.getProperty('chapters')) ?? 0;
@@ -1004,7 +1030,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _screenshot() async {
     try {
-      final bytes = await _player.screenshot(format: 'image/png');
+      final bytes = await _player?.screenshot(format: 'image/png');
       if (bytes == null) return;
       final dir = Platform.isAndroid
           ? Directory('/storage/emulated/0/Pictures')
@@ -1028,9 +1054,9 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _toggleAbLoop() async {
-    final platform = _player.platform;
+    final platform = _player?.platform;
     if (platform is! NativePlayer) return;
-    final pos = _player.state.position.inMilliseconds / 1000;
+    final pos = _snap.position.inMilliseconds / 1000;
     try {
       if (_abA == null) {
         _abA = pos;
@@ -1070,7 +1096,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _sleepTimer?.cancel();
     if (minutes > 0) {
       _sleepTimer = Timer(Duration(minutes: minutes), () {
-        _player.pause();
+        _engine.pause();
         if (mounted) setState(() => _gestureHint = '睡眠定時：已暫停');
       });
       if (mounted) setState(() => _gestureHint = '$minutes 分鐘後暫停');
@@ -1126,12 +1152,14 @@ class _PlayerPageState extends State<PlayerPage> {
           position.dx, position.dy, position.dx, position.dy),
       items: [
         const PopupMenuItem(value: 'play', child: Text('播放 / 暫停')),
-        PopupMenuItem(value: 'subtitle', child: Text('字幕')),
-        PopupMenuItem(value: 'audio', child: Text('音軌')),
-        PopupMenuItem(value: 'quality', child: Text('畫質')),
-        PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
-        PopupMenuItem(value: 'screenshot', child: Text('截圖')),
-        PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
+        if (!_native) ...[
+          const PopupMenuItem(value: 'subtitle', child: Text('字幕')),
+          const PopupMenuItem(value: 'audio', child: Text('音軌')),
+          const PopupMenuItem(value: 'quality', child: Text('畫質')),
+          const PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
+          const PopupMenuItem(value: 'screenshot', child: Text('截圖')),
+          const PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
+        ],
         PopupMenuItem(value: 'fit', child: Text('畫面比例')),
         PopupMenuItem(value: 'sleep', child: Text('睡眠定時')),
         if (Platform.isAndroid)
@@ -1141,7 +1169,7 @@ class _PlayerPageState extends State<PlayerPage> {
     );
     switch (picked) {
       case 'play':
-        _player.playOrPause();
+        _engine.playOrPause();
       case 'subtitle':
         _showTrackMenu(subtitle: true);
       case 'audio':
@@ -1191,7 +1219,7 @@ class _PlayerPageState extends State<PlayerPage> {
     );
     final path = files.firstOrNull?.path;
     if (path != null) {
-      await _player.setSubtitleTrack(SubtitleTrack.uri(path));
+      await _player?.setSubtitleTrack(SubtitleTrack.uri(path));
     }
   }
 
@@ -1223,12 +1251,13 @@ class _PlayerPageState extends State<PlayerPage> {
     if (picked != null) {
       setState(() => _rate = picked);
       widget.settings.setDouble('playbackRate', picked);
-      await _player.setRate(picked);
+      await _engine.setRate(picked);
     }
     _wake();
   }
 
   Future<void> _showTrackMenu({required bool subtitle}) async {
+    if (_player == null) return; // native: no track selection
     _wake();
     await showModalBottomSheet<void>(
       context: context,
@@ -1236,10 +1265,10 @@ class _PlayerPageState extends State<PlayerPage> {
           BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
       builder: (_) => SafeArea(
         child: StreamBuilder<Tracks>(
-          stream: _player.stream.tracks,
+          stream: _player!.stream.tracks,
           builder: (_, snap) {
-            final tracks = snap.data ?? _player.state.tracks;
-            final current = _player.state.track;
+            final tracks = snap.data ?? _player!.state.tracks;
+            final current = _player!.state.track;
             String label(dynamic t) {
               if (t.id == 'auto') return '自動';
               if (t.id == 'no') return '關閉';
@@ -1273,9 +1302,9 @@ class _PlayerPageState extends State<PlayerPage> {
                     title: Text(label(t)),
                     onTap: () async {
                       if (subtitle) {
-                        await _player.setSubtitleTrack(t as SubtitleTrack);
+                        await _player!.setSubtitleTrack(t as SubtitleTrack);
                       } else {
-                        await _player.setAudioTrack(t as AudioTrack);
+                        await _player!.setAudioTrack(t as AudioTrack);
                       }
                       if (mounted) Navigator.pop(context);
                     },
@@ -1290,6 +1319,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _showQualityMenu() async {
+    if (_native) return; // quality pipeline is libmpv-only
     _wake();
     final s = widget.settings;
     await showModalBottomSheet<void>(
