@@ -219,6 +219,7 @@ class WmpApp extends StatelessWidget {
       cardTheme: CardThemeData(
         color: scheme.surfaceContainer,
         elevation: 0,
+        clipBehavior: Clip.antiAlias,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
@@ -354,9 +355,11 @@ class WmpApp extends StatelessWidget {
         ),
       ),
       dividerTheme: DividerThemeData(color: scheme.outlineVariant),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         dense: true,
         visualDensity: VisualDensity.compact,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14)),
       ),
       // No tooltips anywhere in the app.
       tooltipTheme: const TooltipThemeData(
@@ -1708,6 +1711,7 @@ class _LibraryPageState extends State<LibraryPage> {
               VoidCallback onTap) {
             return Expanded(
               child: InkWell(
+                borderRadius: BorderRadius.circular(9),
                 onTap: onTap,
                 child: Container(
                   height: 36,
@@ -2671,6 +2675,8 @@ class _SettingsPageState extends State<SettingsPage> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: SwitchListTile(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14)),
         title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
         subtitle: unsupported
             ? const Text('原生引擎不支援', style: TextStyle(fontSize: 11.5))
