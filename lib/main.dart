@@ -490,7 +490,7 @@ void openSettings(BuildContext context, SettingsStore settings) {
 
 Widget settingsButton(BuildContext context, SettingsStore settings) {
   return IconButton(
-    icon: const Icon(Icons.tune, size: 20),
+    icon: const Icon(Icons.settings_outlined, size: 20),
     onPressed: () => openSettings(context, settings),
   );
 }
@@ -633,7 +633,16 @@ class MetaProbe {
 
   // V2: the V1 cache may hold duration-only entries persisted by the
   // old probe; ignoring it forces one clean re-probe per file.
-  static const _cacheKey = 'videoMetaCacheV2';
+  // V3: V2 probes ran with vid=no, which left resolution/fps empty
+  // on device; ignore any V2 entries and re-probe cleanly.
+  static const _cacheKey = 'videoMetaCacheV3';
+
+  /// Visible probe diagnostics (settings > about). Never silent:
+  /// the last probe outcome is always readable on device.
+  static String lastDiagnostic = '尚未探測';
+  static int diagComplete = 0;
+  static int diagPartial = 0;
+  static int diagFailed = 0;
 
   /// Decode persisted cache lines, keeping complete entries only.
   /// Partial lines are dropped so those files get re-probed.
@@ -726,6 +735,51 @@ class MetaProbe {
     return future;
   }
 
+  /// Parse direct mpv track-list sub-properties
+  /// (track-list/N/type, demux-w/h/fps/rotate) into meta fields.
+  /// Pure and unit-tested; bypasses media_kit state parsing.
+  static ({int? w, int? h, double? fps, int? rotate}) parseTrackProps(
+      Map<String, String> props) {
+    final count = int.tryParse(props['count'] ?? '') ?? 0;
+    for (var i = 0; i < count; i++) {
+      if (props['$i/type'] != 'video') continue;
+      if (props['$i/image'] == 'yes') continue;
+      final h = int.tryParse(props['$i/demux-h'] ?? '');
+      if (h == null || h <= 0) continue;
+      return (
+        w: int.tryParse(props['$i/demux-w'] ?? ''),
+        h: h,
+        fps: double.tryParse(props['$i/demux-fps'] ?? ''),
+        rotate: int.tryParse(props['$i/demux-rotate'] ?? ''),
+      );
+    }
+    return (w: null, h: null, fps: null, rotate: null);
+  }
+
+  static Future<Map<String, String>> _readTrackProps(
+      NativePlayer platform) async {
+    final props = <String, String>{};
+    Future<String> get(String name) async {
+      try {
+        return await platform
+            .getProperty(name)
+            .timeout(const Duration(milliseconds: 800));
+      } catch (_) {
+        return '';
+      }
+    }
+
+    props['count'] = await get('track-list/count');
+    final count = int.tryParse(props['count']!) ?? 0;
+    for (var i = 0; i < count && i < 16; i++) {
+      for (final field
+          in ['type', 'image', 'demux-w', 'demux-h', 'demux-fps', 'demux-rotate']) {
+        props['$i/$field'] = await get('track-list/$i/$field');
+      }
+    }
+    return props;
+  }
+
   static VideoTrack? _videoTrack(Player player) {
     final tracks = player.state.tracks.video
         .where((t) => t.id != 'no' && t.id != 'auto' && t.image != true)
@@ -736,10 +790,6 @@ class MetaProbe {
     return tracks.firstOrNull;
   }
 
-  static bool _ready(Player player) =>
-      player.state.duration.inSeconds > 0 &&
-      ((_videoTrack(player)?.h ?? 0) > 0 ||
-          (player.state.videoParams.dh ?? 0) > 0);
 
   static Future<double?> _fpsProperty(
       NativePlayer platform, String name) async {
@@ -780,58 +830,70 @@ class MetaProbe {
         try {
           final platform = player.platform;
           if (platform is NativePlayer) {
-            // Demuxer-only probe: track-list metadata needs no
-            // decoder, VO, AO, or surface, and never competes with
-            // playback. hwdec=no keeps any fallback decode in
-            // software, away from mediacodec surface requirements.
+            // vo/ao null + software decode only. Do NOT set vid=no:
+            // with no video track selected, container-fps and
+            // video-params stay empty and cards showed duration
+            // only on device (preview.23).
             await _setProp(platform, 'ao', 'null');
             await _setProp(platform, 'hwdec', 'no');
-            await _setProp(platform, 'vid', 'no');
-            await _setProp(platform, 'aid', 'no');
-            await _setProp(platform, 'sid', 'no');
           }
           await player
               .open(Media(path), play: false)
               .timeout(const Duration(seconds: 8));
-          // Track-list arrives right after open, so this normally
-          // breaks within a few hundred milliseconds.
-          for (var i = 0; i < 30 && !_ready(player); i++) {
-            await Future<void>.delayed(const Duration(milliseconds: 100));
-          }
-          if ((_videoTrack(player)?.h ?? 0) <= 0 &&
-              platform is NativePlayer) {
-            // Fallback: let mpv decode (software, vo=null) so
-            // videoParams can report the real size.
-            await _setProp(platform, 'vid', 'auto');
-            for (var i = 0;
-                i < 20 && (player.state.videoParams.dh ?? 0) <= 0;
-                i++) {
-              await Future<void>.delayed(const Duration(milliseconds: 100));
+          // Poll direct track-list sub-properties (bypasses
+          // media_kit state parsing) plus state as a second source.
+          ({int? w, int? h, double? fps, int? rotate}) trackProps =
+              (w: null, h: null, fps: null, rotate: null);
+          for (var i = 0; i < 20; i++) {
+            if (platform is NativePlayer) {
+              trackProps = parseTrackProps(await _readTrackProps(platform));
             }
+            final ready = player.state.duration.inSeconds > 0 &&
+                ((trackProps.h ?? 0) > 0 ||
+                    (_videoTrack(player)?.h ?? 0) > 0 ||
+                    (player.state.videoParams.dh ?? 0) > 0);
+            if (ready) break;
+            await Future<void>.delayed(const Duration(milliseconds: 200));
           }
           double? containerFps;
           double? estimatedFps;
+          int? directW;
+          int? directH;
           if (platform is NativePlayer) {
             containerFps = await _fpsProperty(platform, 'container-fps');
             if (containerFps == null) {
               estimatedFps =
                   await _fpsProperty(platform, 'estimated-vf-fps');
             }
+            directW = int.tryParse(await platform
+                .getProperty('dwidth')
+                .timeout(const Duration(milliseconds: 800))
+                .catchError((_) => ''));
+            directH = int.tryParse(await platform
+                .getProperty('dheight')
+                .timeout(const Duration(milliseconds: 800))
+                .catchError((_) => ''));
           }
           final track = _videoTrack(player);
           final v = player.state.videoParams;
           final meta = VideoMeta.fromSources(
             durationSec: player.state.duration.inSeconds,
-            trackWidth: track?.w,
-            trackHeight: track?.h,
-            trackRotate: track?.rotate,
-            trackFps: track?.fps,
-            paramsWidth: v.dw,
-            paramsHeight: v.dh,
+            trackWidth: trackProps.w ?? track?.w,
+            trackHeight: trackProps.h ?? track?.h,
+            trackRotate: trackProps.rotate ?? track?.rotate,
+            trackFps: trackProps.fps ?? track?.fps,
+            paramsWidth: v.dw ?? directW,
+            paramsHeight: v.dh ?? directH,
             containerFps: containerFps,
             estimatedFps: estimatedFps,
           );
+          lastDiagnostic =
+              '時長=${meta.durationSec} 解析度=${meta.width}x${meta.height} '
+              'fps=${meta.fps} trackList=${trackProps.h} stateTrack=${track?.h} '
+              'params=${v.dh} containerFps=$containerFps';
+          debugPrint('[MetaProbe] $lastDiagnostic');
           if (!meta.hasAny) {
+            diagFailed++;
             _failedAt[path] = DateTime.now();
             return null;
           }
@@ -840,8 +902,11 @@ class MetaProbe {
             _durationByPath[path] = meta.durationSec!;
           }
           if (meta.isComplete) {
+            diagComplete++;
             _cache[key] = meta;
             _persist(settings);
+          } else {
+            diagPartial++;
           }
           // Partial results are shown for this session but never
           // persisted, so the missing fields get re-probed next launch
@@ -855,7 +920,10 @@ class MetaProbe {
       } finally {
         _release();
       }
-    } catch (_) {
+    } catch (e) {
+      diagFailed++;
+      lastDiagnostic = '探測失敗：$e';
+      debugPrint('[MetaProbe] $lastDiagnostic');
       _failedAt[path] = DateTime.now();
       return null;
     }
@@ -2344,6 +2412,14 @@ class _SettingsPageState extends State<SettingsPage> {
               );
               if (ok == true) await s.resetPreferences();
             },
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            title: const Text('媒體庫探測狀態'),
+            subtitle: Text(
+                '完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}'),
           ),
         ),
         Card(

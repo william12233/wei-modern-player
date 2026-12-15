@@ -161,6 +161,36 @@ void main() {
     expect(find.text('1080p@60'), findsOneWidget);
   });
 
+  group('MetaProbe.parseTrackProps', () {
+    test('finds video track among audio/subtitle, reads demux fields', () {
+      final r = MetaProbe.parseTrackProps({
+        'count': '3',
+        '0/type': 'audio',
+        '1/type': 'video',
+        '1/image': 'no',
+        '1/demux-w': '1920',
+        '1/demux-h': '1080',
+        '1/demux-fps': '59.94',
+        '1/demux-rotate': '0',
+        '2/type': 'sub',
+      });
+      expect(r.w, 1920);
+      expect(r.h, 1080);
+      expect(r.fps, 59.94);
+    });
+
+    test('skips cover-art image track, empty when no video', () {
+      final r = MetaProbe.parseTrackProps({
+        'count': '1',
+        '0/type': 'video',
+        '0/image': 'yes',
+        '0/demux-h': '500',
+      });
+      expect(r.h, isNull);
+      expect(MetaProbe.parseTrackProps({}).h, isNull);
+    });
+  });
+
   testWidgets('missing metadata shows no res/fps chip', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
