@@ -635,18 +635,6 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> _addFolder() async {
-    final uri = await FilePicker.pickDirectory();
-    final path = uri == null
-        ? null
-        : (uri.scheme == 'file' ? uri.toFilePath() : uri.toString());
-    if (path == null) return;
-    final roots = widget.settings.stringOf('libraryRoots', '');
-    widget.settings
-        .setString('libraryRoots', roots.isEmpty ? path : '$roots\n$path');
-    await _scan();
-  }
-
   Future<void> _openFile() async {
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
@@ -771,10 +759,6 @@ class _LibraryPageState extends State<LibraryPage> {
                     icon: const Icon(Icons.folder_open_outlined, size: 20),
                     onPressed: _openFile),
                 IconButton(
-                    icon:
-                        const Icon(Icons.create_new_folder_outlined, size: 20),
-                    onPressed: _addFolder),
-                IconButton(
                     icon: const Icon(Icons.link, size: 20),
                     onPressed: _openUrl),
                 settingsButton(context, widget.settings),
@@ -828,8 +812,8 @@ class _LibraryPageState extends State<LibraryPage> {
         return Card(
           child: ListTile(
             leading: SizedBox(
-              width: 88,
-              height: 52,
+              width: 120,
+              height: 68,
               child: f.videos.isEmpty
                   ? Container(
                       decoration: BoxDecoration(
@@ -905,8 +889,8 @@ class _LibraryPageState extends State<LibraryPage> {
         return Card(
           child: ListTile(
             leading: SizedBox(
-              width: 104,
-              height: 58,
+              width: 144,
+              height: 81,
               child: VideoThumb(path: v.path),
             ),
             title: Text(v.path.split(Platform.pathSeparator).last,
@@ -941,7 +925,7 @@ class _LibraryPageState extends State<LibraryPage> {
     return GridView.builder(
       padding: const EdgeInsets.all(12),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 170,
+        maxCrossAxisExtent: 210,
         childAspectRatio: 0.68,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
@@ -1060,7 +1044,7 @@ class HistoryPage extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: SizedBox(width: 88, height: 50, child: VideoThumb(path: path)),
+        leading: SizedBox(width: 120, height: 68, child: VideoThumb(path: path)),
         title: Text(path.split(Platform.pathSeparator).last,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
