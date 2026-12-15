@@ -174,7 +174,9 @@ class _PlayerPageState extends State<PlayerPage> {
     final platform = _player.platform;
     if (platform is! NativePlayer || !mounted) return;
     try {
-      final hw = await platform.getProperty('hwdec-current');
+      final hw = await platform
+          .getProperty('hwdec-current')
+          .timeout(const Duration(milliseconds: 800));
       final vo = int.tryParse(await platform.getProperty('frame-drop-count'));
       final dec =
           int.tryParse(await platform.getProperty('decoder-frame-drop-count'));
@@ -550,8 +552,8 @@ class _PlayerPageState extends State<PlayerPage> {
                               ),
                             ),
                           if (!_locked) ...[
-                            RepaintBoundary(child: _topBar()),
-                            RepaintBoundary(child: _bottomBar(narrow)),
+                            _topBar(),
+                            _bottomBar(narrow),
                           ] else
                             Positioned(
                               left: 16,

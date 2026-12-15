@@ -541,6 +541,7 @@ class MetaProbe {
   static final _futures = <String, Future<VideoMeta?>>{};
   static bool _loaded = false;
   static int _active = 0;
+  static bool suspended = false;
   static final List<void Function()> _waiters = [];
 
   static void ensureLoaded(SettingsStore settings) {
@@ -564,7 +565,7 @@ class MetaProbe {
   static int? cachedDuration(String path) => _durationByPath[path];
 
   static Future<void> _acquire() async {
-    if (_active < 2) {
+    if (_active < 1 && !suspended) {
       _active++;
       return;
     }
@@ -576,7 +577,16 @@ class MetaProbe {
 
   static void _release() {
     _active--;
-    if (_waiters.isNotEmpty) _waiters.removeAt(0)();
+    if (!suspended && _waiters.isNotEmpty) _waiters.removeAt(0)();
+  }
+
+  /// Pause probing while the player is open so it never competes
+  /// with playback for decoder resources.
+  static void setSuspended(bool value) {
+    suspended = value;
+    if (!value && _active < 1 && _waiters.isNotEmpty) {
+      _waiters.removeAt(0)();
+    }
   }
 
   static Future<VideoMeta?> get(SettingsStore settings, String path) {
@@ -668,6 +678,8 @@ class _LibraryPageState extends State<LibraryPage> {
   Directory? _openFolder;
   Directory? _forwardFolder;
   final Map<String, int> _sizes = {};
+  final Map<String, DateTime> _modified = {};
+  final Map<String, bool> _subtitleCache = {};
 
   bool _navBack() {
     if (!mounted || _openFolder == null) return false;
@@ -717,6 +729,14 @@ class _LibraryPageState extends State<LibraryPage> {
     _sizes
       ..clear()
       ..addEntries(entries.expand((e) => e.sizes.entries));
+    _modified.clear();
+    for (final e in entries) {
+      for (final v in e.videos) {
+        try {
+          _modified[v.path] = v.statSync().modified;
+        } catch (_) {}
+      }
+    }
     _sortEntries(entries);
     entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
     if (mounted) {
@@ -747,7 +767,7 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     final c = switch (mode) {
       'size' => (_sizes[a.path] ?? 0).compareTo(_sizes[b.path] ?? 0),
-      'date' => a.statSync().modified.compareTo(b.statSync().modified),
+      'date' => (_modified[a.path] ?? DateTime(0)).compareTo(_modified[b.path] ?? DateTime(0)),
       _ => a.path
           .split(Platform.pathSeparator)
           .last
@@ -846,9 +866,10 @@ class _LibraryPageState extends State<LibraryPage> {
     ));
   }
 
-  void _play(String path, {List<String> queue = const []}) {
-    widget.settings.addRecent(path);
-    Navigator.of(context).push(MaterialPageRoute(
+  Future<void> _play(String path, {List<String> queue = const []}) async {
+    MetaProbe.setSuspended(true);
+    widget.settings.addRecent(path, notify: false);
+    await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => PlayerPage(
         settings: widget.settings,
         path: path,
@@ -856,6 +877,8 @@ class _LibraryPageState extends State<LibraryPage> {
         queue: queue,
       ),
     ));
+    MetaProbe.setSuspended(false);
+    widget.settings.refresh();
   }
 
   String _size(int bytes) {
@@ -1126,11 +1149,13 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   bool _hasSidecarSubtitle(String path) {
-    final dot = path.lastIndexOf('.');
-    if (dot <= 0) return false;
-    final base = path.substring(0, dot);
-    return ['.srt', '.ass', '.ssa', '.vtt']
-        .any((ext) => File('$base$ext').existsSync());
+    return _subtitleCache.putIfAbsent(path, () {
+      final dot = path.lastIndexOf('.');
+      if (dot <= 0) return false;
+      final base = path.substring(0, dot);
+      return ['.srt', '.ass', '.ssa', '.vtt']
+          .any((ext) => File('$base$ext').existsSync());
+    });
   }
 
   Widget _thumbWithBadge(String path, VideoMeta? meta) {
@@ -1170,7 +1195,7 @@ class _LibraryPageState extends State<LibraryPage> {
           showRes && showFps ? '$res@$fps' : (showRes ? res : '${fps}fps')));
     }
     if (_field('fieldDate', false)) {
-      final d = v.statSync().modified;
+      final d = _modified[v.path] ?? DateTime.now();
       chips.add(_metaChip(
           '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}'));
     }

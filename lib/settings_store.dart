@@ -172,11 +172,13 @@ class SettingsStore extends ChangeNotifier {
   void setStringSilent(String key, String v) => _prefs.setString(key, v);
 
   List<String> get recentFiles => _prefs.getStringList('recentFiles') ?? [];
-  void addRecent(String path) {
+  void addRecent(String path, {bool notify = true}) {
     final list = [path, ...recentFiles.where((e) => e != path)];
     _prefs.setStringList('recentFiles', list.take(50).toList());
-    notifyListeners();
+    if (notify) notifyListeners();
   }
+
+  void refresh() => notifyListeners();
 
   void removeRecent(String path) {
     _prefs.setStringList(
