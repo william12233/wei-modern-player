@@ -1,0 +1,188 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wei_modern_player/main.dart';
+
+void main() {
+  group('VideoMeta.fromSources', () {
+    test('track-list (demux) values win and produce 1080p@60', () {
+      final meta = VideoMeta.fromSources(
+        durationSec: 754,
+        trackWidth: 1920,
+        trackHeight: 1080,
+        trackFps: 59.94,
+        // Fallbacks present but must not override the demuxer values.
+        paramsWidth: 1280,
+        paramsHeight: 720,
+        containerFps: 30,
+      );
+      expect(meta.isComplete, isTrue);
+      expect(meta.height, 1080);
+      expect(
+        resolutionFpsLabel(meta, showResolution: true, showFramerate: true),
+        '1080p@60',
+      );
+    });
+
+    test('falls back to videoParams + container-fps without a track', () {
+      final meta = VideoMeta.fromSources(
+        durationSec: 60,
+        paramsWidth: 3840,
+        paramsHeight: 2160,
+        containerFps: 23.976,
+      );
+      expect(
+        resolutionFpsLabel(meta, showResolution: true, showFramerate: true),
+        '2160p@24',
+      );
+    });
+
+    test('rotated phone video swaps coded size to display size', () {
+      final meta = VideoMeta.fromSources(
+        durationSec: 10,
+        trackWidth: 1920,
+        trackHeight: 1080,
+        trackRotate: 90,
+        trackFps: 30,
+      );
+      expect(meta.width, 1080);
+      expect(meta.height, 1920);
+    });
+
+    test('zero/negative probe values count as missing, never invented', () {
+      final meta = VideoMeta.fromSources(
+        durationSec: 0,
+        trackWidth: 0,
+        trackHeight: -1,
+        trackFps: 0,
+        containerFps: 0,
+        estimatedFps: 0,
+      );
+      expect(meta.hasAny, isFalse);
+      expect(
+        resolutionFpsLabel(meta, showResolution: true, showFramerate: true),
+        isNull,
+      );
+    });
+
+    test('duration-only partial result is not complete', () {
+      const meta = VideoMeta(durationSec: 754);
+      expect(meta.hasAny, isTrue);
+      expect(meta.isComplete, isFalse);
+      expect(
+        resolutionFpsLabel(meta, showResolution: true, showFramerate: true),
+        isNull,
+      );
+    });
+  });
+
+  group('resolutionFpsLabel', () {
+    const meta = VideoMeta(durationSec: 1, width: 1920, height: 1080, fps: 60);
+
+    test('respects the resolution/framerate field toggles', () {
+      expect(
+        resolutionFpsLabel(meta, showResolution: true, showFramerate: false),
+        '1080p',
+      );
+      expect(
+        resolutionFpsLabel(meta, showResolution: false, showFramerate: true),
+        '60fps',
+      );
+      expect(
+        resolutionFpsLabel(meta, showResolution: false, showFramerate: false),
+        isNull,
+      );
+      expect(
+        resolutionFpsLabel(null, showResolution: true, showFramerate: true),
+        isNull,
+      );
+    });
+  });
+
+  group('MetaProbe cache', () {
+    test('decodeCache drops poisoned partial entries, keeps complete', () {
+      final raw = [
+        // Old probe persisted duration only: must be re-probed.
+        '/videos/a.mp4|1000|12345|754|||',
+        '/videos/b.mp4|1000|67890|754|1920|1080|59.94',
+        'garbage line',
+      ].join('\n');
+      final decoded = MetaProbe.decodeCache(raw);
+      expect(decoded.keys, ['/videos/b.mp4|1000|67890']);
+      expect(decoded.values.single.height, 1080);
+      expect(decoded.values.single.fps, 59.94);
+    });
+
+    test('encodeCache persists complete entries only and round-trips', () {
+      final cache = <String, VideoMeta>{
+        '/videos/a.mp4|1000|12345': const VideoMeta(durationSec: 754),
+        '/videos/b.mp4|1000|67890': const VideoMeta(
+            durationSec: 754, width: 1920, height: 1080, fps: 59.94),
+      };
+      final encoded = MetaProbe.encodeCache(cache);
+      expect(encoded.contains('a.mp4'), isFalse);
+      final decoded = MetaProbe.decodeCache(encoded);
+      expect(decoded.keys, ['/videos/b.mp4|1000|67890']);
+      expect(
+        resolutionFpsLabel(decoded.values.single,
+            showResolution: true, showFramerate: true),
+        '1080p@60',
+      );
+    });
+  });
+
+  testWidgets('probe result reaches the card chip as 1080p@60',
+      (tester) async {
+    // Same path as the video cards: FutureBuilder<VideoMeta?> over the
+    // probe future, label from resolutionFpsLabel, rendered by MetaChip.
+    final meta = VideoMeta.fromSources(
+      durationSec: 754,
+      trackWidth: 1920,
+      trackHeight: 1080,
+      trackFps: 59.94,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FutureBuilder<VideoMeta?>(
+            future: Future.value(meta),
+            builder: (_, snap) {
+              final label = resolutionFpsLabel(
+                snap.data,
+                showResolution: true,
+                showFramerate: true,
+              );
+              return label == null ? const SizedBox() : MetaChip(label);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('1080p@60'), findsOneWidget);
+  });
+
+  testWidgets('missing metadata shows no res/fps chip', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FutureBuilder<VideoMeta?>(
+            future: Future.value(const VideoMeta(durationSec: 754)),
+            builder: (_, snap) {
+              final label = resolutionFpsLabel(
+                snap.data,
+                showResolution: true,
+                showFramerate: true,
+              );
+              return label == null
+                  ? const Text('only-size')
+                  : MetaChip(label);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('only-size'), findsOneWidget);
+    expect(find.byType(MetaChip), findsNothing);
+  });
+}

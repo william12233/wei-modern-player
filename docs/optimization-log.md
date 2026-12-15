@@ -284,3 +284,50 @@
 - 產物：WMP-0.1.0-preview.18-android-arm64.apk、
   WMP-0.1.0-preview.18-setup.exe、
   WMP-0.1.0-preview.18-windows-portable.zip。
+
+## Android 零拷貝硬解真機驗證（2026-12-15）
+- Android 零拷貝硬解（hwdec=mediacodec,mediacodec-copy）已於
+  2026-12-15 在真機驗證正常播放。
+- 設定開關改名「零拷貝硬解」，去掉「（實驗）」標注，預設開啟；
+  mediacodec-copy 保留為零拷貝無法初始化時的備援。
+- 電腦（Windows）未試零拷貝，不宣稱 Windows 已驗證；Windows
+  維持 d3d11va,dxva2-copy 路徑。
+
+## 設定解釋 UI 與播放機制（2026-12-15）
+- 「解碼與畫質」改下拉列：名稱左、? 說明按鈕、選項右對齊；
+  ? 彈出白話解釋（是什麼/選項差別/適合誰/效能影響），涵蓋
+  畫質預設、解碼方式、縮放演算法、HDR 色調映射、零拷貝硬解
+  （Android）、去色帶、補幀。圓角矩形、無 tooltip、雙主題。
+- 播放機制：_applyQualitySettings 全部屬性逐項 try/catch +
+  800ms timeout，open 後套用，不堵播放。新增 cache=yes、
+  cache-secs=30、cache-pause-initial=no、demuxer-seekable-cache、
+  hr-seek=yes（精確 seek）、vd-lavc-threads=0（軟解多執行緒）、
+  deinterlace=auto、audio-pitch-correction=yes、
+  stream-buffer-size=512KiB、network-timeout=10；
+  音畫同步維持 video-sync=audio，補幀時 display-resample 對齊
+  螢幕更新率。
+- 驗證：analyze No issues、test 全過（15 項，1 skip）。
+  待真機驗證：設定下拉與 ? 對話框版面、網路影片緩衝與 seek、
+  精確 seek、交錯掃描影片去交錯。未打包。
+
+## 影片卡片解析度/幀率不顯示修復（2026-12-15）
+- 症狀：欄位開著，卡片只有大小 chip，解析度@幀率不出現。
+- 根因：探測只讀 videoParams（dw/dh）與 estimated-vf-fps，
+  兩者都需要 VO 與解出的幀；探測用的是暫停、無 VideoController
+  的 Player（vo=null），拿不到。container-fps 也依賴已選的
+  視訊軌。media_kit 其實已由 mpv track-list 暴露 demux-w/h/fps
+  （state.tracks），開檔即有、不需解碼器，卻完全沒被使用。
+- 加重因素：探測得到 duration-only 的部分結果後被寫入持久
+  快取當永久 hit，重啟也不再探測，解析度/幀率永遠補不回來；
+  並發 1 加每支固定等滿 3 秒、open/dispose 無 timeout，一支
+  卡住後面全部排隊；失敗（null）的 future 整個 session 不重試。
+- 修復：track-list 為主來源，videoParams/container-fps 為降級
+  備援（track 缺失時才開 vid=auto 軟解取 videoParams）；
+  探測改 demuxer-only（vo/ao=null、vid/aid/sid=no、hwdec=no，
+  不搶播放解碼資源）；只持久化完整結果，快取換 V2 key 忽略
+  舊毒快取；並發 2、open/dispose/getProperty 全 timeout；
+  失敗 5 分鐘冷卻後重試；旋轉影片以顯示尺寸標示。
+- 驗證：analyze No issues、test 25 項全過（新增 video_meta
+  測試覆蓋來源合併、chip 標籤、毒快取丟棄、探測結果到 chip）。
+  待真機驗證：卡片實際出現解析度@幀率、大量影片探測速度。
+  未打包。

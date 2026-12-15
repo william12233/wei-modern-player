@@ -527,27 +527,119 @@ class _FolderEntry {
 /// Real per-file metadata (duration / resolution / fps), probed with a
 /// paused media_kit player and cached in SharedPreferences keyed by
 /// path+mtime+size. Failures show nothing; values are never invented.
+///
+/// The primary source is mpv's demuxer track-list (demux-w/h/fps,
+/// exposed by media_kit as state.tracks): it is available as soon as
+/// the file opens, with no video output, decoder, or surface.
+/// videoParams / estimated-vf-fps are fallbacks only: they need a VO
+/// and a decoded frame, which a paused probe player does not have.
+/// Relying on them alone left resolution/fps empty on cards, and the
+/// resulting duration-only result was then persisted as a permanent
+/// cache hit, so the fields could never appear later either.
 class VideoMeta {
   const VideoMeta({this.durationSec, this.width, this.height, this.fps});
   final int? durationSec;
   final int? width;
   final int? height;
   final double? fps;
+
+  bool get hasAny => durationSec != null || height != null || fps != null;
+
+  /// Only complete results may be persisted; a partial result cached
+  /// as a hit would block re-probing for the missing fields forever.
+  bool get isComplete =>
+      durationSec != null && width != null && height != null && fps != null;
+
+  /// Merge probe sources, track-list first. Non-positive = missing.
+  factory VideoMeta.fromSources({
+    int? durationSec,
+    int? trackWidth,
+    int? trackHeight,
+    int? trackRotate,
+    double? trackFps,
+    int? paramsWidth,
+    int? paramsHeight,
+    double? containerFps,
+    double? estimatedFps,
+  }) {
+    int? pos(int? v) => (v != null && v > 0) ? v : null;
+    double? posF(double? v) => (v != null && v > 0) ? v : null;
+    var w = pos(trackWidth) ?? pos(paramsWidth);
+    var h = pos(trackHeight) ?? pos(paramsHeight);
+    // Coded size vs display size for rotated (phone) video.
+    if (w != null && h != null && (trackRotate == 90 || trackRotate == 270)) {
+      final t = w;
+      w = h;
+      h = t;
+    }
+    return VideoMeta(
+      durationSec: pos(durationSec),
+      width: w,
+      height: h,
+      fps: posF(trackFps) ?? posF(containerFps) ?? posF(estimatedFps),
+    );
+  }
+}
+
+/// Resolution/fps chip label like `1080p@60`; null when there is
+/// nothing real to show (never invent a spec).
+String? resolutionFpsLabel(VideoMeta? meta,
+    {required bool showResolution, required bool showFramerate}) {
+  final res =
+      (showResolution && meta?.height != null) ? '${meta!.height}p' : null;
+  final fps =
+      (showFramerate && meta?.fps != null) ? meta!.fps!.round() : null;
+  if (res != null && fps != null) return '$res@$fps';
+  if (res != null) return res;
+  if (fps != null) return '${fps}fps';
+  return null;
+}
+
+/// Small metadata chip shown on video/folder cards.
+class MetaChip extends StatelessWidget {
+  const MetaChip(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(text, style: const TextStyle(fontSize: 11)),
+    );
+  }
 }
 
 class MetaProbe {
   static final _cache = <String, VideoMeta>{};
   static final _durationByPath = <String, int>{};
   static final _futures = <String, Future<VideoMeta?>>{};
+  static final _failedAt = <String, DateTime>{};
   static bool _loaded = false;
   static int _active = 0;
   static bool suspended = false;
   static final List<void Function()> _waiters = [];
 
-  static void ensureLoaded(SettingsStore settings) {
-    if (_loaded) return;
-    _loaded = true;
-    for (final line in settings.stringOf('videoMetaCache', '').split('\n')) {
+  /// Demuxer-only probing is cheap; two at a time keeps a slow file
+  /// from stalling every card behind it.
+  static const _maxConcurrent = 2;
+
+  /// A failed probe is retried after this, not cached forever and
+  /// not retried on every rebuild.
+  static const _retryCooldown = Duration(minutes: 5);
+
+  // V2: the V1 cache may hold duration-only entries persisted by the
+  // old probe; ignoring it forces one clean re-probe per file.
+  static const _cacheKey = 'videoMetaCacheV2';
+
+  /// Decode persisted cache lines, keeping complete entries only.
+  /// Partial lines are dropped so those files get re-probed.
+  static Map<String, VideoMeta> decodeCache(String raw) {
+    final out = <String, VideoMeta>{};
+    for (final line in raw.split('\n')) {
       final f = line.split('|');
       if (f.length != 7) continue;
       final meta = VideoMeta(
@@ -556,8 +648,32 @@ class MetaProbe {
         height: int.tryParse(f[5]),
         fps: double.tryParse(f[6]),
       );
-      _cache['${f[0]}|${f[1]}|${f[2]}'] = meta;
-      if (meta.durationSec != null) _durationByPath[f[0]] = meta.durationSec!;
+      if (!meta.isComplete) continue;
+      out['${f[0]}|${f[1]}|${f[2]}'] = meta;
+    }
+    return out;
+  }
+
+  /// Encode complete entries only, capped at the newest 500.
+  static String encodeCache(Map<String, VideoMeta> cache) {
+    final entries = cache.entries.where((e) => e.value.isComplete).toList();
+    final capped =
+        entries.length > 500 ? entries.sublist(entries.length - 500) : entries;
+    return capped
+        .map((e) =>
+            '${e.key}|${e.value.durationSec}|${e.value.width}|${e.value.height}|${e.value.fps}')
+        .join('\n');
+  }
+
+  static void ensureLoaded(SettingsStore settings) {
+    if (_loaded) return;
+    _loaded = true;
+    _cache.addAll(decodeCache(settings.stringOf(_cacheKey, '')));
+    for (final e in _cache.entries) {
+      final path = e.key.split('|').first;
+      if (e.value.durationSec != null) {
+        _durationByPath[path] = e.value.durationSec!;
+      }
     }
   }
 
@@ -565,33 +681,85 @@ class MetaProbe {
   static int? cachedDuration(String path) => _durationByPath[path];
 
   static Future<void> _acquire() async {
-    if (_active < 1 && !suspended) {
+    if (!suspended && _active < _maxConcurrent) {
       _active++;
       return;
     }
     final completer = Completer<void>();
     _waiters.add(completer.complete);
+    // The slot is reserved by _wakeWaiters before completing us.
     await completer.future;
-    _active++;
+  }
+
+  static void _wakeWaiters() {
+    while (!suspended && _active < _maxConcurrent && _waiters.isNotEmpty) {
+      _active++;
+      _waiters.removeAt(0)();
+    }
   }
 
   static void _release() {
     _active--;
-    if (!suspended && _waiters.isNotEmpty) _waiters.removeAt(0)();
+    _wakeWaiters();
   }
 
   /// Pause probing while the player is open so it never competes
   /// with playback for decoder resources.
   static void setSuspended(bool value) {
     suspended = value;
-    if (!value && _active < 1 && _waiters.isNotEmpty) {
-      _waiters.removeAt(0)();
-    }
+    if (!value) _wakeWaiters();
   }
 
   static Future<VideoMeta?> get(SettingsStore settings, String path) {
     ensureLoaded(settings);
-    return _futures.putIfAbsent(path, () => _probe(settings, path));
+    final existing = _futures[path];
+    if (existing != null) {
+      final failedAt = _failedAt[path];
+      if (failedAt == null ||
+          DateTime.now().difference(failedAt) < _retryCooldown) {
+        return existing;
+      }
+      // Cooldown passed: fall through and probe again.
+    }
+    final future = _probe(settings, path);
+    _futures[path] = future;
+    return future;
+  }
+
+  static VideoTrack? _videoTrack(Player player) {
+    final tracks = player.state.tracks.video
+        .where((t) => t.id != 'no' && t.id != 'auto' && t.image != true)
+        .toList();
+    for (final t in tracks) {
+      if ((t.h ?? 0) > 0) return t;
+    }
+    return tracks.firstOrNull;
+  }
+
+  static bool _ready(Player player) =>
+      player.state.duration.inSeconds > 0 &&
+      ((_videoTrack(player)?.h ?? 0) > 0 ||
+          (player.state.videoParams.dh ?? 0) > 0);
+
+  static Future<double?> _fpsProperty(
+      NativePlayer platform, String name) async {
+    try {
+      final v = double.tryParse(await platform
+          .getProperty(name)
+          .timeout(const Duration(milliseconds: 800)));
+      return (v != null && v > 0) ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _setProp(
+      NativePlayer platform, String name, String value) async {
+    try {
+      await platform
+          .setProperty(name, value)
+          .timeout(const Duration(milliseconds: 800));
+    } catch (_) {}
   }
 
   static Future<VideoMeta?> _probe(SettingsStore settings, String path) async {
@@ -603,61 +771,98 @@ class MetaProbe {
       if (hit != null) return hit;
       await _acquire();
       try {
-        final player = Player();
+        final player = Player(
+          configuration: const PlayerConfiguration(
+            vo: 'null',
+            bufferSize: 4 * 1024 * 1024,
+          ),
+        );
         try {
-          await player.open(Media(path), play: false);
-          // Poll briefly until mpv reports duration / video params.
-          for (var i = 0; i < 30; i++) {
-            final d = player.state.duration;
-            final v = player.state.videoParams;
-            if (d.inSeconds > 0 && (v.dw ?? 0) > 0) break;
-            await Future<void>.delayed(const Duration(milliseconds: 100));
-          }
-          double? fps;
           final platform = player.platform;
           if (platform is NativePlayer) {
-            fps = double.tryParse(
-                await platform.getProperty('container-fps'));
-            fps ??= double.tryParse(
-                await platform.getProperty('estimated-vf-fps'));
+            // Demuxer-only probe: track-list metadata needs no
+            // decoder, VO, AO, or surface, and never competes with
+            // playback. hwdec=no keeps any fallback decode in
+            // software, away from mediacodec surface requirements.
+            await _setProp(platform, 'ao', 'null');
+            await _setProp(platform, 'hwdec', 'no');
+            await _setProp(platform, 'vid', 'no');
+            await _setProp(platform, 'aid', 'no');
+            await _setProp(platform, 'sid', 'no');
           }
+          await player
+              .open(Media(path), play: false)
+              .timeout(const Duration(seconds: 8));
+          // Track-list arrives right after open, so this normally
+          // breaks within a few hundred milliseconds.
+          for (var i = 0; i < 30 && !_ready(player); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          if ((_videoTrack(player)?.h ?? 0) <= 0 &&
+              platform is NativePlayer) {
+            // Fallback: let mpv decode (software, vo=null) so
+            // videoParams can report the real size.
+            await _setProp(platform, 'vid', 'auto');
+            for (var i = 0;
+                i < 20 && (player.state.videoParams.dh ?? 0) <= 0;
+                i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            }
+          }
+          double? containerFps;
+          double? estimatedFps;
+          if (platform is NativePlayer) {
+            containerFps = await _fpsProperty(platform, 'container-fps');
+            if (containerFps == null) {
+              estimatedFps =
+                  await _fpsProperty(platform, 'estimated-vf-fps');
+            }
+          }
+          final track = _videoTrack(player);
           final v = player.state.videoParams;
-          final meta = VideoMeta(
-            durationSec: player.state.duration.inSeconds > 0
-                ? player.state.duration.inSeconds
-                : null,
-            width: (v.dw ?? 0) > 0 ? v.dw : null,
-            height: (v.dh ?? 0) > 0 ? v.dh : null,
-            fps: (fps != null && fps > 0) ? fps : null,
+          final meta = VideoMeta.fromSources(
+            durationSec: player.state.duration.inSeconds,
+            trackWidth: track?.w,
+            trackHeight: track?.h,
+            trackRotate: track?.rotate,
+            trackFps: track?.fps,
+            paramsWidth: v.dw,
+            paramsHeight: v.dh,
+            containerFps: containerFps,
+            estimatedFps: estimatedFps,
           );
-          if (meta.durationSec == null && meta.width == null) return null;
-          _cache[key] = meta;
+          if (!meta.hasAny) {
+            _failedAt[path] = DateTime.now();
+            return null;
+          }
+          _failedAt.remove(path);
           if (meta.durationSec != null) {
             _durationByPath[path] = meta.durationSec!;
           }
-          _persist(settings);
+          if (meta.isComplete) {
+            _cache[key] = meta;
+            _persist(settings);
+          }
+          // Partial results are shown for this session but never
+          // persisted, so the missing fields get re-probed next launch
+          // instead of being blocked by a poisoned cache hit.
           return meta;
         } finally {
-          await player.dispose();
+          try {
+            await player.dispose().timeout(const Duration(seconds: 2));
+          } catch (_) {}
         }
       } finally {
         _release();
       }
     } catch (_) {
+      _failedAt[path] = DateTime.now();
       return null;
     }
   }
 
   static void _persist(SettingsStore settings) {
-    final entries = _cache.entries.toList();
-    final capped =
-        entries.length > 500 ? entries.sublist(entries.length - 500) : entries;
-    settings.setStringSilent(
-        'videoMetaCache',
-        capped
-            .map((e) =>
-                '${e.key}|${e.value.durationSec ?? ''}|${e.value.width ?? ''}|${e.value.height ?? ''}|${e.value.fps ?? ''}')
-            .join('\n'));
+    settings.setStringSilent(_cacheKey, encodeCache(_cache));
   }
 }
 
@@ -1187,14 +1392,12 @@ class _LibraryPageState extends State<LibraryPage> {
     if (_field('fieldSize', true)) {
       chips.add(_metaChip(_size(_sizes[v.path] ?? 0)));
     }
-    final showRes = _field('fieldResolution', true) && meta?.height != null;
-    final showFps = _field('fieldFramerate', true) && meta?.fps != null;
-    if (showRes || showFps) {
-      final res = showRes ? '${meta!.height}p' : '';
-      final fps = showFps ? '${meta!.fps!.round()}' : '';
-      chips.add(_metaChip(
-          showRes && showFps ? '$res@$fps' : (showRes ? res : '${fps}fps')));
-    }
+    final resFps = resolutionFpsLabel(
+      meta,
+      showResolution: _field('fieldResolution', true),
+      showFramerate: _field('fieldFramerate', true),
+    );
+    if (resFps != null) chips.add(_metaChip(resFps));
     if (_field('fieldDate', false)) {
       final d = _modified[v.path] ?? DateTime.now();
       chips.add(_metaChip(
@@ -1530,16 +1733,7 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget _metaChip(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(text, style: const TextStyle(fontSize: 11)),
-    );
-  }
+  Widget _metaChip(String text) => MetaChip(text);
 }
 
 class HistoryPage extends StatelessWidget {
@@ -1841,54 +2035,131 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ];
 
+  // Decode & quality: dropdown rows (name left, ? help, option right).
   List<Widget> _quality(SettingsStore s) => [
-        _row(
-            '畫質預設',
-            SegmentedButton<QualityPreset>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: QualityPreset.saver, label: Text('省電')),
-                ButtonSegment(value: QualityPreset.balanced, label: Text('平衡')),
-                ButtonSegment(value: QualityPreset.high, label: Text('高畫質')),
-                ButtonSegment(value: QualityPreset.extreme, label: Text('極致')),
-              ],
-              selected: {s.qualityPreset},
-              onSelectionChanged: (v) => s.qualityPreset = v.first,
-            )),
-        _choiceRow(
-            '解碼方式',
-            s.decodeMode,
-            const [
-              ('auto', '自動硬解'),
-              ('force', '強制硬解'),
-              ('software', '軟解'),
-            ],
-            (v) => s.decodeMode = v),
-        _choiceRow(
-            '縮放演算法',
-            s.scaleAlgo,
-            const [
-              ('bilinear', 'bilinear'),
-              ('spline36', 'spline36'),
-              ('ewa_lanczossharp', 'ewa_lanczossharp'),
-              ('ewa_lanczos', 'ewa_lanczos'),
-            ],
-            (v) => s.scaleAlgo = v),
-        _choiceRow(
-            'HDR 色調映射',
-            s.toneMapping,
-            const [
-              ('bt.2390', 'BT.2390'),
-              ('mobius', 'Mobius'),
-              ('hable', 'Hable'),
-            ],
-            (v) => s.toneMapping = v),
+        _explainDropdownRow(
+          title: '畫質預設',
+          value: s.qualityPreset.name,
+          options: const [
+            ('saver', '省電'),
+            ('balanced', '平衡'),
+            ('high', '高畫質'),
+            ('extreme', '極致'),
+          ],
+          onChanged: (v) => s.qualityPreset = QualityPreset.values.byName(v),
+          what: '一組打包好的畫質設定，選了之後會連帶調整下面的縮放演算法、'
+              '去色帶與補幀，之後還是可以再逐項改。',
+          diff: '省電：縮放最簡單、不做去色帶與補幀，最省電。'
+              '平衡：縮放品質與耗電取中間，一般影片夠用。'
+              '高畫質：用更銳利的縮放並開啟去色帶。'
+              '極致：在高畫質之上再開補幀，畫面處理最重。',
+          who: '不確定就選平衡。手機發熱、掉幀或想省電選省電；'
+              '接大螢幕看高畫質影片、裝置效能夠好，再往上選。',
+          perf: '越往上越吃 GPU，耗電與發熱也越高；裝置不夠力時反而會掉幀變卡。',
+        ),
+        _explainDropdownRow(
+          title: '解碼方式',
+          value: s.decodeMode,
+          options: const [
+            ('auto', '自動硬解'),
+            ('force', '強制硬解'),
+            ('software', '軟解'),
+          ],
+          onChanged: (v) => s.decodeMode = v,
+          what: '決定影片由誰解碼：硬解是交給裝置的專用解碼晶片，'
+              '軟解是交給 CPU 用軟體算。',
+          diff: '自動硬解：優先用硬解，行不通時自動換備援方式，最不容易出問題。'
+              '強制硬解：只走硬解路徑，不給備援，少數格式可能播不出來或黑畫面。'
+              '軟解：完全不用硬解，相容性最高，但最耗電。',
+          who: '一般選自動硬解就好。硬解出現花屏、綠屏或播不出來時，'
+              '先改軟解確認是不是硬解的問題。',
+          perf: '硬解最省電、CPU 幾乎沒負擔；軟解播高解析度或高碼率影片時'
+              'CPU 會很忙，容易發熱掉幀。',
+        ),
+        _explainDropdownRow(
+          title: '縮放演算法',
+          value: s.scaleAlgo,
+          options: const [
+            ('bilinear', 'bilinear'),
+            ('spline36', 'spline36'),
+            ('ewa_lanczossharp', 'ewa_lanczossharp'),
+            ('ewa_lanczos', 'ewa_lanczos'),
+          ],
+          onChanged: (v) => s.scaleAlgo = v,
+          what: '影片解析度跟螢幕不一樣時，要把畫面放大或縮小，'
+              '這個選項決定用什麼方法計算，影響銳利度與邊緣乾不乾淨。',
+          diff: 'bilinear：最快，畫面偏柔、細節少。'
+              'spline36：銳利與速度平衡，日常看不出明顯缺點。'
+              'ewa_lanczossharp：最銳利，低解析度放大時細節保留較好。'
+              'ewa_lanczos：同樣是高品質放大，銳利程度比 sharp 版收斂一點。',
+          who: '影片解析度本來就跟螢幕接近時差別很小，選 spline36 即可。'
+              '常把 720p／1080p 放大到大螢幕、又在意銳利度，再選 ewa 開頭的。',
+          perf: 'bilinear 幾乎不吃效能；ewa 系列最吃 GPU，'
+              '高解析度影片在效能弱的裝置上可能掉幀。',
+        ),
+        _explainDropdownRow(
+          title: 'HDR 色調映射',
+          value: s.toneMapping,
+          options: const [
+            ('bt.2390', 'BT.2390'),
+            ('mobius', 'Mobius'),
+            ('hable', 'Hable'),
+          ],
+          onChanged: (v) => s.toneMapping = v,
+          what: 'HDR 影片的亮度範圍比一般螢幕能顯示的還大，'
+              '播放時要把過亮的部分壓回螢幕能顯示的範圍，'
+              '這個選項決定怎麼壓。非 HDR 影片不受影響。',
+          diff: 'BT.2390：業界標準做法，整體亮度與顏色最自然。'
+              'Mobius：盡量保留亮部細節，畫面通常比較亮。'
+              'Hable：電影感的壓法，亮部收得比較多，畫面偏暗、對比感強。',
+          who: '選 BT.2390 就好。覺得 HDR 影片太暗可以試 Mobius；'
+              '覺得亮部太刺眼、想要電影感，試 Hable。',
+          perf: '三種的效能差異很小，只在播 HDR 影片時才會用到。',
+        ),
         if (Platform.isAndroid)
-          _switchRow('零拷貝硬解（實驗）', s.boolOf('zeroCopyHwdec', false),
-              (v) => s.setBool('zeroCopyHwdec', v)),
-        _switchRow('去色帶', s.deband, (v) => s.deband = v),
-        _switchRow('補幀（display-resample）', s.interpolation,
-            (v) => s.interpolation = v),
+          _explainDropdownRow(
+            title: '零拷貝硬解',
+            value: s.boolOf('zeroCopyHwdec', true) ? 'on' : 'off',
+            options: const [('on', '開啟'), ('off', '關閉')],
+            onChanged: (v) => s.setBool('zeroCopyHwdec', v == 'on'),
+            what: '硬解解出來的每一幀畫面，直接交給顯示晶片上螢幕，'
+                '中間不經過記憶體複製，所以叫零拷貝。',
+            diff: '開啟：少一次複製，播放更順、更省電，'
+                '行不通時會自動退回一般硬解。'
+                '關閉：走一般硬解路徑，畫面要多複製一次，相容性最保守。',
+            who: '保持開啟即可。遇到特定影片黑畫面、花屏或播不出來，'
+                '可以關掉再試一次確認。',
+            perf: '開啟時 CPU 與記憶體負擔較低，高解析度、高碼率影片差別較明顯。',
+          ),
+        _explainDropdownRow(
+          title: '去色帶',
+          value: s.deband ? 'on' : 'off',
+          options: const [('on', '開啟'), ('off', '關閉')],
+          onChanged: (v) => s.deband = v == 'on',
+          what: '夜空、漸層背景這類慢慢變色的畫面，有時會一圈一圈分層，'
+              '像等高線一樣，這叫色帶。去色帶會把這些分層抹平。',
+          diff: '開啟：漸層比較平順自然，代價是畫面會稍微柔一點。'
+              '關閉：完全不處理，畫面最銳利，但色帶會原樣出現。',
+          who: '常看動畫、夜景或低碼率影片、又在意漸層乾淨度的人適合開啟；'
+              '沒注意到色帶問題就不用開。',
+          perf: '會多用一點 GPU，一般裝置負擔不大；效能吃緊、已經掉幀時先關掉。',
+        ),
+        _explainDropdownRow(
+          title: '補幀（display-resample）',
+          value: s.interpolation ? 'on' : 'off',
+          options: const [('on', '開啟'), ('off', '關閉')],
+          onChanged: (v) => s.interpolation = v == 'on',
+          what: '把影片的幀率對齊螢幕的更新率重新取樣，'
+              '讓鏡頭移動的畫面看起來比較順。'
+              '這不是 AI 生成新畫面，只是把現有的幀混合重排。',
+          diff: '開啟：平移鏡頭、捲動字幕比較滑順，'
+              '但少數畫面可能有殘影或不自然的頓挫感。'
+              '關閉：照影片原本的幀率播放，最忠實原作。',
+          who: '看 24 幀電影覺得平移畫面一格一格跳的人可以試著開啟；'
+              '不喜歡加工過的感覺就保持關閉。',
+          perf: '開啟後 GPU 負擔明顯增加，也比較耗電；'
+              '裝置不夠力時反而更卡。',
+        ),
       ];
 
   List<Widget> _playback(SettingsStore s) => [
@@ -2172,27 +2443,106 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _choiceRow(String title, String value, List<(String, String)> options,
-      ValueChanged<String> onChanged) {
+  /// Dropdown row: name left, small ? help button, option right-aligned.
+  /// Tapping ? explains the setting in plain language.
+  Widget _explainDropdownRow({
+    required String title,
+    required String value,
+    required List<(String, String)> options,
+    required ValueChanged<String> onChanged,
+    required String what,
+    required String diff,
+    required String who,
+    required String perf,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        title: Text(title, style: const TextStyle(fontSize: 13.5)),
-        trailing: DropdownButton<String>(
-          value: options.any((o) => o.$1 == value) ? value : options.first.$1,
-          alignment: Alignment.centerRight,
-          underline: const SizedBox(),
-          items: [
-            for (final (v, label) in options)
-              DropdownMenuItem(
-                  value: v,
-                  alignment: Alignment.centerRight,
-                  child: Text(label)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(title, style: const TextStyle(fontSize: 13.5)),
+            ),
+            IconButton(
+              icon: const Icon(Icons.help_outline, size: 16),
+              color: scheme.onSurfaceVariant,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              visualDensity: VisualDensity.compact,
+              onPressed: () =>
+                  _showSettingHelp(title, what, diff, who, perf),
+            ),
+            DropdownButton<String>(
+              value:
+                  options.any((o) => o.$1 == value) ? value : options.first.$1,
+              alignment: Alignment.centerRight,
+              isDense: true,
+              underline: const SizedBox(),
+              borderRadius: BorderRadius.circular(10),
+              dropdownColor: scheme.surfaceContainerHigh,
+              icon: const Icon(Icons.expand_more, size: 18),
+              style: TextStyle(fontSize: 13, color: scheme.onSurface),
+              items: [
+                for (final (v, label) in options)
+                  DropdownMenuItem(
+                    value: v,
+                    alignment: Alignment.centerRight,
+                    child: Text(label, style: const TextStyle(fontSize: 13)),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) onChanged(v);
+              },
+            ),
           ],
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
         ),
+      ),
+    );
+  }
+
+  Future<void> _showSettingHelp(String title, String what, String diff,
+      String who, String perf) {
+    Widget section(String heading, String body) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(heading,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text(body, style: const TextStyle(fontSize: 13, height: 1.45)),
+            ],
+          ),
+        );
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                section('是什麼', what),
+                section('選項差別', diff),
+                section('適合誰', who),
+                section('效能影響', perf),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('知道了'),
+          ),
+        ],
       ),
     );
   }

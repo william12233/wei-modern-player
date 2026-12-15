@@ -207,45 +207,22 @@ class _PlayerPageState extends State<PlayerPage> {
     // Requesting d3d11va keeps hardware decode where the interop allows
     // it, and the discrete-GPU exports in the runner keep the whole
     // pipeline off the iGPU. Shader cost is cut below instead.
-    // Android default: mediacodec-copy (device-verified path).
-    // Direct mediacodec zero-copy is unverified with media_kit's
-    // texture, so it sits behind a default-off setting.
-    final zeroCopy = Platform.isAndroid && s.boolOf('zeroCopyHwdec', false);
+    // Android: direct mediacodec zero-copy was verified on a real
+    // device on 2026-12-15, so it defaults on. mediacodec-copy stays
+    // as the fallback in the chain if zero-copy cannot initialize.
+    final zeroCopy = Platform.isAndroid && s.boolOf('zeroCopyHwdec', true);
     final hwdec = switch (s.decodeMode) {
       'software' => 'no',
       'force' => Platform.isAndroid
-          ? (zeroCopy ? 'mediacodec' : 'mediacodec-copy')
+          ? (zeroCopy ? 'mediacodec,mediacodec-copy' : 'mediacodec-copy')
           : 'd3d11va',
       _ => Platform.isAndroid
           ? (zeroCopy ? 'mediacodec,mediacodec-copy' : 'mediacodec-copy')
           : 'd3d11va,dxva2-copy',
     };
-    await platform.setProperty('hwdec', hwdec);
-    await platform.setProperty('scale', s.scaleAlgo);
-    await platform.setProperty('dscale', 'mitchell');
-    final extreme = s.qualityPreset == QualityPreset.extreme;
-    await platform.setProperty(
-        'cscale', extreme ? 'krigbilateral' : 'bilinear');
-    final heavy = s.qualityPreset == QualityPreset.high || extreme;
-    await platform.setProperty('scale-antiring', heavy ? '0.6' : '0');
-    await platform.setProperty('cscale-antiring', heavy ? '0.6' : '0');
-    await platform.setProperty('tone-mapping', s.toneMapping);
-    await platform.setProperty('hdr-compute-peak', extreme ? 'yes' : 'no');
-    await platform.setProperty('target-prim', 'auto');
-    await platform.setProperty('target-trc', 'auto');
-    await platform.setProperty('deband', s.deband ? 'yes' : 'no');
-    await platform.setProperty('deband-iterations', '1');
-    await platform.setProperty('deband-threshold', '35');
-    await platform.setProperty(
-        'video-sync', s.interpolation ? 'display-resample' : 'audio');
-    await platform.setProperty('interpolation', s.interpolation ? 'yes' : 'no');
-    if (s.interpolation) {
-      await platform.setProperty('tscale', 'oversample');
-    }
-    await platform.setProperty(
-        'sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
-    // Restored optimizations: each guarded so one bad property can
-    // never block or break playback (applied after open).
+    // Every property goes through opt(): applied after open, each
+    // individually guarded with a timeout, so one bad or hanging
+    // property can never block or break playback.
     Future<void> opt(String k, String v) async {
       try {
         await platform
@@ -254,10 +231,57 @@ class _PlayerPageState extends State<PlayerPage> {
       } catch (_) {}
     }
 
+    final extreme = s.qualityPreset == QualityPreset.extreme;
+    final heavy = s.qualityPreset == QualityPreset.high || extreme;
+    await opt('hwdec', hwdec);
+    await opt('scale', s.scaleAlgo);
+    await opt('dscale', 'mitchell');
+    await opt('cscale', extreme ? 'krigbilateral' : 'bilinear');
+    await opt('scale-antiring', heavy ? '0.6' : '0');
+    await opt('cscale-antiring', heavy ? '0.6' : '0');
+    await opt('tone-mapping', s.toneMapping);
+    await opt('hdr-compute-peak', extreme ? 'yes' : 'no');
+    await opt('target-prim', 'auto');
+    await opt('target-trc', 'auto');
+    await opt('deband', s.deband ? 'yes' : 'no');
+    await opt('deband-iterations', '1');
+    await opt('deband-threshold', '35');
+    // A/V sync + frame-rate matching: sync to the audio clock by
+    // default; with interpolation, resample to the display refresh.
+    await opt(
+        'video-sync', s.interpolation ? 'display-resample' : 'audio');
+    await opt('interpolation', s.interpolation ? 'yes' : 'no');
+    if (s.interpolation) {
+      await opt('tscale', 'oversample');
+    }
+    await opt(
+        'sub-scale', (s.doubleOf('subtitleSize', 100) / 100).toString());
     await opt('sigmoid-upscaling', extreme ? 'yes' : 'no');
-    await opt('framedrop', 'vo');
+    // Playback mechanism: buffering, precise seek, sync helpers.
+    // Buffer ahead without delaying the first frame, and keep the
+    // cached range seekable so seeking back in a stream is instant.
+    await opt('cache', 'yes');
+    await opt('cache-secs', '30');
+    await opt('cache-pause-initial', 'no');
+    await opt('demuxer-seekable-cache', 'yes');
     await opt('demuxer-max-bytes', '64MiB');
     await opt('demuxer-max-back-bytes', '32MiB');
+    // Precise (frame-accurate) seeking instead of keyframe jumps.
+    await opt('hr-seek', 'yes');
+    // Drop late frames at the video output rather than drifting
+    // out of A/V sync.
+    await opt('framedrop', 'vo');
+    // Software decode uses all cores (0 = auto thread count).
+    await opt('vd-lavc-threads', '0');
+    // Interlaced sources (broadcast ts/m2ts) get deinterlaced;
+    // progressive video is left untouched.
+    await opt('deinterlace', 'auto');
+    // Keep pitch natural at non-1.0 playback rates.
+    await opt('audio-pitch-correction', 'yes');
+    // Network streams: bigger read buffer, and give up on a dead
+    // connection instead of hanging forever.
+    await opt('stream-buffer-size', '512KiB');
+    await opt('network-timeout', '10');
     await opt('slang', s.boolOf('preferZhTw', true) ? 'zh-Hant,zh-TW,chi,zho' : '');
     await opt('sub-delay', '${s.doubleOf('subDelay', 0)}');
     await opt('audio-delay', '${s.doubleOf('audioDelay', 0)}');
