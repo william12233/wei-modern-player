@@ -20,6 +20,17 @@ import 'update_service.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Never show a blank white screen: surface build errors visibly.
+  ErrorWidget.builder = (details) => Material(
+        color: Colors.black,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SingleChildScrollView(
+            child: Text('畫面錯誤：${details.exception}',
+                style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+          ),
+        ),
+      );
   MediaKit.ensureInitialized();
   final settings = await SettingsStore.load();
   if (Platform.isWindows) {
