@@ -157,43 +157,43 @@ class WmpApp extends StatelessWidget {
     final scheme = switch (t) {
       // 石墨柔和 (default)
       AppTheme.graphite => const ColorScheme.dark(
-          primary: Color(0xFFC7D2DC),
+          primary: Color(0xFFD7E3EE),
           onPrimary: Color(0xFF14181D),
-          primaryContainer: Color(0xFF2E3944),
-          onPrimaryContainer: Color(0xFFE8ECEF),
+          primaryContainer: Color(0xFF46627E),
+          onPrimaryContainer: Color(0xFFFFFFFF),
           secondary: Color(0xFF9FB0BE),
-          secondaryContainer: Color(0xFF2E3740),
+          secondaryContainer: Color(0xFF3A4654),
           onSecondaryContainer: Color(0xFFE8ECEF),
-          surface: Color(0xFF12151A),
+          surface: Color(0xFF0C0F13),
           onSurface: Color(0xFFEDF0F3),
-          onSurfaceVariant: Color(0xFF9AA6B2),
-          surfaceContainerLowest: Color(0xFF101317),
-          surfaceContainerLow: Color(0xFF161A20),
-          surfaceContainer: Color(0xFF1A1F26),
-          surfaceContainerHigh: Color(0xFF1F252E),
-          surfaceContainerHighest: Color(0xFF232A33),
-          outline: Color(0xFF4A555F),
-          outlineVariant: Color(0xFF2E3641),
+          onSurfaceVariant: Color(0xFFB4C0CC),
+          surfaceContainerLowest: Color(0xFF080A0D),
+          surfaceContainerLow: Color(0xFF141920),
+          surfaceContainer: Color(0xFF1D242E),
+          surfaceContainerHigh: Color(0xFF28313D),
+          surfaceContainerHighest: Color(0xFF333E4B),
+          outline: Color(0xFF6B7A89),
+          outlineVariant: Color(0xFF3D4856),
         ),
       // 影院黑金
       AppTheme.blackGold => const ColorScheme.dark(
           primary: Color(0xFFD8B36A),
           onPrimary: Color(0xFF1A1408),
-          primaryContainer: Color(0xFF4A3A1C),
-          onPrimaryContainer: Color(0xFFF2EDE3),
+          primaryContainer: Color(0xFF7A5E26),
+          onPrimaryContainer: Color(0xFFFFFFFF),
           secondary: Color(0xFFC9A85C),
-          secondaryContainer: Color(0xFF3A2E16),
+          secondaryContainer: Color(0xFF55431F),
           onSecondaryContainer: Color(0xFFF2EDE3),
           surface: Color(0xFF0B0A08),
           onSurface: Color(0xFFF3EEE2),
-          onSurfaceVariant: Color(0xFFA99E86),
+          onSurfaceVariant: Color(0xFFC6B995),
           surfaceContainerLowest: Color(0xFF080706),
-          surfaceContainerLow: Color(0xFF14120E),
-          surfaceContainer: Color(0xFF15130F),
-          surfaceContainerHigh: Color(0xFF201C14),
-          surfaceContainerHighest: Color(0xFF1E1A13),
-          outline: Color(0xFF5A4E33),
-          outlineVariant: Color(0xFF2E2819),
+          surfaceContainerLow: Color(0xFF171410),
+          surfaceContainer: Color(0xFF211C14),
+          surfaceContainerHigh: Color(0xFF2E2719),
+          surfaceContainerHighest: Color(0xFF3D3420),
+          outline: Color(0xFF8A7648),
+          outlineVariant: Color(0xFF4A3F27),
         ),
     };
     return ThemeData(
@@ -225,10 +225,10 @@ class WmpApp extends StatelessWidget {
           side: BorderSide(color: scheme.outlineVariant, width: 0.7),
         ),
       ),
-      iconTheme: IconThemeData(color: scheme.onSurfaceVariant, size: 20),
+      iconTheme: IconThemeData(color: scheme.onSurface, size: 20),
       iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: WidgetStatePropertyAll(scheme.onSurfaceVariant),
+          foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
           visualDensity: VisualDensity.compact,
         ),
       ),
@@ -252,6 +252,7 @@ class WmpApp extends StatelessWidget {
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainerHighest,
         selectedColor: scheme.primaryContainer,
+        checkmarkColor: scheme.onPrimaryContainer,
         side: BorderSide(color: scheme.outlineVariant, width: 0.7),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelStyle: TextStyle(fontSize: 12, color: scheme.onSurface),
@@ -284,9 +285,9 @@ class WmpApp extends StatelessWidget {
             fontWeight: FontWeight.w700,
             letterSpacing: -0.2,
             color: scheme.onSurface),
-        iconTheme: IconThemeData(color: scheme.onSurfaceVariant, size: 20),
+        iconTheme: IconThemeData(color: scheme.onSurface, size: 20),
         actionsIconTheme:
-            IconThemeData(color: scheme.onSurfaceVariant, size: 20),
+            IconThemeData(color: scheme.onSurface, size: 20),
       ),
       // Rounded rectangles everywhere, never pills/capsules.
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -334,10 +335,10 @@ class WmpApp extends StatelessWidget {
                 : scheme.surfaceContainerHighest),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainer,
+        backgroundColor: scheme.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: scheme.outlineVariant, width: 0.7),
         ),
         titleTextStyle: TextStyle(
@@ -1655,7 +1656,7 @@ class _LibraryPageState extends State<LibraryPage> {
         builder: (_, __) {
           final scheme = Theme.of(dialogContext).colorScheme;
           Widget sectionTitle(String t) => Padding(
-                padding: const EdgeInsets.only(top: 18, bottom: 10),
+                padding: const EdgeInsets.only(top: 12, bottom: 8),
                 child: Text(t,
                     style: const TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w600)),
@@ -1666,25 +1667,30 @@ class _LibraryPageState extends State<LibraryPage> {
               child: Column(
                 children: [
                   InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                     onTap: onTap,
                     child: Container(
-                      height: 56,
+                      height: 44,
                       decoration: BoxDecoration(
                         color: selected
                             ? scheme.primaryContainer
-                            : scheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(12),
+                            : scheme.surfaceContainer,
+                        border: Border.all(
+                            color: selected
+                                ? scheme.primary
+                                : scheme.outlineVariant,
+                            width: selected ? 1.4 : 1),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Center(
                           child: Icon(icon,
-                              size: 22,
+                              size: 20,
                               color: selected
                                   ? scheme.onPrimaryContainer
                                   : scheme.onSurfaceVariant)),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Text(label,
                       style: TextStyle(
                           fontSize: 11.5,
@@ -1704,7 +1710,7 @@ class _LibraryPageState extends State<LibraryPage> {
               child: InkWell(
                 onTap: onTap,
                 child: Container(
-                  height: 40,
+                  height: 36,
                   decoration: BoxDecoration(
                     color: selected
                         ? scheme.primaryContainer
@@ -1743,21 +1749,21 @@ class _LibraryPageState extends State<LibraryPage> {
                           settings.setBool('librarySortAsc', true);
                           _applySort();
                         }),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         optionTile(Icons.schedule, '時長',
                             _sortMode == 'duration', () {
                           settings.setString('librarySort', 'duration');
                           settings.setBool('librarySortAsc', false);
                           _applySort();
                         }),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         optionTile(Icons.calendar_month_outlined, '日期',
                             _sortMode == 'date', () {
                           settings.setString('librarySort', 'date');
                           settings.setBool('librarySortAsc', false);
                           _applySort();
                         }),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         optionTile(Icons.swap_vert, '大小',
                             _sortMode == 'size', () {
                           settings.setString('librarySort', 'size');
@@ -1766,7 +1772,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         }),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     Container(
                       decoration: BoxDecoration(
                         border: Border.all(color: scheme.outlineVariant),
@@ -1784,7 +1790,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             }),
                             Container(
                                 width: 1,
-                                height: 40,
+                                height: 36,
                                 color: scheme.outlineVariant),
                             directionBox(
                                 _sortMode == 'date' ? '由新到舊' : '降序',
@@ -1812,7 +1818,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                     settings.setString(
                                         'libraryViewMode', 'folder');
                                   }),
-                                  const SizedBox(width: 10),
+                                  const SizedBox(width: 8),
                                   optionTile(Icons.movie_outlined, '全部影片',
                                       _viewMode == 'all', () {
                                     settings.setString(
@@ -1823,7 +1829,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 18),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1837,7 +1843,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                     settings.setString(
                                         'libraryLayout', 'list');
                                   }),
-                                  const SizedBox(width: 10),
+                                  const SizedBox(width: 8),
                                   optionTile(Icons.grid_view_outlined, '網格',
                                       _layout == 'grid', () {
                                     settings.setString(
@@ -1881,6 +1887,12 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             actions: [
               FilledButton(
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 10),
+                  ),
                   onPressed: () => Navigator.pop(dialogContext),
                   child: const Text('完成')),
             ],
@@ -2713,9 +2725,9 @@ class _SettingsPageState extends State<SettingsPage> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 6),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
         child: Row(
           children: [
             Expanded(
