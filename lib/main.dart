@@ -157,23 +157,23 @@ class WmpApp extends StatelessWidget {
     final scheme = switch (t) {
       // 石墨柔和 (default)
       AppTheme.graphite => const ColorScheme.dark(
-          primary: Color(0xFFB8C4CE),
+          primary: Color(0xFFC7D2DC),
           onPrimary: Color(0xFF14181D),
-          primaryContainer: Color(0xFF39434D),
+          primaryContainer: Color(0xFF2E3944),
           onPrimaryContainer: Color(0xFFE8ECEF),
           secondary: Color(0xFF9FB0BE),
           secondaryContainer: Color(0xFF2E3740),
           onSecondaryContainer: Color(0xFFE8ECEF),
-          surface: Color(0xFF171B20),
-          onSurface: Color(0xFFE8ECEF),
-          onSurfaceVariant: Color(0xFFA7B2BC),
+          surface: Color(0xFF12151A),
+          onSurface: Color(0xFFEDF0F3),
+          onSurfaceVariant: Color(0xFF9AA6B2),
           surfaceContainerLowest: Color(0xFF101317),
-          surfaceContainerLow: Color(0xFF1B2026),
-          surfaceContainer: Color(0xFF1F252C),
-          surfaceContainerHigh: Color(0xFF232B33),
-          surfaceContainerHighest: Color(0xFF262E36),
+          surfaceContainerLow: Color(0xFF161A20),
+          surfaceContainer: Color(0xFF1A1F26),
+          surfaceContainerHigh: Color(0xFF1F252E),
+          surfaceContainerHighest: Color(0xFF232A33),
           outline: Color(0xFF4A555F),
-          outlineVariant: Color(0xFF333C45),
+          outlineVariant: Color(0xFF2E3641),
         ),
       // 影院黑金
       AppTheme.blackGold => const ColorScheme.dark(
@@ -184,16 +184,16 @@ class WmpApp extends StatelessWidget {
           secondary: Color(0xFFC9A85C),
           secondaryContainer: Color(0xFF3A2E16),
           onSecondaryContainer: Color(0xFFF2EDE3),
-          surface: Color(0xFF0D0C0A),
-          onSurface: Color(0xFFF2EDE3),
-          onSurfaceVariant: Color(0xFFB8AC93),
+          surface: Color(0xFF0B0A08),
+          onSurface: Color(0xFFF3EEE2),
+          onSurfaceVariant: Color(0xFFA99E86),
           surfaceContainerLowest: Color(0xFF080706),
           surfaceContainerLow: Color(0xFF14120E),
-          surfaceContainer: Color(0xFF191610),
+          surfaceContainer: Color(0xFF15130F),
           surfaceContainerHigh: Color(0xFF201C14),
-          surfaceContainerHighest: Color(0xFF26221A),
+          surfaceContainerHighest: Color(0xFF1E1A13),
           outline: Color(0xFF5A4E33),
-          outlineVariant: Color(0xFF3A3222),
+          outlineVariant: Color(0xFF2E2819),
         ),
     };
     return ThemeData(
@@ -201,23 +201,92 @@ class WmpApp extends StatelessWidget {
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
       fontFamilyFallback: const ['Noto Sans TC', 'Microsoft JhengHei'],
-      textTheme: const TextTheme(
-        titleLarge: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        titleMedium: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-        bodyMedium: TextStyle(fontSize: 13.5),
-        bodySmall: TextStyle(fontSize: 12),
-        labelLarge: TextStyle(fontSize: 13),
+      textTheme: TextTheme(
+        titleLarge: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+            color: scheme.onSurface),
+        titleMedium: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurface),
+        bodyMedium: TextStyle(fontSize: 13, color: scheme.onSurface),
+        bodySmall:
+            TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+        labelLarge: TextStyle(fontSize: 13, color: scheme.onSurface),
       ),
       cardTheme: CardThemeData(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        color: scheme.surfaceContainer,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+        ),
+      ),
+      iconTheme: IconThemeData(color: scheme.onSurfaceVariant, size: 20),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: WidgetStatePropertyAll(scheme.onSurfaceVariant),
+          visualDensity: VisualDensity.compact,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          ),
+          textStyle: const WidgetStatePropertyAll(
+              TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          ),
+          textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 13)),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: scheme.surfaceContainerHighest,
+        selectedColor: scheme.primaryContainer,
+        side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        labelStyle: TextStyle(fontSize: 12, color: scheme.onSurface),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+        ),
+        textStyle: TextStyle(fontSize: 13, color: scheme.onSurface),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.surfaceContainerHighest,
       ),
       // Big title aligns with section titles below (12 padding + 4),
       // same position on every page.
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         titleSpacing: 16,
         leadingWidth: 48,
         centerTitle: false,
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleTextStyle: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+            color: scheme.onSurface),
+        iconTheme: IconThemeData(color: scheme.onSurfaceVariant, size: 20),
+        actionsIconTheme:
+            IconThemeData(color: scheme.onSurfaceVariant, size: 20),
       ),
       // Rounded rectangles everywhere, never pills/capsules.
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -236,12 +305,15 @@ class WmpApp extends StatelessWidget {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 62,
+        height: 60,
+        backgroundColor: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
         indicatorColor: scheme.primaryContainer,
         indicatorShape:
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
       ),
       navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: scheme.surfaceContainerLow,
         indicatorColor: scheme.primaryContainer,
         indicatorShape:
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
@@ -262,7 +334,18 @@ class WmpApp extends StatelessWidget {
                 : scheme.surfaceContainerHighest),
       ),
       dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        backgroundColor: scheme.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+        ),
+        titleTextStyle: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurface),
+        contentTextStyle:
+            TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         shape: RoundedRectangleBorder(
@@ -602,13 +685,19 @@ class MetaChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: scheme.outlineVariant, width: 0.6),
       ),
-      child: Text(text, style: const TextStyle(fontSize: 11)),
+      child: Text(text,
+          style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
+              color: scheme.onSurfaceVariant)),
     );
   }
 }
@@ -1508,7 +1597,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             maxLines: fullName ? null : 2,
                             overflow:
                                 fullName ? null : TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 13.5)),
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
                         const SizedBox(height: 8),
                         Wrap(
                             spacing: 6,
@@ -1863,7 +1952,32 @@ class HistoryPage extends StatelessWidget {
               ],
               const _SectionTitle('最近播放'),
               if (recent.isEmpty)
-                const Padding(padding: EdgeInsets.all(12), child: Text('尚無紀錄')),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 48, 12, 12),
+                  child: Column(children: [
+                    Icon(Icons.history,
+                        size: 36,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSurfaceVariant
+                            .withValues(alpha: 0.5)),
+                    const SizedBox(height: 12),
+                    Text('尚無紀錄',
+                        style: TextStyle(
+                            fontSize: 13,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant)),
+                    const SizedBox(height: 4),
+                    Text('播放過的影片會出現在這裡',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant
+                                .withValues(alpha: 0.7))),
+                  ]),
+                ),
               for (final p in recent) _historyTile(context, p),
             ],
           )),
@@ -1881,7 +1995,7 @@ class HistoryPage extends StatelessWidget {
         title: Text(path.split(Platform.pathSeparator).last,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13.5)),
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
         subtitle: subtitle == null
             ? null
             : Column(
@@ -1928,9 +2042,12 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
         child: Text(text,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
       );
 }
 
@@ -2356,7 +2473,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              title: Text(label, style: const TextStyle(fontSize: 13.5)),
+              title: Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
               trailing: Text(key,
                   style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
@@ -2449,7 +2566,7 @@ class _SettingsPageState extends State<SettingsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(text, style: const TextStyle(fontSize: 13.5)),
+              Text(text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
               const SizedBox(height: 14),
               ValueListenableBuilder<double?>(
                 valueListenable: progress,
@@ -2531,7 +2648,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 13.5)),
+            Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: control),
           ],
@@ -2545,7 +2662,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: SwitchListTile(
-        title: Text(title, style: const TextStyle(fontSize: 13.5)),
+        title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
         subtitle: unsupported
             ? const Text('原生引擎不支援', style: TextStyle(fontSize: 11.5))
             : null,
@@ -2561,7 +2678,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        title: Text(title, style: const TextStyle(fontSize: 13.5)),
+        title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2605,7 +2722,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontSize: 13.5)),
+                  Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
                   if (unsupported)
                     Text('原生引擎不支援',
                         style: TextStyle(

@@ -653,7 +653,7 @@ class _PlayerPageState extends State<PlayerPage> {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Colors.black54, Colors.transparent],
+                colors: [Color(0x99000000), Colors.transparent],
               ),
             ),
             child: Row(
@@ -712,9 +712,9 @@ class _PlayerPageState extends State<PlayerPage> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
               decoration: BoxDecoration(
-                color: const Color(0xC7101216),
+                color: const Color(0xD90E1116),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white24),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.7),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
