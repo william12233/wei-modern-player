@@ -14,6 +14,8 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'open_coordinator.dart';
+import 'open_request.dart';
 import 'player_page.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
@@ -33,17 +35,41 @@ Future<void> main(List<String> args) async {
       );
   MediaKit.ensureInitialized();
   final settings = await SettingsStore.load();
+  OpenCoordinator.instance.start();
+
+  // External open (Windows file association / Android VIEW-SEND) =
+  // player-only mode: straight to playback, no library, back/close
+  // exits to the source app. Icon launch has no items -> library.
+  var initialItems = const <OpenItem>[];
   if (Platform.isWindows) {
-    await windowManager.ensureInitialized();
-    await windowManager.setTitle('WMP');
-    await windowManager.setMinimumSize(const Size(720, 480));
-    if (settings.boolOf('alwaysOnTop', false)) {
-      await windowManager.setAlwaysOnTop(true);
+    initialItems = parseCommandLineArgs(args,
+        exists: (path) => File(path).existsSync());
+    if (settings.boolOf('singleInstance', true) &&
+        await SingleInstance.forwardIfRunning(initialItems)) {
+      // Handed to the running instance (library session plays it and
+      // back returns to the library; player-only session swaps the
+      // file and still exits on close). Exit before any window.
+      exit(0);
     }
+    await windowManager.ensureInitialized();
+    await Future.wait([
+      windowManager.setTitle('WMP'),
+      windowManager.setMinimumSize(const Size(720, 480)),
+      if (settings.boolOf('alwaysOnTop', false))
+        windowManager.setAlwaysOnTop(true),
+    ]);
+  } else if (Platform.isAndroid) {
+    initialItems = await OpenCoordinator.instance.initialAndroidItems();
   }
-  // Windows file association / "open with" passes the file path.
-  final initialFile = args.where((a) => File(a).existsSync()).firstOrNull;
-  runApp(WmpApp(settings: settings, initialFile: initialFile));
+  runApp(WmpApp(settings: settings, initialItems: initialItems));
+  if (Platform.isWindows && settings.boolOf('singleInstance', true)) {
+    await SingleInstance.startServer((items) async {
+      await windowManager.show();
+      await windowManager.restore();
+      await windowManager.focus();
+      OpenCoordinator.instance.emitExternal(items);
+    });
+  }
 }
 
 /// Back/forward navigation between pages: phone system back and mouse
@@ -114,12 +140,12 @@ Widget contentCap(Widget child) => Center(
     );
 
 class WmpApp extends StatelessWidget {
-  WmpApp({super.key, required this.settings, this.initialFile});
+  WmpApp({super.key, required this.settings, this.initialItems = const []});
 
   final _navigatorKey = GlobalKey<NavigatorState>();
 
   final SettingsStore settings;
-  final String? initialFile;
+  final List<OpenItem> initialItems;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +174,7 @@ class WmpApp extends StatelessWidget {
           },
           child: child!,
         ),
-        home: HomeShell(settings: settings, initialFile: initialFile),
+        home: HomeShell(settings: settings, initialItems: initialItems),
       ),
     );
   }
@@ -372,10 +398,12 @@ class WmpApp extends StatelessWidget {
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.settings, this.initialFile});
+  const HomeShell({super.key, required this.settings, this.initialItems = const []});
 
   final SettingsStore settings;
-  final String? initialFile;
+
+  /// Non-empty only for external opens: player-only mode.
+  final List<OpenItem> initialItems;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -457,6 +485,16 @@ class _VideoThumbState extends State<VideoThumb> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (isAudioSource(widget.path)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: Container(
+          color: scheme.surfaceContainerHighest,
+          child: const Center(
+              child: Icon(Icons.music_note_outlined, size: 22)),
+        ),
+      );
+    }
     return FutureBuilder<String?>(
       future: _future,
       builder: (_, snap) {
@@ -478,28 +516,61 @@ class _VideoThumbState extends State<VideoThumb> {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  StreamSubscription<List<OpenItem>>? _openSub;
+
+  bool get _playerOnly => widget.initialItems.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    final file = widget.initialFile;
-    if (file != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        widget.settings.addRecent(file);
-        Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => PlayerPage(
-            settings: widget.settings,
-            path: file,
-            title: file.split(Platform.pathSeparator).last,
-          ),
-        ));
-      });
+    // Hot requests forwarded to this (library) session: play in a
+    // pushed player page; back returns to the library. When a
+    // player page is already open it swaps the file itself, and a
+    // player-only session never reaches this listener as a push.
+    _openSub = OpenCoordinator.instance.requests.listen((items) {
+      if (!mounted || items.isEmpty || PlayerActivity.isActive) return;
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => PlayerPage(
+          settings: widget.settings,
+          path: items.first.source,
+          title: items.first.title,
+          items: items,
+        ),
+      ));
+    });
+  }
+
+  @override
+  void dispose() {
+    _openSub?.cancel();
+    super.dispose();
+  }
+
+  /// Player-only exit: Android finishes the player task (system
+  /// returns to the file manager/gallery), Windows closes cleanly.
+  /// Never falls through to the library.
+  Future<void> _exitPlayerOnly() async {
+    if (Platform.isAndroid) {
+      await OpenCoordinator.instance.finishPlayer();
+    } else if (Platform.isWindows) {
+      await windowManager.close();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_playerOnly) {
+      // Direct to playback: the library is not built at all, so
+      // there is no flash of it and no scan competing for IO.
+      final items = widget.initialItems;
+      return PlayerPage(
+        settings: widget.settings,
+        path: items.first.source,
+        title: items.first.title,
+        items: items,
+        onExit: _exitPlayerOnly,
+      );
+    }
     final narrow = widthClassOf(context) == WidthClass.compact;
     final pages = [
       LibraryPage(settings: widget.settings),
@@ -582,24 +653,8 @@ Widget settingsButton(BuildContext context, SettingsStore settings) {
   );
 }
 
-const _videoExts = {
-  'mp4',
-  'mkv',
-  'avi',
-  'mov',
-  'wmv',
-  'flv',
-  'webm',
-  'm4v',
-  'ts',
-  'm2ts',
-  'mpg',
-  'mpeg',
-  '3gp',
-  'rmvb',
-  'vob',
-  'ogv',
-};
+/// Video + audio: a main player scans and opens both.
+final _videoExts = mediaExtensions.toSet();
 
 class _FolderEntry {
   const _FolderEntry(this.dir, this.videos, this.totalBytes, this.sizes);
@@ -713,7 +768,8 @@ class MetaProbe {
   static final _failedAt = <String, DateTime>{};
   static bool _loaded = false;
   static int _active = 0;
-  static bool suspended = false;
+  static bool _suspended = false;
+  static bool get suspended => _suspended || PlayerActivity.isActive;
   static final List<void Function()> _waiters = [];
 
   /// Demuxer-only probing is cheap; two at a time keeps a slow file
@@ -770,6 +826,9 @@ class MetaProbe {
   static void ensureLoaded(SettingsStore settings) {
     if (_loaded) return;
     _loaded = true;
+    PlayerActivity.active.addListener(() {
+      if (!PlayerActivity.isActive) _wakeWaiters();
+    });
     _cache.addAll(decodeCache(settings.stringOf(_cacheKey, '')));
     for (final e in _cache.entries) {
       final path = e.key.split('|').first;
@@ -808,7 +867,7 @@ class MetaProbe {
   /// Pause probing while the player is open so it never competes
   /// with playback for decoder resources.
   static void setSuspended(bool value) {
-    suspended = value;
+    _suspended = value;
     if (!value) _wakeWaiters();
   }
 
@@ -1075,8 +1134,14 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) setState(() => _scanning = true);
     // Folder mode is the default: ask for media permission, then scan
     // the phone's folders automatically. No manual adding needed.
+    // Cold-start direct-to-player must not compete with scanning.
+    while (PlayerActivity.isActive) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
+    }
     if (Platform.isAndroid) {
-      await [Permission.videos, Permission.storage].request();
+      await [Permission.videos, Permission.audio, Permission.storage]
+          .request();
     }
     final roots = <String>[
       if (Platform.isAndroid) '/storage/emulated/0',
@@ -1188,7 +1253,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _openFile() async {
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: _videoExts.toList(),
+      allowedExtensions: mediaExtensions,
     );
     final path = files.firstOrNull?.path;
     if (path != null && mounted) _play(path);
@@ -1920,8 +1985,14 @@ class HistoryPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: settings,
       builder: (_, __) {
-        final recent =
-            settings.recentFiles.where((p) => File(p).existsSync()).toList();
+        // Local files must still exist; content:// and stream
+        // identities stay (re-resolved on tap, error shown if the
+        // grant is gone).
+        final recent = settings.recentFiles
+            .where((p) =>
+                classifySource(p) != OpenSourceKind.file ||
+                File(p).existsSync())
+            .toList();
         final resume = settings.resumePositions;
         final continuing = recent.where((p) => (resume[p] ?? 0) > 5).toList();
         return Scaffold(
@@ -2009,8 +2080,23 @@ class HistoryPage extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        leading: SizedBox(width: 144, height: 81, child: VideoThumb(path: path)),
-        title: Text(path.split(Platform.pathSeparator).last,
+        leading: SizedBox(
+            width: 144,
+            height: 81,
+            child: classifySource(path) == OpenSourceKind.file &&
+                    !isAudioSource(path)
+                ? VideoThumb(path: path)
+                : Container(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    child: Center(
+                        child: Icon(
+                            isAudioSource(path)
+                                ? Icons.music_note_outlined
+                                : Icons.movie_outlined,
+                            size: 22)))),
+        title: Text(titleForSource(path),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
@@ -2028,13 +2114,22 @@ class HistoryPage extends StatelessWidget {
                 ],
               ),
         onLongPress: () => settings.removeRecent(path),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => PlayerPage(
-            settings: settings,
-            path: path,
-            title: path.split(Platform.pathSeparator).last,
-          ),
-        )),
+        onTap: () async {
+          // History may hold content:// / stream identities; resolve
+          // them again (persisted grant / fd / copy) before playing.
+          final item = await OpenCoordinator.instance.prepare(
+              OpenItem(source: path, title: titleForSource(path),
+                  identity: path));
+          if (!context.mounted) return;
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => PlayerPage(
+              settings: settings,
+              path: item.source,
+              title: item.title,
+              items: [item],
+            ),
+          ));
+        },
       ),
     );
   }
@@ -2411,8 +2506,11 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('rememberPos', v)),
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
-        if (Platform.isAndroid)
+        if (Platform.isAndroid) ...[
+          _switchRow('背景播放（通知控制）', s.boolOf('backgroundPlay', true),
+              (v) => s.setBool('backgroundPlay', v)),
           _switchRow('子母畫面', s.boolOf('pip', true), (v) => s.setBool('pip', v)),
+        ],
         if (Platform.isWindows) ...[
           _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false), (v) {
             s.setBool('alwaysOnTop', v);
@@ -2420,6 +2518,34 @@ class _SettingsPageState extends State<SettingsPage> {
           }),
           _switchRow('拖放開啟檔案', s.boolOf('dragDrop', true),
               (v) => s.setBool('dragDrop', v)),
+          _switchRow('單一實例（點檔案不開新視窗）',
+              s.boolOf('singleInstance', true),
+              (v) => s.setBool('singleInstance', v)),
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              title: const Text('註冊檔案關聯',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+              subtitle: const Text('可攜版用：讓 Windows「開啟方式 / 預設應用程式」出現 WMP'),
+              trailing: const Icon(Icons.link_outlined, size: 20),
+              onTap: () => _registerAssociations(),
+            ),
+          ),
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              title: const Text('開啟 Windows 預設應用程式設定',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+              subtitle: const Text('在那裡把影音格式的預設播放器選成 WMP'),
+              trailing: const Icon(Icons.open_in_new_outlined, size: 20),
+              onTap: () => Process.start(
+                  'explorer.exe', ['ms-settings:defaultapps']),
+            ),
+          ),
         ],
       ];
 
@@ -2483,6 +2609,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ('畫質面板', 'Q'),
           ('靜音', 'M'),
           ('截圖', 'S'),
+          ('上一部 / 下一部', 'P / N'),
+          ('播放速度', '+ / -'),
           ('離開全螢幕', 'Esc'),
         ])
           Card(
@@ -2562,6 +2690,27 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ];
+
+  /// Portable build has no installer to write registry keys, so
+  /// register the same ProgIds/Capabilities under HKCU (no admin).
+  Future<void> _registerAssociations() async {
+    var ok = 0;
+    var failed = 0;
+    for (final cmd
+        in windowsAssociationRegCommands(Platform.resolvedExecutable)) {
+      final result = await Process.run('reg.exe', cmd);
+      if (result.exitCode == 0) {
+        ok++;
+      } else {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(failed == 0
+            ? '檔案關聯已註冊（$ok 項），到「預設應用程式」選 WMP 即可'
+            : '註冊完成 $ok 項，失敗 $failed 項')));
+  }
 
   Future<void> _checkUpdate(SettingsStore s) async {
     // Popup dialog with live status, never the bottom notification bar.

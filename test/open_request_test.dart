@@ -1,0 +1,207 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wei_modern_player/open_coordinator.dart';
+import 'package:wei_modern_player/open_request.dart';
+
+void main() {
+  group('command line parsing (Windows association / multi-select)', () {
+    bool exists(String p) => p.startsWith(r'C:\') || p.startsWith('/home/');
+
+    test('single file with spaces, quoted', () {
+      final items = parseCommandLineArgs(
+          [r'"C:\Users\a b\my movie.mkv"'], exists: exists);
+      expect(items, hasLength(1));
+      expect(items.single.source, r'C:\Users\a b\my movie.mkv');
+      expect(items.single.title, 'my movie.mkv');
+    });
+
+    test('multi-file becomes a queue in order, deduped', () {
+      final items = parseCommandLineArgs(
+          [r'C:\v\b.mp4', r'C:\v\a.mp4', r'C:\v\b.mp4'], exists: exists);
+      expect(items.map((e) => e.title), ['b.mp4', 'a.mp4']);
+    });
+
+    test('flags and missing files ignored, stream URL kept', () {
+      final items = parseCommandLineArgs(
+          ['--flag', r'D:\gone.mkv', 'https://example.com/x.m3u8'],
+          exists: exists);
+      expect(items, hasLength(1));
+      expect(items.single.kind, OpenSourceKind.network);
+    });
+
+    test('unlisted extension still opens when the file exists', () {
+      final items =
+          parseCommandLineArgs([r'C:\v\clip.xyz'], exists: exists);
+      expect(items, hasLength(1));
+    });
+  });
+
+  group('intent parsing (Android VIEW/SEND)', () {
+    test('VIEW content uri keeps identity + display name', () {
+      final items = parseIntentMap({
+        'action': 'android.intent.action.VIEW',
+        'uris': ['content://media/external/video/media/42'],
+        'mimeType': 'video/mp4',
+        'displayNames': {'content://media/external/video/media/42': '旅行.mp4'},
+        'sizes': {'content://media/external/video/media/42': 12345},
+      });
+      expect(items.single.kind, OpenSourceKind.contentUri);
+      expect(items.single.title, '旅行.mp4');
+      expect(items.single.resumeKey,
+          'content://media/external/video/media/42');
+      expect(items.single.sizeBytes, 12345);
+    });
+
+    test('SEND_MULTIPLE keeps order', () {
+      final items = parseIntentMap({
+        'action': 'android.intent.action.SEND_MULTIPLE',
+        'uris': ['content://a/1', 'content://a/2'],
+        'mimeType': 'video/*',
+      });
+      expect(items, hasLength(2));
+    });
+
+    test('SEND shared text with a stream link', () {
+      final items = parseIntentMap({
+        'action': 'android.intent.action.SEND',
+        'uris': <String>[],
+        'mimeType': 'text/plain',
+        'text': '看這個 https://example.com/live.m3u8。',
+      });
+      expect(items.single.source, 'https://example.com/live.m3u8');
+    });
+
+    test('launcher start is not an open request', () {
+      expect(
+          parseIntentMap({'action': 'android.intent.action.MAIN', 'uris': []}),
+          isEmpty);
+      expect(parseIntentMap(null), isEmpty);
+    });
+
+    test('file uri becomes a path', () {
+      final items = parseIntentMap({
+        'action': 'android.intent.action.VIEW',
+        'uris': ['file:///storage/emulated/0/Movies/a%20b.mkv'],
+      });
+      expect(items.single.source, '/storage/emulated/0/Movies/a b.mkv');
+    });
+  });
+
+  group('classification', () {
+    test('audio by extension and by mime', () {
+      expect(isAudioSource('/music/song.flac'), isTrue);
+      expect(isAudioSource('content://x/9', mimeType: 'audio/mpeg'), isTrue);
+      expect(isAudioSource('content://x/9', mimeType: 'video/mp4'), isFalse);
+      expect(isAudioSource('/v/movie.mkv'), isFalse);
+    });
+
+    test('title from url decodes percent-encoding', () {
+      expect(titleForSource('https://h/%E6%97%85%E8%A1%8C.mp4'), '旅行.mp4');
+    });
+  });
+
+  group('association lists stay in sync across platforms', () {
+    test('installer registers every extension + capabilities', () {
+      final iss = File('installer/wmp.iss').readAsStringSync();
+      for (final ext in mediaExtensions) {
+        expect(iss, contains('.$ext\\OpenWithProgids'),
+            reason: 'installer missing .$ext');
+        expect(iss, contains('FileAssociations"; ValueType: string; '
+            'ValueName: ".$ext"'),
+            reason: 'installer capabilities missing .$ext');
+      }
+      expect(iss, contains('RegisteredApplications'));
+      expect(iss, contains('WMP.Video'));
+      expect(iss, contains('WMP.Audio'));
+    });
+
+    test('android patch claims view/send for video+audio', () {
+      final patch = File('tool/patch_platforms.py').readAsStringSync();
+      for (final token in [
+        'android.intent.action.VIEW',
+        'android.intent.action.SEND',
+        'android.intent.action.SEND_MULTIPLE',
+        'video/*',
+        'audio/*',
+        'content',
+        'http',
+        'https',
+      ]) {
+        expect(patch, contains(token), reason: 'patch missing $token');
+      }
+    });
+
+    test('portable reg commands cover every extension', () {
+      final cmds = windowsAssociationRegCommands(r'C:\WMP\wei_modern_player.exe');
+      final joined = cmds.map((c) => c.join(' ')).join('\n');
+      for (final ext in mediaExtensions) {
+        expect(joined, contains('.$ext'));
+      }
+      expect(joined, contains('RegisteredApplications'));
+      expect(joined, contains(r'"C:\WMP\wei_modern_player.exe" "%1"'));
+    });
+  });
+  openModeTests();
+  singleInstanceTests();
+}
+
+void openModeTests() {
+  group('external open = player-only mode', () {
+    test('cold start from file manager: player only, back exits', () {
+      final mode = resolveOpenMode(
+          coldStartExternal: true, forwardedToPlayerOnly: false);
+      expect(mode, OpenMode.playerOnly);
+      expect(backActionFor(mode), PlayerBackAction.exitToSource);
+    });
+
+    test('icon launch: library', () {
+      final mode = resolveOpenMode(
+          coldStartExternal: false, forwardedToPlayerOnly: false);
+      expect(mode, OpenMode.library);
+      expect(backActionFor(mode), PlayerBackAction.backToLibrary);
+    });
+
+    test('forwarded to running library session: stays library', () {
+      final mode = resolveOpenMode(
+          coldStartExternal: false, forwardedToPlayerOnly: false);
+      expect(backActionFor(mode), PlayerBackAction.backToLibrary);
+    });
+
+    test('forwarded to player-only session: stays player-only', () {
+      final mode = resolveOpenMode(
+          coldStartExternal: false, forwardedToPlayerOnly: true);
+      expect(mode, OpenMode.playerOnly);
+      expect(backActionFor(mode), PlayerBackAction.exitToSource);
+    });
+  });
+}
+
+void singleInstanceTests() {
+  group('single-instance forwarding message', () {
+    test('round trip preserves items and identity', () {
+      const items = [
+        OpenItem(source: r'C:\a b\movie.mkv', title: 'movie.mkv'),
+        OpenItem(
+            source: 'https://example.com/live.m3u8', title: 'live.m3u8'),
+      ];
+      final decoded = SingleInstance.decodeMessage(
+          SingleInstance.encodeMessage('tok123', items), 'tok123');
+      expect(decoded, hasLength(2));
+      expect(decoded!.first.source, r'C:\a b\movie.mkv');
+    });
+
+    test('wrong token rejected', () {
+      final line = SingleInstance.encodeMessage(
+          'tok123', const [OpenItem(source: '/x.mp4', title: 'x.mp4')]);
+      expect(SingleInstance.decodeMessage(line, 'other'), isNull);
+      expect(SingleInstance.decodeMessage('not json', 'tok123'), isNull);
+    });
+
+    test('empty forward means bring to front', () {
+      final decoded = SingleInstance.decodeMessage(
+          SingleInstance.encodeMessage('tok123', const []), 'tok123');
+      expect(decoded, isEmpty);
+    });
+  });
+}

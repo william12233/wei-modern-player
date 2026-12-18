@@ -1,0 +1,95 @@
+# 外部開啟與預設播放器（主力播放器行為）
+
+目標：Windows + Android 都能當主力播放器。從檔案管理點影片就是
+「只打開播放器」，從圖標開啟才進媒體庫。
+
+## 行為矩陣（使用者定案 2026-12-18）
+
+| 情境 | 行為 | 返回 / 關閉 |
+| --- | --- | --- |
+| Android 第三方檔案應用 / 相簿點 mp4（VIEW content://） | PlayerActivity 直接播放，不顯示媒體庫 | 返回/叉叉 finish 播放器 task，回到來源應用原頁面 |
+| Android 分享影片/串流連結到 WMP（SEND / SEND_MULTIPLE） | 同上，多檔成佇列 | 同上 |
+| Android WMP 媒體庫在背景，再從檔案應用點影片 | 播放器開在獨立 task，媒體庫工作階段原封不動留在背景 | 返回回到來源應用；媒體庫還在，不被吃掉 |
+| Android 播放器模式中再點另一個影片 | 同一 PlayerActivity onNewIntent 換片 | 返回仍回來源應用 |
+| Android 點圖標 | 媒體庫（唯一入口） | 一般返回 |
+| Windows 檔案總管雙擊影片（WMP 未開） | 直接播放，不閃媒體庫、不先掃描 | 關閉視窗乾淨退出，不落入媒體庫 |
+| Windows WMP 已開（媒體庫模式）再雙擊影片 | 單一實例轉交：原視窗播放，不開新視窗 | 返回回媒體庫（那是使用者自己的工作階段） |
+| Windows 播放器模式中再雙擊影片 | 轉交換片，仍是播放器模式 | 關閉乾淨退出 |
+| Windows 多選多檔開啟 | 成播放佇列依序播 | 同上依模式 |
+
+決策邏輯是純函式 `resolveOpenMode` / `backActionFor`
+（lib/open_request.dart），有單元測試。
+
+## Android 實作與取捨
+
+- **PlayerActivity 獨立 task**：`launchMode=singleTop`、
+  `taskAffinity=com.wei.modernplayer.player`、
+  `excludeFromRecents=true`、`autoRemoveFromRecents=true`。
+  VIEW/SEND/SEND_MULTIPLE intent-filter 全掛在它身上；
+  MainActivity 只留 MAIN/LAUNCHER。返回呼叫
+  `finishAndRemoveTask()`，系統回到來源應用。
+  取捨：播放器 task 不出現在「最近使用」；背景播放時靠通知回來。
+  好處：媒體庫在背景也不受影響，關閉播放必回來源。
+- **intent-filter**：content/file 的 video/*、audio/*、
+  application/x-matroska；http/https 的 video/*、audio/* 與常見
+  串流副檔名 pathPattern（mp4/mkv/webm/mov/m3u8/mpd/ts/mp3/flac/
+  m4a/aac/ogg/opus）；SEND video/audio/text（文字中抽串流連結，
+  無連結不動作）、SEND_MULTIPLE video/audio。
+- **content:// 解析順序**（MainActivity.prepareContent）：
+  1. MediaStore `_data` 真實路徑（可讀才用）；
+  2. `openFileDescriptor` detach 後 `fd://` 餵 libmpv（不複製、
+     可 seek）；
+  3. 播放失敗自動改複製到 cache 再播（有進度），錯誤畫面也有
+     「複製檔案後播放」手動鈕。不可假裝成功。
+  授權可持久化時 `takePersistableUriPermission`，續播/紀錄以原始
+  content:// 為 identity，fd/cache 路徑不進紀錄。
+- **背景播放**：MediaSession + 前景服務（mediaPlayback 型別）+
+  通知控制（上一部/播放暫停/下一部）、音訊焦點（失去暫停、
+  duck 降音量）、離開自動 PiP。設定「背景播放」可關，關了切背景
+  就暫停。
+
+## Windows 實作
+
+- **安裝版**：Inno Setup 註冊 27 個影片 + 23 個音訊副檔名：
+  WMP.Video / WMP.Audio ProgId、OpenWithProgids、
+  `Software\WMP\Capabilities\FileAssociations` +
+  `RegisteredApplications`，Windows 設定「預設應用程式」可選 WMP。
+- **可攜版**：設定 →「註冊檔案關聯」寫同一組鍵到 HKCU（免管理員），
+  「開啟 Windows 預設應用程式設定」直達選預設。
+  注意：Windows 不允許程式自己設成預設，最後一步必須使用者在
+  系統設定選，這是系統限制不是未實作。
+- **單一實例**：loopback socket + 同使用者 token 檔案轉交參數，
+  第二次啟動在開視窗前退出；含空格路徑、多檔佇列、串流 URL。
+  設定可關。殘留狀態檔（當機）連不上會自動接管。
+- **冷啟動直達播放**：參數在 runApp 前解析，媒體庫不建立、
+  掃描與探測在播放器開啟期間暫停，不搶首幀 IO。
+
+## 效能
+
+- 冷啟動：設定載入後才分流；Windows 視窗設定並行 await；
+  外部開啟不建媒體庫、不掃描、不探測。
+- 列表：GridView/ListView.builder 懶建構；縮圖併發 4、探測併發 2
+  且播放中暫停（既有機制，現由 PlayerActivity 統一觸發）。
+- 開片：維持 open-first 順序與 Android 零拷貝預設，不動已確認路徑。
+
+## 需真機驗證（未驗證前不宣稱完成）
+
+Android（S23 Ultra）：
+1. 第三方檔案應用點 mp4 → 直接播放（無媒體庫閃現）→ 返回 →
+   回到該檔案應用原資料夾頁面。
+2. 相簿點影片、瀏覽器分享串流連結、聊天分享影片到 WMP 各一次。
+3. WMP 先開媒體庫切背景 → 檔案應用點影片 → 返回回檔案應用 →
+   再點 WMP 圖標，媒體庫還在原頁。
+4. 播放中按 Home：背景續播 + 通知可暫停/下一部；點通知回播放器。
+5. content:// 大檔（>2GB）播放與 seek（fd 路徑）；若失敗應自動
+   複製後播放並顯示進度。
+6. 點圖標正常進媒體庫；媒體庫內播放返回回媒體庫。
+
+Windows：
+1. 安裝版：設定 → 預設應用程式能選 WMP；設好後雙擊 mkv/mp4/flac
+   直接播放，關閉乾淨退出、不出現媒體庫。
+2. WMP 媒體庫開著再雙擊影片：原視窗播放、返回回媒體庫。
+3. 播放器模式中再雙擊另一檔：換片不開新視窗，關閉退出。
+4. 多選 3 個檔案開啟：佇列依序、上一部/下一部可用。
+5. 含空格與中文路徑雙擊開啟。
+6. 可攜版：設定註冊關聯後「開啟方式」出現 WMP。

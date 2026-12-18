@@ -1,0 +1,298 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'open_request.dart';
+
+/// Bridges every "open this" entry point into one stream:
+/// - Android VIEW/SEND intents (cold start via getInitialOpenRequest,
+///   hot start via onOpenRequest from MainActivity.onNewIntent),
+/// - Windows single-instance forwarding (a second launch sends its
+///   file arguments to the running instance over a loopback socket
+///   and exits, so double-clicking a file never opens a 2nd window),
+/// - media-session / notification / audio-focus commands (Android).
+///
+/// content:// items are prepared through the native resolver
+/// (real path -> fd:// -> cache copy). Preparation failure surfaces
+/// as an item with the original URI so the player shows a real error
+/// with a retry/copy fallback instead of silently doing nothing.
+class OpenCoordinator {
+  OpenCoordinator._();
+  static final OpenCoordinator instance = OpenCoordinator._();
+
+  static const _channel = MethodChannel('wmp/open');
+  static const _progressChannel = EventChannel('wmp/open_progress');
+
+  final _requests = StreamController<List<OpenItem>>.broadcast();
+  final _mediaControls = StreamController<String>.broadcast();
+  final _copyProgress =
+      StreamController<({int copied, int? total})>.broadcast();
+
+  /// Hot open requests (already prepared for the engine).
+  Stream<List<OpenItem>> get requests => _requests.stream;
+
+  /// play / pause / next / prev / seek:ms / duck / unduck /
+  /// pauseTransient from notification, media session, audio focus.
+  Stream<String> get mediaControls => _mediaControls.stream;
+
+  /// Cache-copy progress while a content:// fallback copy runs.
+  Stream<({int copied, int? total})> get copyProgress =>
+      _copyProgress.stream;
+
+  bool _started = false;
+
+  /// Items forwarded from a second Windows launch.
+  void emitExternal(List<OpenItem> items) {
+    if (items.isNotEmpty) _requests.add(items);
+  }
+
+  void start() {
+    if (_started) return;
+    _started = true;
+    if (Platform.isAndroid) {
+      _channel.setMethodCallHandler((call) async {
+        switch (call.method) {
+          case 'onOpenRequest':
+            final items = parseIntentMap(
+                (call.arguments as Map?)?.cast<Object?, Object?>());
+            if (items.isNotEmpty) {
+              _requests.add(await prepareAll(items));
+            }
+          case 'mediaControl':
+            final cmd = call.arguments as String?;
+            if (cmd != null) _mediaControls.add(cmd);
+        }
+        return null;
+      });
+      _progressChannel.receiveBroadcastStream().listen((event) {
+        if (event is Map) {
+          _copyProgress.add((
+            copied: (event['copied'] as num?)?.toInt() ?? 0,
+            total: (event['total'] as num?)?.toInt(),
+          ));
+        }
+      }, onError: (_) {});
+    }
+  }
+
+  /// Cold-start intent items (Android), [] for a normal launch.
+  Future<List<OpenItem>> initialAndroidItems() async {
+    if (!Platform.isAndroid) return const [];
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<Object?, Object?>>('getInitialOpenRequest')
+          .timeout(const Duration(seconds: 3));
+      final items = parseIntentMap(raw);
+      return await prepareAll(items);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<OpenItem>> prepareAll(List<OpenItem> items) async {
+    final prepared = <OpenItem>[];
+    for (final item in items) {
+      prepared.add(await prepare(item));
+    }
+    return prepared;
+  }
+
+  /// Resolve one item to something the engine can open. With
+  /// [copy] the native side skips fd:// and copies to cache — the
+  /// fallback when fd playback fails.
+  Future<OpenItem> prepare(OpenItem item, {bool copy = false}) async {
+    final identity = item.identity ?? item.source;
+    if (!Platform.isAndroid ||
+        classifySource(identity) != OpenSourceKind.contentUri) {
+      return item;
+    }
+    try {
+      final result = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'prepareContent',
+        {'uri': identity, 'mode': copy ? 'copy' : 'auto'},
+      ).timeout(copy
+          ? const Duration(minutes: 10)
+          : const Duration(seconds: 10));
+      final source = result?['source'] as String?;
+      if (source != null && source.isNotEmpty) {
+        return item.copyWith(source: source);
+      }
+    } catch (_) {
+      // Fall through: player shows the error with retry options.
+    }
+    return item;
+  }
+
+  // ---- Android media session / notification ----
+
+  Future<void> updateMediaSession({
+    required String title,
+    required bool playing,
+    required Duration position,
+    required Duration duration,
+    required bool hasNext,
+    required bool hasPrev,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('updateMediaSession', {
+        'title': title,
+        'playing': playing,
+        'positionMs': position.inMilliseconds,
+        'durationMs': duration.inMilliseconds,
+        'hasNext': hasNext,
+        'hasPrev': hasPrev,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> stopMediaSession() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('stopMediaSession');
+    } catch (_) {}
+  }
+
+  /// Player-only mode exit (Android): finish the player activity
+  /// and remove its task so the system returns to the source app
+  /// (file manager / gallery) exactly where the user left it.
+  Future<void> finishPlayer() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('finish');
+    } catch (_) {
+      await SystemNavigator.pop();
+    }
+  }
+
+  Future<void> requestNotificationPermission() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('requestNotificationPermission');
+    } catch (_) {}
+  }
+}
+
+/// Windows single-instance forwarding.
+///
+/// First instance binds a loopback socket and publishes {port, token}
+/// in the temp folder. A later launch connects, sends its open items
+/// as one JSON line, waits for the ack and exits before creating a
+/// window. The token (only readable by the same user) keeps other
+/// local processes from injecting file paths. A stale file from a
+/// crashed instance simply fails to connect and is taken over.
+class SingleInstance {
+  static File get _stateFile =>
+      File('${Directory.systemTemp.path}/wmp_instance.json');
+
+  static String encodeMessage(String token, List<OpenItem> items) =>
+      jsonEncode({
+        'token': token,
+        'items': [for (final i in items) i.toJson()],
+      });
+
+  /// Returns items when [line] carries [token], else null.
+  static List<OpenItem>? decodeMessage(String line, String token) {
+    try {
+      final raw = jsonDecode(line);
+      if (raw is! Map || raw['token'] != token) return null;
+      final items = <OpenItem>[];
+      final list = raw['items'];
+      if (list is List) {
+        for (final e in list) {
+          final item = OpenItem.fromJson(e);
+          if (item != null) items.add(item);
+        }
+      }
+      return items;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Try to hand [items] to a running instance. True = forwarded,
+  /// this process should exit. Empty items still forwards (bring the
+  /// running window to front instead of opening a second one).
+  static Future<bool> forwardIfRunning(List<OpenItem> items) async {
+    try {
+      if (!_stateFile.existsSync()) return false;
+      final state = jsonDecode(await _stateFile.readAsString());
+      if (state is! Map) return false;
+      final port = (state['port'] as num?)?.toInt();
+      final token = state['token'] as String?;
+      if (port == null || token == null) return false;
+      final socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        port,
+        timeout: const Duration(milliseconds: 400),
+      );
+      socket.writeln(encodeMessage(token, items));
+      await socket.flush();
+      final ack = await socket
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .first
+          .timeout(const Duration(seconds: 2));
+      await socket.close();
+      return ack.trim() == 'ok';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Become the running instance. [onForwarded] receives items from
+  /// later launches (empty list = just bring window to front).
+  static Future<void> startServer(
+      void Function(List<OpenItem> items) onForwarded) async {
+    final token = List.generate(
+            24, (_) => math.Random.secure().nextInt(16).toRadixString(16))
+        .join();
+    final server =
+        await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    await _stateFile.writeAsString(
+        jsonEncode({'port': server.port, 'token': token, 'pid': pid}));
+    server.listen((socket) {
+      socket
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .first
+          .then((line) async {
+        final items = decodeMessage(line, token);
+        if (items != null) {
+          onForwarded(items);
+          socket.writeln('ok');
+          await socket.flush();
+        }
+        await socket.close();
+      }).catchError((_) async {
+        try {
+          await socket.close();
+        } catch (_) {}
+      });
+    });
+  }
+}
+
+/// Whether a player page is currently open. The library defers its
+/// scan and metadata probing while this is true, so cold-start
+/// direct-to-player never competes with library IO for the first
+/// frame, and probing never fights playback for decoder resources.
+class PlayerActivity {
+  static int _count = 0;
+  static final ValueNotifier<bool> active = ValueNotifier(false);
+  static bool get isActive => _count > 0;
+  static void enter() {
+    _count++;
+    active.value = true;
+  }
+
+  static void exit() {
+    if (_count > 0) _count--;
+    active.value = _count > 0;
+  }
+}

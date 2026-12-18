@@ -4,12 +4,18 @@
 Run by CI after `flutter create --platforms=android,windows .`:
 - Android: applicationId, arm64-v8a only, release signing from
   android/key.properties (written by CI from secrets), install/media
-  permissions for in-app updates and library scanning.
-- Windows: product name.
+  permissions, VIEW/SEND intent-filters so other apps (file managers,
+  gallery, browsers, chat share sheets) can open media in WMP, a
+  custom MainActivity that resolves content:// URIs (real path ->
+  fd:// -> cache copy fallback), and a media-session + foreground
+  service for background playback notification controls.
+- Windows: product name, discrete-GPU exports. File associations are
+  registered by installer/wmp.iss (installed) or from Settings
+  (portable, HKCU); single-instance forwarding lives in Dart.
 
-Signing rule (overlay updates): stable AND preview builds are signed with
-the same formal keystore. Only local `flutter run` debug builds use the
-debug key, and those cannot overlay a formally signed build.
+Signing rule (overlay updates): stable AND preview builds are signed
+with the same formal keystore. Only local `flutter run` debug builds
+use the debug key, and those cannot overlay a formally signed build.
 """
 import pathlib
 import re
@@ -17,6 +23,665 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP_ID = "com.wei.modernplayer"
+
+# Keep in sync with lib/open_request.dart (a unit test cross-checks
+# the installer and this file against the Dart lists).
+VIDEO_EXTS = [
+    "mp4", "mkv", "avi", "mov", "webm", "ts", "m2ts", "mts", "wmv",
+    "flv", "mpg", "mpeg", "m4v", "3gp", "3g2", "rmvb", "rm", "vob",
+    "ogv", "f4v", "asf", "divx", "m2v", "mp2", "mpv", "qt", "amv", "mxf",
+]
+AUDIO_EXTS = [
+    "mp3", "flac", "wav", "aac", "ogg", "oga", "opus", "m4a", "wma",
+    "ape", "aif", "aiff", "mid", "midi", "mka", "ac3", "dts", "eac3",
+    "mp2a", "ra", "wv", "tta", "dsf", "dff",
+]
+
+
+def _intent_filters() -> str:
+    """VIEW/SEND filters. Separate <intent-filter> per scheme+mime
+    pair: Android merges <data> attributes within one filter, so a
+    combined filter would claim unintended combinations."""
+    def view(schemes, mime=None, patterns=None):
+        lines = [
+            '            <intent-filter>',
+            '                <action android:name="android.intent.action.VIEW" />',
+            '                <category android:name="android.intent.category.DEFAULT" />',
+            '                <category android:name="android.intent.category.BROWSABLE" />',
+        ]
+        for scheme in schemes:
+            if mime:
+                lines.append(
+                    f'                <data android:scheme="{scheme}" '
+                    f'android:mimeType="{mime}" />')
+            elif patterns:
+                for ext in patterns:
+                    lines.append(
+                        f'                <data android:scheme="{scheme}" '
+                        f'android:host="*" '
+                        f'android:pathPattern=".*\\.{ext}" />')
+            else:
+                lines.append(
+                    f'                <data android:scheme="{scheme}" />')
+        lines.append('            </intent-filter>')
+        return "\n".join(lines)
+
+    def send(action, mime):
+        return "\n".join([
+            '            <intent-filter>',
+            f'                <action android:name="{action}" />',
+            '                <category android:name="android.intent.category.DEFAULT" />',
+            f'                <data android:mimeType="{mime}" />',
+            '            </intent-filter>',
+        ])
+
+    stream_exts = ["mp4", "mkv", "webm", "mov", "m3u8", "mpd", "ts",
+                   "mp3", "flac", "m4a", "aac", "ogg", "opus"]
+    filters = [
+        view(["content", "file"], "video/*"),
+        view(["content", "file"], "audio/*"),
+        view(["content"], "application/x-matroska"),
+        view(["http", "https"], "video/*"),
+        view(["http", "https"], "audio/*"),
+        view(["http", "https"], patterns=stream_exts),
+        send("android.intent.action.SEND", "video/*"),
+        send("android.intent.action.SEND", "audio/*"),
+        # Browser/chat "share link": Dart extracts the stream URL and
+        # ignores plain text without one.
+        send("android.intent.action.SEND", "text/plain"),
+        send("android.intent.action.SEND_MULTIPLE", "video/*"),
+        send("android.intent.action.SEND_MULTIPLE", "audio/*"),
+    ]
+    return "\n" + "\n".join(filters) + "\n        "
+
+
+MAIN_ACTIVITY_KOTLIN = r'''
+package __PACKAGE__
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * WMP main activity (generated by tool/patch_platforms.py).
+ *
+ * - Other apps open media here via VIEW / SEND / SEND_MULTIPLE
+ *   (intent-filters in the manifest). Cold start: Dart asks for
+ *   getInitialOpenRequest once. Hot start: onNewIntent pushes
+ *   onOpenRequest (launchMode singleTop, so no second activity).
+ * - content:// resolution for libmpv, in order:
+ *   1. real filesystem path (MediaStore _data) when readable;
+ *   2. fd://<detached fd> from openFileDescriptor (no copy, seekable
+ *      for regular files; ownership passes to libmpv);
+ *   3. explicit copy to cache (mode=copy) — Dart falls back to this
+ *      automatically if fd playback errors, with progress events.
+ * - Media session + foreground-service notification for background
+ *   playback controls; audio-focus loss pauses/ducks via Dart.
+ */
+open class MainActivity : FlutterActivity() {
+    private var openChannel: MethodChannel? = null
+    private var progressSink: EventChannel.EventSink? = null
+    private var initialRequest: Map<String, Any?>? = null
+    private var mediaSession: MediaSession? = null
+    private var receiverRegistered = false
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val mediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val cmd = intent.getStringExtra("cmd") ?: return
+            openChannel?.invokeMethod("mediaControl", cmd)
+        }
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        openChannel = MethodChannel(messenger, "wmp/open").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialOpenRequest" -> {
+                        result.success(initialRequest)
+                        initialRequest = null
+                    }
+                    "prepareContent" -> {
+                        val uri = call.argument<String>("uri")
+                        val mode = call.argument<String>("mode") ?: "auto"
+                        if (uri == null) {
+                            result.error("bad_args", "uri missing", null)
+                        } else {
+                            prepareContent(uri, mode, result)
+                        }
+                    }
+                    "updateMediaSession" -> {
+                        updateMediaSession(call.arguments as? Map<*, *>)
+                        result.success(null)
+                    }
+                    "stopMediaSession" -> {
+                        stopMediaSession()
+                        result.success(null)
+                    }
+                    "finish" -> {
+                        // Player-only mode: remove the whole player
+                        // task so Android returns to the source app.
+                        finishAndRemoveTask()
+                        result.success(null)
+                    }
+                    "requestNotificationPermission" -> {
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestPermissions(
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                1002
+                            )
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        EventChannel(messenger, "wmp/open_progress").setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(args: Any?, sink: EventChannel.EventSink) {
+                    progressSink = sink
+                }
+                override fun onCancel(args: Any?) {
+                    progressSink = null
+                }
+            }
+        )
+        initialRequest = intentToMap(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val map = intentToMap(intent)
+        val uris = map["uris"] as? List<*>
+        val text = map["text"] as? String
+        if ((uris != null && uris.isNotEmpty()) || !text.isNullOrEmpty()) {
+            openChannel?.invokeMethod("onOpenRequest", map)
+        }
+    }
+
+    override fun onDestroy() {
+        if (receiverRegistered) {
+            try { unregisterReceiver(mediaReceiver) } catch (_: Exception) {}
+            receiverRegistered = false
+        }
+        mediaSession?.release()
+        mediaSession = null
+        super.onDestroy()
+    }
+
+    // ---- intent -> Dart map ----
+
+    private fun intentToMap(intent: Intent?): Map<String, Any?> {
+        if (intent == null) return emptyMap()
+        val uris = mutableListOf<String>()
+        intent.data?.let { uris.add(it.toString()) }
+        val clip = intent.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let {
+                    val s = it.toString()
+                    if (!uris.contains(s)) uris.add(s)
+                }
+            }
+        }
+        @Suppress("DEPRECATION")
+        val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        stream?.let {
+            val s = it.toString()
+            if (!uris.contains(s)) uris.add(s)
+        }
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            @Suppress("DEPRECATION")
+            val list: ArrayList<Uri>? = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableArrayListExtra(
+                    Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            list?.forEach {
+                val s = it.toString()
+                if (!uris.contains(s)) uris.add(s)
+            }
+        }
+        // Persist read permission when the sender granted it, so
+        // resume/history can reopen the same content:// later.
+        val flags = intent.flags
+        if (flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0) {
+            for (s in uris) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        Uri.parse(s), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {
+                    // Not persistable (most VIEW grants): the fd/copy
+                    // path below still works for this session.
+                }
+            }
+        }
+        val names = mutableMapOf<String, String>()
+        val sizes = mutableMapOf<String, Long>()
+        for (s in uris) {
+            if (!s.startsWith("content://")) continue
+            queryNameSize(Uri.parse(s))?.let { (name, size) ->
+                if (name != null) names[s] = name
+                if (size != null) sizes[s] = size
+            }
+        }
+        return mapOf(
+            "action" to intent.action,
+            "uris" to uris,
+            "mimeType" to intent.type,
+            "displayNames" to names,
+            "sizes" to sizes,
+            "text" to intent.getStringExtra(Intent.EXTRA_TEXT)
+        )
+    }
+
+    private fun queryNameSize(uri: Uri): Pair<String?, Long?>? {
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null, null, null
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                val name = if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                    cursor.getString(nameIdx)
+                } else null
+                val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                    cursor.getLong(sizeIdx)
+                } else null
+                name to size
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // ---- content:// preparation ----
+
+    private fun prepareContent(
+        uriString: String,
+        mode: String,
+        result: MethodChannel.Result
+    ) {
+        val uri = Uri.parse(uriString)
+        if (mode == "copy") {
+            copyToCache(uri, result)
+            return
+        }
+        // 1) Real path, when the provider exposes one we can read.
+        try {
+            contentResolver.query(
+                uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    if (idx >= 0 && !cursor.isNull(idx)) {
+                        val path = cursor.getString(idx)
+                        if (path != null && File(path).canRead()) {
+                            result.success(
+                                mapOf("kind" to "file", "source" to path))
+                            return
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Fall through to fd.
+        }
+        // 2) Detached fd for libmpv (fd://). No copy, seekable.
+        try {
+            val pfd = contentResolver.openFileDescriptor(uri, "r")
+            if (pfd != null) {
+                val fd = pfd.detachFd()
+                result.success(mapOf("kind" to "fd", "source" to "fd://$fd"))
+                return
+            }
+        } catch (_: Exception) {
+            // Fall through to copy.
+        }
+        // 3) Last resort: copy.
+        copyToCache(uri, result)
+    }
+
+    private fun copyToCache(uri: Uri, result: MethodChannel.Result) {
+        Thread {
+            try {
+                val (name, size) = queryNameSize(uri) ?: (null to null)
+                val safeName = (name ?: "media")
+                    .replace(Regex("[^A-Za-z0-9._\\-\\u4e00-\\u9fff]"), "_")
+                val dir = File(cacheDir, "incoming").apply { mkdirs() }
+                val dest = File(dir, safeName)
+                if (dest.exists() && size != null && dest.length() == size) {
+                    mainHandler.post {
+                        result.success(
+                            mapOf("kind" to "file", "source" to dest.absolutePath))
+                    }
+                    return@Thread
+                }
+                val input = contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("無法開啟來源")
+                var copied = 0L
+                input.use { ins ->
+                    FileOutputStream(dest).use { out ->
+                        val buffer = ByteArray(1024 * 1024)
+                        while (true) {
+                            val read = ins.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            copied += read
+                            val snapshot = copied
+                            mainHandler.post {
+                                progressSink?.success(
+                                    mapOf("copied" to snapshot, "total" to size))
+                            }
+                        }
+                    }
+                }
+                mainHandler.post {
+                    result.success(
+                        mapOf("kind" to "file", "source" to dest.absolutePath))
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    result.error("copy_failed", e.message, null)
+                }
+            }
+        }.start()
+    }
+
+    // ---- media session / notification / audio focus ----
+
+    private fun ensureMediaSession(): MediaSession {
+        mediaSession?.let { return it }
+        val session = MediaSession(this, "WMP")
+        session.setCallback(object : MediaSession.Callback() {
+            override fun onPlay() { openChannel?.invokeMethod("mediaControl", "play") }
+            override fun onPause() { openChannel?.invokeMethod("mediaControl", "pause") }
+            override fun onSkipToNext() { openChannel?.invokeMethod("mediaControl", "next") }
+            override fun onSkipToPrevious() { openChannel?.invokeMethod("mediaControl", "prev") }
+            override fun onSeekTo(pos: Long) {
+                openChannel?.invokeMethod("mediaControl", "seek:$pos")
+            }
+            override fun onStop() { openChannel?.invokeMethod("mediaControl", "pause") }
+        })
+        session.isActive = true
+        mediaSession = session
+        if (!receiverRegistered) {
+            val filter = IntentFilter("wmp.MEDIA_ACTION")
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(mediaReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(mediaReceiver, filter)
+            }
+            receiverRegistered = true
+        }
+        return session
+    }
+
+    private fun actionIntent(cmd: String, requestCode: Int): PendingIntent {
+        val intent = Intent("wmp.MEDIA_ACTION").apply {
+            setPackage(packageName)
+            putExtra("cmd", cmd)
+        }
+        return PendingIntent.getBroadcast(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun updateMediaSession(args: Map<*, *>?) {
+        if (args == null) return
+        val title = args["title"] as? String ?: "WMP"
+        val playing = args["playing"] as? Boolean ?: false
+        val positionMs = (args["positionMs"] as? Number)?.toLong() ?: 0L
+        val durationMs = (args["durationMs"] as? Number)?.toLong() ?: 0L
+        val hasNext = args["hasNext"] as? Boolean ?: false
+        val hasPrev = args["hasPrev"] as? Boolean ?: false
+        val session = ensureMediaSession()
+        session.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+                .build()
+        )
+        val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_SEEK_TO or
+            (if (hasNext) PlaybackState.ACTION_SKIP_TO_NEXT else 0L) or
+            (if (hasPrev) PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0L)
+        session.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(actions)
+                .setState(
+                    if (playing) PlaybackState.STATE_PLAYING
+                    else PlaybackState.STATE_PAUSED,
+                    positionMs, if (playing) 1.0f else 0.0f
+                )
+                .build()
+        )
+        if (playing) requestAudioFocus()
+
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "wmp_playback", "播放控制",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+        }
+        val contentIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, this@MainActivity.javaClass).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, "wmp_playback")
+        } else {
+            @Suppress("DEPRECATION") Notification.Builder(this)
+        }
+        builder
+            .setContentTitle(title)
+            .setContentText(if (playing) "播放中" else "已暫停")
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentIntent(contentIntent)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(playing)
+        var actionCount = 0
+        if (hasPrev) {
+            builder.addAction(
+                android.R.drawable.ic_media_previous, "上一部",
+                actionIntent("prev", 1))
+            actionCount++
+        }
+        builder.addAction(
+            if (playing) android.R.drawable.ic_media_pause
+            else android.R.drawable.ic_media_play,
+            if (playing) "暫停" else "播放",
+            actionIntent(if (playing) "pause" else "play", 2))
+        actionCount++
+        if (hasNext) {
+            builder.addAction(
+                android.R.drawable.ic_media_next, "下一部",
+                actionIntent("next", 3))
+            actionCount++
+        }
+        builder.setStyle(
+            Notification.MediaStyle()
+                .setMediaSession(session.sessionToken)
+                .setShowActionsInCompactView(
+                    *IntArray(actionCount) { it })
+        )
+        val notification = builder.build()
+        PlaybackService.pendingNotification = notification
+        val serviceIntent = Intent(this, PlaybackService::class.java)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } catch (_: Exception) {
+            // Foreground-service start can be refused from background
+            // on newer Android; the notification still shows.
+            manager.notify(1001, notification)
+        }
+    }
+
+    private fun stopMediaSession() {
+        try { stopService(Intent(this, PlaybackService::class.java)) }
+        catch (_: Exception) {}
+        getSystemService(NotificationManager::class.java).cancel(1001)
+        mediaSession?.isActive = false
+        abandonAudioFocus()
+    }
+
+    private fun requestAudioFocus() {
+        val manager = getSystemService(AudioManager::class.java) ?: return
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS ->
+                    openChannel?.invokeMethod("mediaControl", "pause")
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
+                    openChannel?.invokeMethod("mediaControl", "pauseTransient")
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+                    openChannel?.invokeMethod("mediaControl", "duck")
+                AudioManager.AUDIOFOCUS_GAIN ->
+                    openChannel?.invokeMethod("mediaControl", "unduck")
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            val request = AudioFocusRequest.Builder(
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener(listener)
+                .build()
+            audioFocusRequest = request
+            manager.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            manager.requestAudioFocus(
+                listener, AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN)
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val manager = getSystemService(AudioManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= 26) {
+            audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            audioFocusRequest = null
+        }
+    }
+}
+
+/**
+ * Player-only activity for external VIEW/SEND opens. Separate task
+ * (own taskAffinity) + excludeFromRecents: back/close finishes this
+ * task and Android returns to the source app (file manager/gallery)
+ * at the page the user left, whether or not a library session is
+ * sitting in the background — that session is never touched.
+ * Trade-off: the player task does not appear in Recents; return
+ * during background playback is via the notification.
+ */
+class PlayerActivity : MainActivity()
+
+/** Foreground service that keeps background playback alive. The
+ *  notification is built by MainActivity (it owns the media session)
+ *  and handed over through [pendingNotification]. */
+class PlaybackService : Service() {
+    companion object {
+        var pendingNotification: Notification? = null
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+        val notification = pendingNotification ?: run {
+            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(this, "wmp_playback")
+            } else {
+                @Suppress("DEPRECATION") Notification.Builder(this)
+            }
+            builder
+                .setContentTitle("WMP")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .build()
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(
+                1001, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(1001, notification)
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 24) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION") stopForeground(true)
+        }
+        super.onDestroy()
+    }
+}
+'''
 
 
 def patch_android() -> None:
@@ -113,14 +778,21 @@ if (keystorePropertiesFile.exists()) {
         "android.permission.INTERNET",
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        # Background playback: notification controls + foreground
+        # service (mediaPlayback type is mandatory on Android 14+).
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.WAKE_LOCK",
     ):
         if perm not in m:
             m = m.replace(
                 "<application",
                 f'<uses-permission android:name="{perm}" />\n    <application',
                 1)
-    # Legacy storage only up to Android 12L; 13+ uses READ_MEDIA_VIDEO.
+    # Legacy storage only up to Android 12L; 13+ uses READ_MEDIA_*.
     if "READ_EXTERNAL_STORAGE" not in m:
         m = m.replace(
             "<application",
@@ -136,7 +808,70 @@ if (keystorePropertiesFile.exists()) {
             'android:exported="true"\n            '
             'android:supportsPictureInPicture="true"',
             1)
+    # singleTop: a second VIEW/SEND intent reaches onNewIntent of the
+    # running activity instead of stacking a second player.
+    if "android:launchMode" not in m:
+        m = m.replace(
+            'android:exported="true"',
+            'android:exported="true"\n            '
+            'android:launchMode="singleTop"',
+            1)
+    else:
+        m = re.sub(r'android:launchMode="[^"]*"',
+                   'android:launchMode="singleTop"', m, count=1)
+    # Default task affinity: with the template's taskAffinity=""
+    # a VIEW intent from another app could stack a second activity
+    # instead of reaching onNewIntent of the running one.
+    m = m.replace('android:taskAffinity=""', "")
+    # Player-only activity: external VIEW/SEND opens land here, in
+    # their own task, so back/close returns to the source app and a
+    # background library session is preserved untouched. The icon
+    # (MAIN/LAUNCHER on MainActivity) is the only library entry.
+    if "PlayerActivity" not in m:
+        player_activity = (
+            '        <activity\n'
+            '            android:name=".PlayerActivity"\n'
+            '            android:exported="true"\n'
+            '            android:launchMode="singleTop"\n'
+            '            android:taskAffinity="com.wei.modernplayer.player"\n'
+            '            android:excludeFromRecents="true"\n'
+            '            android:autoRemoveFromRecents="true"\n'
+            '            android:supportsPictureInPicture="true"\n'
+            '            android:theme="@style/LaunchTheme"\n'
+            '            android:configChanges="orientation|keyboardHidden|'
+            'keyboard|screenSize|smallestScreenSize|locale|layoutDirection|'
+            'fontScale|screenLayout|density|uiMode"\n'
+            '            android:hardwareAccelerated="true"\n'
+            '            android:windowSoftInputMode="adjustResize">'
+            + _intent_filters() +
+            '</activity>\n    '
+        )
+        m = m.replace("</application>",
+                      player_activity + "</application>", 1)
+    # Foreground playback service.
+    if "PlaybackService" not in m:
+        service = (
+            '        <service\n'
+            '            android:name=".PlaybackService"\n'
+            '            android:exported="false"\n'
+            '            android:foregroundServiceType="mediaPlayback" />\n    '
+        )
+        m = m.replace("</application>", service + "</application>", 1)
     manifest.write_text(m)
+
+    # Custom MainActivity (intent handling, content:// resolution,
+    # media session). The generated file is a 5-line stub; replace it
+    # wholesale, keeping its package declaration.
+    kotlin_files = list(
+        (ROOT / "android/app/src/main/kotlin").rglob("MainActivity.kt"))
+    assert kotlin_files, "MainActivity.kt not found to patch"
+    main_activity = kotlin_files[0]
+    package_match = re.search(r"^package\s+([\w.]+)",
+                              main_activity.read_text(), re.M)
+    assert package_match, "MainActivity package not found"
+    main_activity.write_text(
+        MAIN_ACTIVITY_KOTLIN.replace("__PACKAGE__", package_match.group(1))
+        .lstrip("\n"))
     print("android patched")
 
 
@@ -187,10 +922,34 @@ def verify() -> None:
     manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
     if manifest.exists():
         m = manifest.read_text()
-        for perm in ("READ_MEDIA_VIDEO", "REQUEST_INSTALL_PACKAGES",
-                     "supportsPictureInPicture"):
-            assert perm in m, f"manifest patch failed: {perm}"
-        assert m.count("android:configChanges") <= 1, "duplicate configChanges"
+        for token in (
+            "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO",
+            "REQUEST_INSTALL_PACKAGES", "supportsPictureInPicture",
+            "android.intent.action.VIEW", "android.intent.action.SEND",
+            "android.intent.action.SEND_MULTIPLE",
+            'android:mimeType="video/*"', 'android:mimeType="audio/*"',
+            'android:scheme="content"', 'android:scheme="file"',
+            'android:scheme="http"', 'android:scheme="https"',
+            'android:launchMode="singleTop"',
+            "PlaybackService", "mediaPlayback",
+            "PlayerActivity", "excludeFromRecents",
+            "com.wei.modernplayer.player",
+            "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "POST_NOTIFICATIONS",
+        ):
+            assert token in m, f"manifest patch failed: {token}"
+        # MainActivity + PlayerActivity each carry one.
+        assert m.count("android:configChanges") <= 2, "duplicate configChanges"
+        assert m.count("android.intent.action.SEND\"") == 3, \
+            "SEND filters duplicated (patch not idempotent)"
+        kotlin_files = list(
+            (ROOT / "android/app/src/main/kotlin").rglob("MainActivity.kt"))
+        assert kotlin_files, "MainActivity.kt missing after patch"
+        kt = kotlin_files[0].read_text()
+        for token in ("wmp/open", "onNewIntent", "prepareContent",
+                      "fd://", "MediaSession", "PlaybackService",
+                      "PlayerActivity", "finishAndRemoveTask",
+                      "open class MainActivity"):
+            assert token in kt, f"MainActivity patch failed: {token}"
     main_cpp = ROOT / "windows/runner/main.cpp"
     if main_cpp.exists():
         text = main_cpp.read_text()

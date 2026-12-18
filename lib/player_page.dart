@@ -11,8 +11,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'open_coordinator.dart';
+import 'open_request.dart';
 import 'player_engine.dart';
 import 'settings_store.dart';
 
@@ -33,6 +36,8 @@ class PlayerPage extends StatefulWidget {
     required this.path,
     required this.title,
     this.queue = const [],
+    this.items = const [],
+    this.onExit,
   });
 
   final SettingsStore settings;
@@ -42,11 +47,21 @@ class PlayerPage extends StatefulWidget {
   /// Same-folder queue for previous/next and auto-next; empty = single file.
   final List<String> queue;
 
+  /// Rich open items (content:// identity, display name) when opened
+  /// from another app / command line / single-instance forwarding.
+  /// Takes precedence over [path]/[queue] when non-empty.
+  final List<OpenItem> items;
+
+  /// When embedded as the cold-start page (direct-to-player), back
+  /// goes to the library through this instead of popping a route.
+  final VoidCallback? onExit;
+
   @override
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-class _PlayerPageState extends State<PlayerPage> {
+class _PlayerPageState extends State<PlayerPage>
+    with WidgetsBindingObserver {
   /// Engine is chosen once at page entry; changing it in settings
   /// applies on the next entry (stated in the settings help).
   /// Default libmpv keeps the exact previous behaviour.
@@ -75,17 +90,30 @@ class _PlayerPageState extends State<PlayerPage> {
   String? _bitrate;
   double? _scrubRatio;
   int _lastSavedSecond = -1;
-  late int _index = widget.queue.indexOf(widget.path).clamp(0, 1 << 30);
-  late String _currentPath = widget.path;
-  String get _currentTitle {
-    if (_currentPath.startsWith('http')) {
-      return Uri.tryParse(_currentPath)?.pathSegments.lastOrNull ??
-          _currentPath;
-    }
-    return _currentPath.split(Platform.pathSeparator).last;
-  }
+  late List<OpenItem> _items = widget.items.isNotEmpty
+      ? List.of(widget.items)
+      : widget.queue.isNotEmpty
+          ? [
+              for (final q in widget.queue)
+                OpenItem(source: q, title: titleForSource(q))
+            ]
+          : [OpenItem(source: widget.path, title: widget.title)];
+  late int _index = () {
+    final i = _items.indexWhere((e) => e.source == widget.path);
+    return i < 0 ? 0 : i;
+  }();
+  OpenItem get _current => _items[_index.clamp(0, _items.length - 1)];
+  String get _currentPath => _current.source;
+  String get _resumeKey => _current.resumeKey;
+  String get _currentTitle => _current.title;
 
-  bool get _hasQueue => widget.queue.length > 1;
+  bool get _hasQueue => _items.length > 1;
+  bool _copyFallbackTried = false;
+  bool _preparingCopy = false;
+  double? _copyRatio;
+  bool _resumeAfterTransient = false;
+  double? _preDuckVolume;
+  int _lastSessionSecond = -1;
   String? _gestureHint;
   double _dragStartX = 0;
   Duration _dragStartPos = Duration.zero;
@@ -98,6 +126,28 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    PlayerActivity.enter();
+    WidgetsBinding.instance.addObserver(this);
+    // Hot open request (Android onNewIntent / Windows single-instance
+    // forwarding): swap to the new file in this player instead of
+    // stacking a second player page. Mode is preserved: a
+    // player-only session stays player-only and still exits on back.
+    _subs.add(OpenCoordinator.instance.requests.listen((items) {
+      if (!mounted || items.isEmpty) return;
+      setState(() => _items = List.of(items));
+      _openAt(0, resume: true);
+      _wake();
+    }));
+    _subs.add(OpenCoordinator.instance.mediaControls.listen(_onMediaControl));
+    _subs.add(OpenCoordinator.instance.copyProgress.listen((p) {
+      if (!mounted || !_preparingCopy) return;
+      setState(() => _copyRatio =
+          (p.total != null && p.total! > 0) ? p.copied / p.total! : null);
+    }));
+    if (Platform.isAndroid &&
+        widget.settings.boolOf('backgroundPlay', true)) {
+      OpenCoordinator.instance.requestNotificationPermission();
+    }
     if (_player != null) {
       _subs.add(_player!.stream.videoParams.listen((v) {
         if (v.dw == null || v.dh == null) return;
@@ -109,27 +159,42 @@ class _PlayerPageState extends State<PlayerPage> {
       }));
     }
     _subs.add(_engine.errorStream.listen((e) {
-      if (mounted && e.isNotEmpty) setState(() => _error = e);
+      if (!mounted || e.isEmpty) return;
+      // fd:// playback failed (provider fd not seekable / libmpv
+      // refused it): one automatic cache-copy retry before showing
+      // an error. Never fake success.
+      if (_current.source.startsWith('fd://') && !_copyFallbackTried) {
+        _copyFallbackTried = true;
+        _retryViaCopy();
+        return;
+      }
+      setState(() => _error = e);
     }));
     _subs.add(_engine.playingStream.listen((playing) {
       WakelockPlus.toggle(enable: playing);
       if (playing && _error != null && mounted) {
         setState(() => _error = null);
       }
+      _updateMediaSession();
+      _armAutoPip(playing);
     }));
     _subs.add(_engine.positionStream.listen((pos) {
       if (!widget.settings.boolOf('rememberPos', true)) return;
       // Throttle: at most one write per 5 seconds of playback.
       if (pos.inSeconds - _lastSavedSecond >= 5) {
         _lastSavedSecond = pos.inSeconds;
-        widget.settings.saveResume(_currentPath, pos, duration: _snap.duration);
+        widget.settings.saveResume(_resumeKey, pos, duration: _snap.duration);
+      }
+      if (pos.inSeconds - _lastSessionSecond >= 5) {
+        _lastSessionSecond = pos.inSeconds;
+        _updateMediaSession();
       }
     }));
     _subs.add(_engine.completedStream.listen((done) async {
       if (!done) return;
-      widget.settings.clearResume(_currentPath);
+      widget.settings.clearResume(_resumeKey);
       if (widget.settings.boolOf('autoNext', false) &&
-          _index + 1 < widget.queue.length) {
+          _index + 1 < _items.length) {
         await _openAt(_index + 1, resume: false);
       }
     }));
@@ -139,6 +204,132 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     _start();
     _wake();
+  }
+
+  bool get _backgroundPlay =>
+      Platform.isAndroid && widget.settings.boolOf('backgroundPlay', true);
+
+  void _updateMediaSession() {
+    if (!_backgroundPlay) return;
+    OpenCoordinator.instance.updateMediaSession(
+      title: _currentTitle,
+      playing: _snap.playing,
+      position: _snap.position,
+      duration: _snap.duration,
+      hasNext: _index + 1 < _items.length,
+      hasPrev: _index > 0,
+    );
+  }
+
+  /// Auto PiP on leaving the app while a video plays (Android).
+  Future<void> _armAutoPip(bool playing) async {
+    if (!Platform.isAndroid || _current.isAudio) return;
+    try {
+      final floating = Floating();
+      if (playing && widget.settings.boolOf('pip', true)) {
+        if (await floating.isPipAvailable) {
+          await floating.enable(OnLeavePiP(
+            aspectRatio: (_snap.videoWidth != null &&
+                    _snap.videoHeight != null &&
+                    _snap.videoHeight! > 0)
+                ? Rational(_snap.videoWidth!, _snap.videoHeight!)
+                : const Rational(16, 9),
+          ));
+        }
+      } else {
+        await floating.cancelOnLeavePiP();
+      }
+    } catch (_) {
+      // PiP is best-effort; never break playback for it.
+    }
+  }
+
+  void _onMediaControl(String cmd) {
+    if (!mounted) return;
+    if (cmd.startsWith('seek:')) {
+      final ms = int.tryParse(cmd.substring(5));
+      if (ms != null) _engine.seek(Duration(milliseconds: ms));
+      return;
+    }
+    switch (cmd) {
+      case 'play':
+        _engine.play();
+      case 'pause':
+        _resumeAfterTransient = false;
+        _engine.pause();
+      case 'next':
+        if (_index + 1 < _items.length) _openAt(_index + 1, resume: true);
+      case 'prev':
+        if (_index > 0) _openAt(_index - 1, resume: true);
+      case 'pauseTransient':
+        _resumeAfterTransient = _snap.playing;
+        _engine.pause();
+      case 'duck':
+        _preDuckVolume ??= _snap.volume;
+        _engine.setVolume((_snap.volume * 0.25).clamp(0, 100));
+      case 'unduck':
+        if (_preDuckVolume != null) {
+          _engine.setVolume(_preDuckVolume!);
+          _preDuckVolume = null;
+        }
+        if (_resumeAfterTransient) {
+          _resumeAfterTransient = false;
+          _engine.play();
+        }
+    }
+    _wake();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!Platform.isAndroid) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      if (_backgroundPlay) {
+        // Keep playing; foreground service + notification controls
+        // take over (started by updateMediaSession).
+        _updateMediaSession();
+      } else if (_snap.playing) {
+        _engine.pause();
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _updateMediaSession();
+    }
+  }
+
+  /// content:// fd fallback: copy to cache with progress, then play
+  /// the copy. Resume/history keep the original URI as identity.
+  Future<void> _retryViaCopy() async {
+    if (_preparingCopy) return;
+    setState(() {
+      _preparingCopy = true;
+      _copyRatio = null;
+      _error = null;
+    });
+    final prepared =
+        await OpenCoordinator.instance.prepare(_current, copy: true);
+    if (!mounted) return;
+    setState(() => _preparingCopy = false);
+    if (prepared.source == _current.source) {
+      setState(() => _error = '無法開啟這個檔案（來源應用未授權或格式不支援）');
+      return;
+    }
+    _items[_index] = prepared;
+    await _openAt(_index, resume: true);
+  }
+
+  /// Back/close. Player-only mode (opened from another app) exits
+  /// cleanly back to the source; library mode pops to the library.
+  void _exitPlayer() {
+    if (widget.settings.boolOf('rememberPos', true)) {
+      widget.settings
+          .saveResume(_resumeKey, _snap.position, duration: _snap.duration);
+    }
+    if (widget.onExit != null) {
+      widget.onExit!();
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   Future<void> _start() async {
@@ -151,10 +342,8 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _openAt(int index, {required bool resume}) async {
-    if (widget.queue.isNotEmpty) {
-      _index = index.clamp(0, widget.queue.length - 1);
-      _currentPath = widget.queue[_index];
-    }
+    _index = index.clamp(0, _items.length - 1);
+    _copyFallbackTried = false;
     _lastSavedSecond = -1;
     if (mounted) setState(() => _error = null);
     try {
@@ -167,12 +356,13 @@ class _PlayerPageState extends State<PlayerPage> {
     // Native engine swaps its controller per file; rebuild so the
     // new video surface is inserted.
     if (mounted) setState(() {});
-    widget.settings.addRecent(_currentPath);
+    widget.settings.addRecent(_resumeKey);
+    _updateMediaSession();
     await _engine.setRate(_rate);
     if (resume) {
       final target = resumeTarget(
         remember: widget.settings.boolOf('rememberPos', true),
-        savedSeconds: widget.settings.resumePositions[_currentPath] ?? 0,
+        savedSeconds: widget.settings.resumePositions[_resumeKey] ?? 0,
         durationSeconds: _snap.duration.inSeconds,
       );
       if (target != null) {
@@ -387,6 +577,19 @@ class _PlayerPageState extends State<PlayerPage> {
       _screenshot();
     } else if (key == LogicalKeyboardKey.keyM) {
       _engine.setVolume(_snap.volume <= 0 ? 100 : 0);
+    } else if (key == LogicalKeyboardKey.keyN) {
+      if (_index + 1 < _items.length) _openAt(_index + 1, resume: true);
+    } else if (key == LogicalKeyboardKey.keyP) {
+      if (_index > 0) _openAt(_index - 1, resume: true);
+    } else if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.add) {
+      _rate = (_rate + 0.25).clamp(0.25, 3.0);
+      _engine.setRate(_rate);
+      widget.settings.setDouble('playbackRate', _rate);
+    } else if (key == LogicalKeyboardKey.minus) {
+      _rate = (_rate - 0.25).clamp(0.25, 3.0);
+      _engine.setRate(_rate);
+      widget.settings.setDouble('playbackRate', _rate);
     } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
       _toggleFullscreen();
     } else {
@@ -398,6 +601,12 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    PlayerActivity.exit();
+    OpenCoordinator.instance.stopMediaSession();
+    if (Platform.isAndroid) {
+      Floating().cancelOnLeavePiP().catchError((_) {});
+    }
     _hideTimer?.cancel();
     _sleepTimer?.cancel();
     _statsTimer?.cancel();
@@ -406,7 +615,7 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     if (widget.settings.boolOf('rememberPos', true)) {
       widget.settings
-          .saveResume(_currentPath, _snap.position, duration: _snap.duration);
+          .saveResume(_resumeKey, _snap.position, duration: _snap.duration);
     }
     _focusNode.dispose();
     WakelockPlus.disable();
@@ -433,7 +642,38 @@ class _PlayerPageState extends State<PlayerPage> {
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 600;
     final s = widget.settings;
-    return Focus(
+    return PopScope(
+      // Player-only mode: system back exits to the source app
+      // instead of landing in the library.
+      canPop: widget.onExit == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _exitPlayer();
+      },
+      child: DropTarget(
+      onDragDone: (details) async {
+        if (!Platform.isWindows) return;
+        final media = <OpenItem>[];
+        for (final f in details.files) {
+          final ext = extensionOf(f.path);
+          if (isSubtitleExtension(ext)) {
+            await _player?.setSubtitleTrack(SubtitleTrack.uri(f.path));
+            if (mounted) {
+              setState(() => _gestureHint = '已載入字幕');
+              Future.delayed(const Duration(milliseconds: 1200), () {
+                if (mounted) setState(() => _gestureHint = null);
+              });
+            }
+          } else if (isMediaExtension(ext)) {
+            media.add(OpenItem(source: f.path, title: titleForSource(f.path)));
+          }
+        }
+        if (media.isNotEmpty && mounted) {
+          setState(() => _items = media);
+          _openAt(0, resume: true);
+        }
+        _wake();
+      },
+      child: Focus(
       focusNode: _focusNode,
       autofocus: true,
       onKeyEvent: _onKey,
@@ -564,6 +804,47 @@ class _PlayerPageState extends State<PlayerPage> {
                         fit: StackFit.expand,
                         children: [
                           _engine.buildVideo(fit: _fit),
+                          if (_current.isAudio && _error == null)
+                            Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.music_note_outlined,
+                                      size: 64, color: Colors.white38),
+                                  const SizedBox(height: 12),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 32),
+                                    child: Text(_currentTitle,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 14)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (_preparingCopy)
+                            Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CircularProgressIndicator(
+                                      value: _copyRatio,
+                                      color: Colors.white70),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                      _copyRatio == null
+                                          ? '正在複製檔案…'
+                                          : '正在複製檔案 ${(_copyRatio! * 100).round()}%',
+                                      style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 13)),
+                                ],
+                              ),
+                            ),
                           if (_error != null)
                             Center(
                               child: Padding(
@@ -577,10 +858,23 @@ class _PlayerPageState extends State<PlayerPage> {
                                             color: Colors.white70,
                                             fontSize: 13)),
                                     const SizedBox(height: 14),
-                                    FilledButton(
-                                      onPressed: () =>
-                                          _openAt(_index, resume: true),
-                                      child: const Text('重試'),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        FilledButton(
+                                          onPressed: () =>
+                                              _openAt(_index, resume: true),
+                                          child: const Text('重試'),
+                                        ),
+                                        if (classifySource(_resumeKey) ==
+                                            OpenSourceKind.contentUri) ...[
+                                          const SizedBox(width: 10),
+                                          FilledButton(
+                                            onPressed: _retryViaCopy,
+                                            child: const Text('複製檔案後播放'),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -634,6 +928,8 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         ),
       ),
+      ),
+      ),
     );
   }
 
@@ -661,7 +957,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 _bareIcon(Icons.arrow_back_ios_new,
                     label: '返回',
                     size: 18,
-                    onTap: () => Navigator.of(context).maybePop()),
+                    onTap: _exitPlayer),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -754,7 +1050,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         }),
                         if (_hasQueue)
                           _bareIcon(Icons.skip_next, label: '下一部', onTap: () {
-                            if (_index + 1 < widget.queue.length) {
+                            if (_index + 1 < _items.length) {
                               _openAt(_index + 1, resume: true);
                             }
                             _wake();
@@ -1118,14 +1414,18 @@ class _PlayerPageState extends State<PlayerPage> {
       builder: (_) => SafeArea(
         child: ListView.builder(
           shrinkWrap: true,
-          itemCount: widget.queue.length,
+          itemCount: _items.length,
           itemBuilder: (_, i) {
-            final path = widget.queue[i];
+            final item = _items[i];
             return ListTile(
               leading: Icon(
-                  i == _index ? Icons.play_arrow : Icons.movie_outlined,
+                  i == _index
+                      ? Icons.play_arrow
+                      : item.isAudio
+                          ? Icons.music_note_outlined
+                          : Icons.movie_outlined,
                   size: 18),
-              title: Text(path.split(Platform.pathSeparator).last,
+              title: Text(item.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
