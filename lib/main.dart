@@ -436,13 +436,13 @@ class _VideoThumbState extends State<VideoThumb> {
       final stat = await File(path).stat();
       final key =
           '${path.hashCode.toUnsigned(32).toRadixString(16)}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
-      final dest = '${dir.path}/wmp_thumb_v3_$key.jpg';
+      final dest = '${dir.path}/wmp_thumb_v4_$key.jpg';
       if (File(dest).existsSync()) return dest;
       final ok = await FcNativeVideoThumbnail().saveThumbnailToFile(
         srcFile: path,
         destFile: dest,
         width: 640,
-        height: 640,
+        height: 360,
         quality: 92,
         at: FcVideoThumbnailTime(3, FcVideoThumbnailTimeUnit.seconds),
       );
@@ -1405,9 +1405,10 @@ class _LibraryPageState extends State<LibraryPage> {
         final f = shown[i];
         return Card(
           child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             leading: SizedBox(
-              width: 120,
-              height: 68,
+              width: 144,
+              height: 81,
               child: f.videos.isEmpty
                   ? Container(
                       decoration: BoxDecoration(
@@ -1588,8 +1589,8 @@ class _LibraryPageState extends State<LibraryPage> {
                 children: [
                   if (_field('fieldThumb', true)) ...[
                     SizedBox(
-                        width: 150,
-                        height: 84,
+                        width: 160,
+                        height: 90,
                         child: _thumbWithBadge(v.path, meta)),
                     const SizedBox(width: 12),
                   ],
@@ -2007,7 +2008,8 @@ class HistoryPage extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: SizedBox(width: 120, height: 68, child: VideoThumb(path: path)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        leading: SizedBox(width: 144, height: 81, child: VideoThumb(path: path)),
         title: Text(path.split(Platform.pathSeparator).last,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
