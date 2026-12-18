@@ -139,6 +139,8 @@ class _PlayerPageState extends State<PlayerPage>
   bool _fullscreen = false;
   String? _error;
   String? _videoLabel;
+  int _canvasW = 0;
+  int _canvasH = 0;
   String? _hwdecCurrent;
   int? _droppedFrames;
   String? _fps;
@@ -241,6 +243,8 @@ class _PlayerPageState extends State<PlayerPage>
     if (_player != null) {
       _subs.add(_player!.stream.videoParams.listen((v) {
         if (v.dw == null || v.dh == null) return;
+        _canvasW = v.dw!;
+        _canvasH = v.dh!;
         final hdr = v.gamma == 'pq' || v.gamma == 'hlg';
         final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
         if (mounted && label != _videoLabel) {
@@ -520,7 +524,7 @@ class _PlayerPageState extends State<PlayerPage>
     if (!_autoCropEnabled) return;
     final identity = _resumeKey;
     final cache = decodeCropCache(
-        widget.settings.stringOf('portraitCropCacheV1', ''));
+        widget.settings.stringOf('portraitCropCacheV2', ''));
     final cached = cropFromCache(cache, identity);
     if (cached.rect != null) {
       _crop = cached.rect;
@@ -535,15 +539,24 @@ class _PlayerPageState extends State<PlayerPage>
     final source = _currentPath;
     _cropTimer = Timer(const Duration(milliseconds: 1500), () async {
       if (!mounted || gen != _cropGen) return;
-      final result = await probePortraitCrop(source);
+      // Canvas size comes from the videoParams stream; give it a
+      // few seconds so pixel detection is not skipped for nothing.
+      for (var i = 0; i < 15 && _canvasW <= 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (!mounted || gen != _cropGen) return;
+      }
+      final result = await detectPortraitCrop(source,
+          canvasW: _canvasW,
+          canvasH: _canvasH,
+          durationSeconds: _snap.duration.inSeconds);
       if (!mounted || gen != _cropGen) return;
       if (result.definitive) {
         final updated = decodeCropCache(
-            widget.settings.stringOf('portraitCropCacheV1', ''))
+            widget.settings.stringOf('portraitCropCacheV2', ''))
           ..[identity] =
               cropCacheValue(result.rect, result.canvasW, result.canvasH);
         widget.settings
-            .setStringSilent('portraitCropCacheV1', encodeCropCache(updated));
+            .setStringSilent('portraitCropCacheV2', encodeCropCache(updated));
       }
       if (result.rect != null && !_cropDismissed) {
         _crop = result.rect;
@@ -633,6 +646,8 @@ class _PlayerPageState extends State<PlayerPage>
 
   Future<void> _openAt(int index, {required bool resume}) async {
     _index = index.clamp(0, _items.length - 1);
+    _canvasW = 0;
+    _canvasH = 0;
     _copyFallbackTried = false;
     _lastSavedSecond = -1;
     if (mounted) setState(() => _error = null);

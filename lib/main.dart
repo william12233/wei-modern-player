@@ -17,6 +17,7 @@ import 'package:window_manager/window_manager.dart';
 import 'open_coordinator.dart';
 import 'open_request.dart';
 import 'player_page.dart';
+import 'portrait_crop.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
 
@@ -2818,19 +2819,8 @@ class _SettingsPageState extends State<SettingsPage> {
               '同一支影片只偵測一次，之後直接套用。',
         ),
         if (Platform.isAndroid)
-          _explainSwitchRow(
-            title: '音量控制系統音量',
-            value: s.boolOf('systemVolume', true),
-            onChanged: (v) => s.setBool('systemVolume', v),
-            what: '播放器的音量手勢、滑桿和靜音直接調整手機的媒體音量，'
-                '跟音量鍵調整的是同一個。',
-            diff: '開啟：手勢滑到的音量就是系統音量，'
-                '離開播放器後也保持。'
-                '關閉：只調整 WMP 自己的音量，不動系統音量。',
-            who: '想讓手勢音量和音量鍵一致的人保持開啟；'
-                '想讓 WMP 音量獨立於其他應用的人關閉。',
-            perf: '沒有效能影響。',
-          )
+          _switchRow('音量控制系統音量', s.boolOf('systemVolume', true),
+              (v) => s.setBool('systemVolume', v))
         else
           _switchRow('音量控制系統音量', false, (_) {},
               subtitleText: 'Windows 維持應用內音量', enabled: false),
@@ -3018,7 +3008,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ListTile(
                 subtitle: Text(
                     '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
-                    '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}'),
+                    '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}\n'
+                    '去黑邊 嘗試 ${PortraitCropDiag.attempts} · 已套用 ${PortraitCropDiag.applied} · 無黑邊 ${PortraitCropDiag.noCrop} · 失敗 ${PortraitCropDiag.failed}\n${PortraitCropDiag.last}'),
               ),
             ],
           ),
@@ -3155,22 +3146,64 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged,
-      {bool unsupported = false, String? subtitleText, bool enabled = true}) {
+  /// One switch-row layout for every bool setting, with or without
+  /// the ? button: identical padding, switch size and right edge,
+  /// so switches line up down the whole settings page.
+  Widget _boolRow({
+    required String title,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+    String? subtitleText,
+    VoidCallback? onHelp,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: SwitchListTile(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14)),
-        title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
-        subtitle: unsupported
-            ? const Text('系統播放器不支援', style: TextStyle(fontSize: 11.5))
-            : subtitleText != null
-                ? Text(subtitleText, style: const TextStyle(fontSize: 11.5))
-                : null,
-        value: value,
-        onChanged: (unsupported || !enabled) ? null : onChanged,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.3)),
+                  if (subtitleText != null)
+                    Text(subtitleText,
+                        style: TextStyle(
+                            fontSize: 11.5, color: scheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            if (onHelp != null)
+              IconButton(
+                icon: const Icon(Icons.help_outline, size: 16),
+                color: scheme.onSurfaceVariant,
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints.tightFor(width: 32, height: 32),
+                visualDensity: VisualDensity.compact,
+                onPressed: onHelp,
+              ),
+            Switch(value: value, onChanged: onChanged),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged,
+      {bool unsupported = false, String? subtitleText, bool enabled = true}) {
+    return _boolRow(
+      title: title,
+      value: value,
+      onChanged: (unsupported || !enabled) ? null : onChanged,
+      subtitleText: unsupported ? '系統播放器不支援' : subtitleText,
     );
   }
 
@@ -3224,7 +3257,8 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// Bool row: name left, ? , Switch right (never a menu for on/off).
+  /// Bool row: name left, ? hugging the switch, Switch right
+  /// (never a menu for on/off).
   Widget _explainSwitchRow({
     required String title,
     required bool value,
@@ -3235,45 +3269,12 @@ class _SettingsPageState extends State<SettingsPage> {
     required String perf,
     bool unsupported = false,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 4),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          height: 1.3)),
-                  if (unsupported)
-                    Text('系統播放器不支援',
-                        style: TextStyle(
-                            fontSize: 11.5, color: scheme.onSurfaceVariant)),
-                ],
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.help_outline, size: 16),
-              color: scheme.onSurfaceVariant,
-              padding: EdgeInsets.zero,
-              constraints:
-                  const BoxConstraints.tightFor(width: 32, height: 32),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _showSettingHelp(title, what, diff, who, perf),
-            ),
-            Switch(
-              value: value,
-              onChanged: unsupported ? null : onChanged,
-            ),
-          ],
-        ),
-      ),
+    return _boolRow(
+      title: title,
+      value: value,
+      onChanged: unsupported ? null : onChanged,
+      subtitleText: unsupported ? '系統播放器不支援' : null,
+      onHelp: () => _showSettingHelp(title, what, diff, who, perf),
     );
   }
 

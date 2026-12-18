@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wei_modern_player/open_coordinator.dart';
 import 'package:wei_modern_player/portrait_crop.dart';
@@ -115,6 +117,67 @@ void main() {
     test('corrupt cache decodes empty', () {
       expect(decodeCropCache('not json'), isEmpty);
       expect(decodeCropCache(null), isEmpty);
+    });
+  });
+
+  group('contentBoxFromFrames (pixel detection)', () {
+    ({int w, int h, Uint8List rgba}) frame(
+        int w, int h, int cx, int cy, int cw, int ch) {
+      final rgba = Uint8List(w * h * 4);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          final i = (y * w + x) * 4;
+          final inside = x >= cx && x < cx + cw && y >= cy && y < cy + ch;
+          final v = inside ? 160 : 4; // content vs near-black bars
+          rgba[i] = v;
+          rgba[i + 1] = v;
+          rgba[i + 2] = v;
+          rgba[i + 3] = 255;
+        }
+      }
+      return (w: w, h: h, rgba: rgba);
+    }
+
+    test('portrait content in landscape frame triggers end to end', () {
+      // Measured proportions of a real 1280x720 sample whose
+      // content box is 386x720 centred: at 320x180 that is
+      // x=112, w=96, full height.
+      final box = contentBoxFromFrames([frame(320, 180, 112, 0, 96, 180)]);
+      expect(box, isNotNull);
+      final scaled = scaleBoxToCanvas(box!, 320, 180, 1280, 720);
+      final judged =
+          judgePortraitCrop(canvasW: 1280, canvasH: 720, rect: scaled);
+      expect(judged, isNotNull);
+      expect(judged!.x, closeTo(446, 8));
+      expect(judged.w, closeTo(386, 8));
+      expect(judged.h, 720);
+    });
+
+    test('full-frame landscape content does not trigger', () {
+      final box = contentBoxFromFrames([frame(320, 180, 0, 0, 320, 180)]);
+      final scaled = scaleBoxToCanvas(box!, 320, 180, 1280, 720);
+      expect(judgePortraitCrop(canvasW: 1280, canvasH: 720, rect: scaled),
+          isNull);
+    });
+
+    test('movie letterbox does not trigger', () {
+      final box = contentBoxFromFrames([frame(320, 180, 0, 24, 320, 132)]);
+      final scaled = scaleBoxToCanvas(box!, 320, 180, 1280, 720);
+      expect(judgePortraitCrop(canvasW: 1280, canvasH: 720, rect: scaled),
+          isNull);
+    });
+
+    test('all-black frame yields no box', () {
+      expect(contentBoxFromFrames([frame(320, 180, 0, 0, 0, 0)]), isNull);
+    });
+
+    test('union across frames survives a dark moment', () {
+      final box = contentBoxFromFrames([
+        frame(320, 180, 112, 0, 96, 180),
+        frame(320, 180, 140, 40, 40, 100), // dark scene, smaller box
+      ]);
+      expect(box!.x, lessThanOrEqualTo(114));
+      expect(box.w, greaterThanOrEqualTo(94));
     });
   });
 

@@ -1,7 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// Detection of portrait content baked into a landscape canvas with
 /// black side bars (a vertical video re-encoded as 16:9). When the
@@ -69,15 +75,15 @@ CropRect? judgePortraitCrop({
 }) {
   if (rect == null || canvasW <= 0 || canvasH <= 0) return null;
   if (canvasW < canvasH * 1.2) return null; // canvas not landscape
-  if (rect.h < rect.w * 1.15) return null; // content not portrait
+  if (rect.h < rect.w * 1.1) return null; // content not portrait
   final leftBar = rect.x;
   final rightBar = canvasW - (rect.x + rect.w);
-  if (leftBar < canvasW * 0.12 || rightBar < canvasW * 0.12) return null;
+  if (leftBar < canvasW * 0.10 || rightBar < canvasW * 0.10) return null;
   if (rect.w > canvasW * 0.75) return null;
-  if (rect.h < canvasH * 0.85) return null; // must span full height
+  if (rect.h < canvasH * 0.82) return null; // must span full height
   final topBar = rect.y;
   final bottomBar = canvasH - (rect.y + rect.h);
-  if (topBar > canvasH * 0.06 || bottomBar > canvasH * 0.06) return null;
+  if (topBar > canvasH * 0.08 || bottomBar > canvasH * 0.08) return null;
   // Clamp into the canvas; cropdetect can report 1-2px overshoot.
   final x = rect.x.clamp(0, canvasW - 2);
   final y = rect.y.clamp(0, canvasH - 2);
@@ -168,9 +174,6 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
 
     await opt('ao', 'null');
     await opt('hwdec', 'no');
-    // reset=0: the box is the union of every frame seen, so one
-    // dark frame cannot shrink it. limit 24/255 = near-pure black.
-    await opt('vf', '@wmpcrop:lavfi=[cropdetect=limit=24:round=2:reset=0]');
     await player
         .open(Media(source), play: false)
         .timeout(const Duration(seconds: 8));
@@ -207,6 +210,11 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
       await player.seek(const Duration(seconds: 2));
     }
     await player.play();
+    // Insert cropdetect only after playback is running, the same
+    // order mpv's own autocrop script uses; setting vf before the
+    // file loads produced no metadata at all in preview.31.
+    // reset=0: union box, one dark frame cannot shrink it.
+    await opt('vf', '@wmpcrop:lavfi=[cropdetect=limit=24:round=2:reset=0]');
     CropRect? rect;
     for (var i = 0; i < 6; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -218,11 +226,16 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
     }
     await player.pause();
     if (rect == null) return miss; // no metadata: failure, don't cache
+    // A box covering the whole canvas is indistinguishable from
+    // "the filter never ran"; never cache it as a definitive
+    // no-crop, or one bad probe poisons this file forever.
+    final fullFrame =
+        rect.x == 0 && rect.y == 0 && rect.w >= canvasW && rect.h >= canvasH;
     return (
       rect: judgePortraitCrop(canvasW: canvasW, canvasH: canvasH, rect: rect),
       canvasW: canvasW,
       canvasH: canvasH,
-      definitive: true,
+      definitive: !fullFrame,
     );
   } catch (_) {
     return miss;
@@ -231,4 +244,214 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
       await player?.dispose().timeout(const Duration(seconds: 2));
     } catch (_) {}
   }
+}
+
+/// Diagnostics for Settings -> About (counts + last outcome, never
+/// a filename): lets the user screenshot exactly where detection
+/// stopped instead of guessing.
+class PortraitCropDiag {
+  static int attempts = 0;
+  static int applied = 0;
+  static int noCrop = 0;
+  static int failed = 0;
+  static String last = '尚未偵測';
+}
+
+/// Content box from decoded RGBA frames: a column/row counts as
+/// content when more than 1% of its sampled pixels are brighter
+/// than near-black (28/255, above the baked bars and JPEG noise).
+/// The union across frames means one dark moment cannot shrink it.
+/// Pure and unit-testable with synthetic frames.
+CropRect? contentBoxFromFrames(
+    List<({int w, int h, Uint8List rgba})> frames) {
+  CropRect? union;
+  for (final f in frames) {
+    if (f.w <= 0 || f.h <= 0 || f.rgba.length < f.w * f.h * 4) continue;
+    final colBright = List<int>.filled(f.w, 0);
+    final rowBright = List<int>.filled(f.h, 0);
+    var sampledRows = 0;
+    for (var y = 0; y < f.h; y += 2) {
+      sampledRows++;
+      var rowBase = y * f.w * 4;
+      for (var x = 0; x < f.w; x += 2) {
+        final i = rowBase + x * 4;
+        final lum =
+            (f.rgba[i] * 299 + f.rgba[i + 1] * 587 + f.rgba[i + 2] * 114) ~/
+                1000;
+        if (lum > 28) {
+          colBright[x]++;
+          rowBright[y]++;
+        }
+      }
+    }
+    final sampledCols = (f.w + 1) ~/ 2;
+    int? left, right, top, bottom;
+    for (var x = 0; x < f.w; x += 2) {
+      if (colBright[x] > sampledRows * 0.01) {
+        left ??= x;
+        right = x;
+      }
+    }
+    for (var y = 0; y < f.h; y += 2) {
+      if (rowBright[y] > sampledCols * 0.01) {
+        top ??= y;
+        bottom = y;
+      }
+    }
+    if (left == null || right == null || top == null || bottom == null) {
+      continue;
+    }
+    final box = CropRect(left, top, right - left + 2, bottom - top + 2);
+    union = union == null
+        ? box
+        : CropRect(
+            union.x < box.x ? union.x : box.x,
+            union.y < box.y ? union.y : box.y,
+            (union.x + union.w > box.x + box.w
+                    ? union.x + union.w
+                    : box.x + box.w) -
+                (union.x < box.x ? union.x : box.x),
+            (union.y + union.h > box.y + box.h
+                    ? union.y + union.h
+                    : box.y + box.h) -
+                (union.y < box.y ? union.y : box.y),
+          );
+  }
+  return union;
+}
+
+/// Map a box measured on a scaled frame onto the real canvas,
+/// snapping to even coordinates (video-crop/chroma friendly).
+CropRect scaleBoxToCanvas(
+    CropRect box, int frameW, int frameH, int canvasW, int canvasH) {
+  int even(double v) => (v / 2).round() * 2;
+  final x = even(box.x * canvasW / frameW).clamp(0, canvasW - 2);
+  final y = even(box.y * canvasH / frameH).clamp(0, canvasH - 2);
+  final w = even(box.w * canvasW / frameW).clamp(2, canvasW - x);
+  final h = even(box.h * canvasH / frameH).clamp(2, canvasH - y);
+  return CropRect(x, y, w, h);
+}
+
+/// Primary detection: grab a few frames with the native thumbnail
+/// retriever (the same path that already produces library
+/// previews on-device) and analyse pixels directly. This does not
+/// depend on libmpv's lavfi filter chain, which silently produced
+/// no metadata in preview.31. Falls back to the cropdetect probe
+/// when frames cannot be grabbed. Definitive only when frames
+/// were actually analysed (or cropdetect returned a real box), so
+/// a failure is never cached as "no black bars".
+Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
+    detectPortraitCrop(String source,
+        {required int canvasW,
+        required int canvasH,
+        required int durationSeconds}) async {
+  PortraitCropDiag.attempts++;
+  final local = !source.startsWith('fd://') &&
+      !source.startsWith('http://') &&
+      !source.startsWith('https://') &&
+      !source.startsWith('content://');
+  if (local && canvasW > 0 && canvasH > 0) {
+    if (canvasW < canvasH * 1.15) {
+      PortraitCropDiag.noCrop++;
+      PortraitCropDiag.last = '畫布非橫式 ${canvasW}x$canvasH，不需去黑邊';
+      return (rect: null, canvasW: canvasW, canvasH: canvasH, definitive: true);
+    }
+    final frames = await _grabFrames(source, durationSeconds);
+    if (frames.isNotEmpty) {
+      final box = contentBoxFromFrames(frames);
+      if (box == null) {
+        PortraitCropDiag.failed++;
+        PortraitCropDiag.last = '影格全黑或無法分析（${frames.length} 張）';
+        return (rect: null, canvasW: canvasW, canvasH: canvasH, definitive: false);
+      }
+      final scaled = scaleBoxToCanvas(
+          box, frames.first.w, frames.first.h, canvasW, canvasH);
+      final judged =
+          judgePortraitCrop(canvasW: canvasW, canvasH: canvasH, rect: scaled);
+      if (judged != null) {
+        PortraitCropDiag.applied++;
+        PortraitCropDiag.last =
+            '去黑邊 ${judged.w}x${judged.h}+${judged.x}+${judged.y}（畫布 ${canvasW}x$canvasH）';
+      } else {
+        PortraitCropDiag.noCrop++;
+        PortraitCropDiag.last =
+            '內容框 ${scaled.w}x${scaled.h}+${scaled.x}+${scaled.y}（畫布 ${canvasW}x$canvasH），未達直立黑邊條件';
+      }
+      return (
+        rect: judged,
+        canvasW: canvasW,
+        canvasH: canvasH,
+        definitive: true
+      );
+    }
+    PortraitCropDiag.last = '縮圖影格抓取失敗，改用備援偵測';
+  }
+  final fallback = await probePortraitCrop(source);
+  if (fallback.rect != null) {
+    PortraitCropDiag.applied++;
+    PortraitCropDiag.last = '備援偵測去黑邊 ${fallback.rect}';
+  } else if (fallback.definitive) {
+    PortraitCropDiag.noCrop++;
+    PortraitCropDiag.last = '備援偵測：無直立黑邊';
+  } else {
+    PortraitCropDiag.failed++;
+    PortraitCropDiag.last = '偵測失敗（下次播放會再試）';
+  }
+  return fallback;
+}
+
+Future<List<({int w, int h, Uint8List rgba})>> _grabFrames(
+    String source, int durationSeconds) async {
+  final times = <int>{
+    for (final t in [2, 5, 8])
+      if (durationSeconds <= 0 || t < durationSeconds - 1) t,
+    if (durationSeconds > 0 && durationSeconds <= 3) 1,
+  }.toList()
+    ..sort();
+  final frames = <({int w, int h, Uint8List rgba})>[];
+  Directory? dir;
+  try {
+    dir = await getTemporaryDirectory();
+  } catch (_) {
+    return frames;
+  }
+  for (final sec in times) {
+    final dest =
+        '${dir.path}/wmp_crop_${DateTime.now().microsecondsSinceEpoch}_$sec.jpg';
+    try {
+      final ok = await FcNativeVideoThumbnail()
+          .saveThumbnailToFile(
+            srcFile: source,
+            destFile: dest,
+            width: 320,
+            height: 180,
+            quality: 85,
+            at: FcVideoThumbnailTime(sec, FcVideoThumbnailTimeUnit.seconds),
+          )
+          .timeout(const Duration(seconds: 6));
+      final file = File(dest);
+      if (!ok || !file.existsSync() || file.lengthSync() == 0) continue;
+      final bytes = await file.readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final data =
+          await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (data != null) {
+        frames.add((
+          w: frame.image.width,
+          h: frame.image.height,
+          rgba: data.buffer.asUint8List(),
+        ));
+      }
+      frame.image.dispose();
+      codec.dispose();
+    } catch (_) {
+      // One bad timestamp must not kill detection.
+    } finally {
+      try {
+        File(dest).deleteSync();
+      } catch (_) {}
+    }
+  }
+  return frames;
 }
