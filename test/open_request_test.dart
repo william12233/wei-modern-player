@@ -147,6 +147,19 @@ void main() {
 }
 
 void openModeTests() {
+  group('audio focus regression (preview.28 playback pause)', () {
+    test('Kotlin uses one focus listener and guards re-request', () {
+      final patch = File('tool/patch_platforms.py').readAsStringSync();
+      // Exactly one listener definition; requestAudioFocus reuses it
+      // and returns early while focus is held. A fresh listener per
+      // update made Android send AUDIOFOCUS_LOSS to the previous
+      // one, pausing playback seconds after it started.
+      expect('OnAudioFocusChangeListener {'.allMatches(patch), hasLength(1));
+      expect(patch, contains('if (audioFocusHeld) return'));
+      expect(patch, contains('foregroundServiceStarted'));
+    });
+  });
+
   group('external open = player-only mode', () {
     test('cold start from file manager: player only, back exits', () {
       final mode = resolveOpenMode(

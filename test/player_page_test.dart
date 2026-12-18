@@ -6,6 +6,50 @@ import 'package:wei_modern_player/player_page.dart';
 import 'package:wei_modern_player/settings_store.dart';
 
 void main() {
+  group('black-screen watchdog', () {
+    test('black screen with no duration surfaces a diagnostic', () {
+      final m = playbackWatchdogMessage(
+        playing: false,
+        durationSeconds: 0,
+        positionSeconds: 0,
+        isAudio: false,
+        hasVideoParams: false,
+        sourceKind: 'file',
+        engineKind: 'libmpv',
+      );
+      expect(m, isNotNull);
+      expect(m, contains('file'));
+    });
+    test('healthy playback stays silent', () {
+      expect(
+        playbackWatchdogMessage(
+          playing: true,
+          durationSeconds: 600,
+          positionSeconds: 3,
+          isAudio: false,
+          hasVideoParams: true,
+          sourceKind: 'file',
+          engineKind: 'libmpv',
+        ),
+        isNull,
+      );
+    });
+    test('user pause at start is not an error', () {
+      expect(
+        playbackWatchdogMessage(
+          playing: false,
+          durationSeconds: 600,
+          positionSeconds: 0,
+          isAudio: false,
+          hasVideoParams: true,
+          sourceKind: 'file',
+          engineKind: 'libmpv',
+        ),
+        isNull,
+      );
+    });
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   // Regression (preview.18-20 white/frozen player): overlay bars return

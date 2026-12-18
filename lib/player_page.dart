@@ -60,6 +60,31 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
+/// Black-screen watchdog message, or null when playback looks
+/// healthy. preview.28 could sit on a black screen with no error
+/// text at all; never again — if nothing is playing and no duration
+/// arrived, say so with the facts needed to diagnose it.
+String? playbackWatchdogMessage({
+  required bool playing,
+  required int durationSeconds,
+  required int positionSeconds,
+  required bool isAudio,
+  required bool hasVideoParams,
+  required String sourceKind,
+  required String engineKind,
+}) {
+  if (durationSeconds > 0 && (playing || positionSeconds > 0)) {
+    if (!isAudio && !hasVideoParams && playing) {
+      return '有聲音但沒有畫面（來源 $sourceKind · 引擎 $engineKind）';
+    }
+    return null;
+  }
+  if (!playing && durationSeconds == 0) {
+    return '無法開始播放（來源 $sourceKind · 引擎 $engineKind）';
+  }
+  return null;
+}
+
 class _PlayerPageState extends State<PlayerPage>
     with WidgetsBindingObserver {
   /// Engine is chosen once at page entry; changing it in settings
@@ -114,6 +139,12 @@ class _PlayerPageState extends State<PlayerPage>
   bool _resumeAfterTransient = false;
   double? _preDuckVolume;
   int _lastSessionSecond = -1;
+  bool _sessionActive = false;
+  String? _lastSessionKey;
+  String? _pipKey;
+  Timer? _sessionTimer;
+  Timer? _pipTimer;
+  Timer? _watchdogTimer;
   String? _gestureHint;
   double _dragStartX = 0;
   Duration _dragStartPos = Duration.zero;
@@ -144,10 +175,9 @@ class _PlayerPageState extends State<PlayerPage>
       setState(() => _copyRatio =
           (p.total != null && p.total! > 0) ? p.copied / p.total! : null);
     }));
-    if (Platform.isAndroid &&
-        widget.settings.boolOf('backgroundPlay', true)) {
-      OpenCoordinator.instance.requestNotificationPermission();
-    }
+    // No notification-permission dialog here: preview.28 popped it
+    // over the video on every player entry. It is requested from
+    // Settings when background playback is enabled instead.
     if (_player != null) {
       _subs.add(_player!.stream.videoParams.listen((v) {
         if (v.dw == null || v.dh == null) return;
@@ -185,7 +215,7 @@ class _PlayerPageState extends State<PlayerPage>
         _lastSavedSecond = pos.inSeconds;
         widget.settings.saveResume(_resumeKey, pos, duration: _snap.duration);
       }
-      if (pos.inSeconds - _lastSessionSecond >= 5) {
+      if (pos.inSeconds - _lastSessionSecond >= 15) {
         _lastSessionSecond = pos.inSeconds;
         _updateMediaSession();
       }
@@ -209,8 +239,29 @@ class _PlayerPageState extends State<PlayerPage>
   bool get _backgroundPlay =>
       Platform.isAndroid && widget.settings.boolOf('backgroundPlay', true);
 
-  void _updateMediaSession() {
+  void _updateMediaSession({bool immediate = false}) {
     if (!_backgroundPlay) return;
+    if (!_sessionActive && !immediate) {
+      // Let the first frames render before touching audio focus /
+      // foreground service; those must never gate core playback.
+      _sessionTimer ??= Timer(const Duration(milliseconds: 2500), () {
+        _sessionTimer = null;
+        if (mounted) _updateMediaSession(immediate: true);
+      });
+      return;
+    }
+    // Never spin up the media session / foreground service / audio
+    // focus before playback actually starts, and never repeat an
+    // identical update: preview.28 re-requested audio focus (with a
+    // fresh listener each time) on every position tick, so the
+    // previous listener got AUDIOFOCUS_LOSS and paused playback.
+    if (!_snap.playing && !_sessionActive) return;
+    final key = '$_currentTitle|${_snap.playing}|'
+        '${_snap.duration.inSeconds}|${_index + 1 < _items.length}|'
+        '${_index > 0}|${_snap.position.inSeconds ~/ 15}';
+    if (key == _lastSessionKey) return;
+    _lastSessionKey = key;
+    _sessionActive = true;
     OpenCoordinator.instance.updateMediaSession(
       title: _currentTitle,
       playing: _snap.playing,
@@ -224,6 +275,24 @@ class _PlayerPageState extends State<PlayerPage>
   /// Auto PiP on leaving the app while a video plays (Android).
   Future<void> _armAutoPip(bool playing) async {
     if (!Platform.isAndroid || _current.isAudio) return;
+    final pipKey = '$playing|${_snap.videoWidth}x${_snap.videoHeight}';
+    if (pipKey == _pipKey) return;
+    _pipKey = pipKey;
+    if (playing) {
+      // Arm auto-PiP only after playback is stable, not in the
+      // same moment the first frame is trying to render.
+      _pipTimer?.cancel();
+      _pipTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted && _snap.playing) _armAutoPipNow();
+      });
+      return;
+    }
+    _pipTimer?.cancel();
+    await _armAutoPipNow();
+  }
+
+  Future<void> _armAutoPipNow() async {
+    final playing = _snap.playing;
     try {
       final floating = Floating();
       if (playing && widget.settings.boolOf('pip', true)) {
@@ -262,11 +331,17 @@ class _PlayerPageState extends State<PlayerPage>
       case 'prev':
         if (_index > 0) _openAt(_index - 1, resume: true);
       case 'pauseTransient':
-        _resumeAfterTransient = _snap.playing;
-        _engine.pause();
+        if (_snap.playing) {
+          _resumeAfterTransient = true;
+          _engine.pause();
+        }
       case 'duck':
-        _preDuckVolume ??= _snap.volume;
-        _engine.setVolume((_snap.volume * 0.25).clamp(0, 100));
+        // Idempotent: a repeated duck (duplicate focus callbacks)
+        // must not multiply the volume down to silence.
+        if (_preDuckVolume == null) {
+          _preDuckVolume = _snap.volume;
+          _engine.setVolume((_snap.volume * 0.25).clamp(0, 100));
+        }
       case 'unduck':
         if (_preDuckVolume != null) {
           _engine.setVolume(_preDuckVolume!);
@@ -288,7 +363,7 @@ class _PlayerPageState extends State<PlayerPage>
       if (_backgroundPlay) {
         // Keep playing; foreground service + notification controls
         // take over (started by updateMediaSession).
-        _updateMediaSession();
+        _updateMediaSession(immediate: true);
       } else if (_snap.playing) {
         _engine.pause();
       }
@@ -346,6 +421,21 @@ class _PlayerPageState extends State<PlayerPage>
     _copyFallbackTried = false;
     _lastSavedSecond = -1;
     if (mounted) setState(() => _error = null);
+    _watchdogTimer?.cancel();
+    final watchdogIndex = _index;
+    _watchdogTimer = Timer(const Duration(seconds: 7), () {
+      if (!mounted || _index != watchdogIndex || _error != null) return;
+      final message = playbackWatchdogMessage(
+        playing: _snap.playing,
+        durationSeconds: _snap.duration.inSeconds,
+        positionSeconds: _snap.position.inSeconds,
+        isAudio: _current.isAudio,
+        hasVideoParams: _videoLabel != null,
+        sourceKind: classifySource(_currentPath).name,
+        engineKind: _engine.kind.name,
+      );
+      if (message != null) setState(() => _error = message);
+    });
     try {
       await _engine.open(_currentPath);
     } catch (e) {
@@ -497,6 +587,9 @@ class _PlayerPageState extends State<PlayerPage>
 
   void _wake() {
     if (!_overlayVisible) setState(() => _overlayVisible = true);
+    _sessionTimer?.cancel();
+    _pipTimer?.cancel();
+    _watchdogTimer?.cancel();
     _hideTimer?.cancel();
     final sec = widget.settings.autoHideSeconds;
     if (sec > 10) return; // never hide
@@ -507,7 +600,10 @@ class _PlayerPageState extends State<PlayerPage>
 
   void _toggleOverlay() {
     if (_overlayVisible) {
-      _hideTimer?.cancel();
+      _sessionTimer?.cancel();
+    _pipTimer?.cancel();
+    _watchdogTimer?.cancel();
+    _hideTimer?.cancel();
       setState(() => _overlayVisible = false);
     } else {
       _wake();
@@ -607,6 +703,9 @@ class _PlayerPageState extends State<PlayerPage>
     if (Platform.isAndroid) {
       Floating().cancelOnLeavePiP().catchError((_) {});
     }
+    _sessionTimer?.cancel();
+    _pipTimer?.cancel();
+    _watchdogTimer?.cancel();
     _hideTimer?.cancel();
     _sleepTimer?.cancel();
     _statsTimer?.cancel();
@@ -650,6 +749,7 @@ class _PlayerPageState extends State<PlayerPage>
         if (!didPop) _exitPlayer();
       },
       child: DropTarget(
+      enable: Platform.isWindows,
       onDragDone: (details) async {
         if (!Platform.isWindows) return;
         final media = <OpenItem>[];

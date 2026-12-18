@@ -409,11 +409,52 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
+/// Thumbnail attempt plan: 3s first (past logos), 1s for clips
+/// shorter than 3s, then later points when the frame is probably
+/// blank/black. Pure so the plan is unit-tested.
+const List<int> thumbAttemptSeconds = [3, 1, 8, 15];
+
+/// A 640x360 JPEG of a black/blank frame compresses to a few KB;
+/// real frames are far larger. Below this, try another timestamp.
+bool isProbablyBlankThumb(int bytes) => bytes < 6000;
+
+/// Folder representative candidates: first video files in the
+/// folder's current order (audio never represents a folder that has
+/// video), so one unsupported/black first file cannot leave the
+/// whole folder without a preview.
+List<String> folderThumbCandidates(List<String> paths, {int max = 5}) {
+  final videos = paths.where((p) => !isAudioSource(p)).toList();
+  final picked = videos.isNotEmpty ? videos : paths;
+  return picked.take(max).toList();
+}
+
+/// Near-full-bleed list preview size for a card of [cardWidth]:
+/// the preview fills most of the card height (8dp padding around
+/// it) at a true 16:9, instead of a flat strip floating in a tall
+/// card. Phone card ~336dp -> ~175x98 preview.
+Size previewSizeFor(double cardWidth) {
+  final width = (cardWidth * 0.52).clamp(168.0, 224.0);
+  return Size(width, width * 9 / 16);
+}
+
 /// Real video thumbnail, generated natively and cached on disk.
+///
+/// Failure handling (preview.28 showed missing/black previews):
+/// several timestamps are tried, blank frames are rejected by size,
+/// partial/empty files are deleted instead of being served as cache
+/// hits, failures retry after a cooldown instead of being cached
+/// for the whole session, and folder previews fall through to the
+/// next candidate file. Diagnostics are visible in Settings > About.
 class VideoThumb extends StatefulWidget {
-  const VideoThumb({super.key, required this.path, this.radius = 10});
+  const VideoThumb(
+      {super.key, required this.path, this.fallbackPaths = const [], this.radius = 10});
   final String path;
+  final List<String> fallbackPaths;
   final double radius;
+
+  static int diagOk = 0;
+  static int diagFailed = 0;
+  static String lastDiagnostic = '尚未生成';
 
   @override
   State<VideoThumb> createState() => _VideoThumbState();
@@ -421,11 +462,12 @@ class VideoThumb extends StatefulWidget {
 
 class _VideoThumbState extends State<VideoThumb> {
   static final _cache = <String, Future<String?>>{};
+  static final _retryAt = <String, DateTime>{};
   static int _active = 0;
   static final List<void Function()> _waiters = [];
 
   static Future<void> _acquire() async {
-    if (_active < 4) {
+    if (_active < 2) {
       _active++;
       return;
     }
@@ -442,21 +484,50 @@ class _VideoThumbState extends State<VideoThumb> {
 
   late Future<String?> _future;
 
+  Future<String?> _resolve() async {
+    for (final path in [widget.path, ...widget.fallbackPaths]) {
+      if (isAudioSource(path)) continue;
+      final result = await _thumbFor(path);
+      if (result != null) return result;
+    }
+    return null;
+  }
+
+  static Future<String?> _thumbFor(String path) {
+    final existing = _cache[path];
+    if (existing != null) {
+      final retryAt = _retryAt[path];
+      if (retryAt == null || DateTime.now().isBefore(retryAt)) {
+        return existing;
+      }
+    }
+    final future = _generate(path);
+    _cache[path] = future;
+    return future;
+  }
+
   @override
   void initState() {
     super.initState();
-    _future = _cache.putIfAbsent(widget.path, () => _generate(widget.path));
+    _future = _resolve();
   }
 
   @override
   void didUpdateWidget(VideoThumb oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.path != widget.path) {
-      _future = _cache.putIfAbsent(widget.path, () => _generate(widget.path));
+    if (oldWidget.path != widget.path ||
+        oldWidget.fallbackPaths.length != widget.fallbackPaths.length) {
+      _future = _resolve();
     }
   }
 
   static Future<String?> _generate(String path) async {
+    // Never compete with playback for decoder resources: queued
+    // thumbnails wait until the player closes (library-initiated
+    // playback shares this isolate, so the flag is accurate there).
+    while (PlayerActivity.isActive) {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
     await _acquire();
     try {
       final dir = await getTemporaryDirectory();
@@ -464,18 +535,78 @@ class _VideoThumbState extends State<VideoThumb> {
       final stat = await File(path).stat();
       final key =
           '${path.hashCode.toUnsigned(32).toRadixString(16)}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
-      final dest = '${dir.path}/wmp_thumb_v4_$key.jpg';
-      if (File(dest).existsSync()) return dest;
-      final ok = await FcNativeVideoThumbnail().saveThumbnailToFile(
-        srcFile: path,
-        destFile: dest,
-        width: 640,
-        height: 360,
-        quality: 92,
-        at: FcVideoThumbnailTime(3, FcVideoThumbnailTimeUnit.seconds),
-      );
-      return ok ? dest : null;
-    } catch (_) {
+      // v5: v4 could hold black frames / empty files that were then
+      // served as permanent cache hits.
+      final dest = '${dir.path}/wmp_thumb_v5_$key.jpg';
+      final cached = File(dest);
+      if (cached.existsSync() && cached.lengthSync() > 0) return dest;
+
+      String? bestFile;
+      var bestBytes = 0;
+      for (final sec in thumbAttemptSeconds) {
+        final attempt = '${dir.path}/wmp_thumb_v5_${key}_$sec.jpg';
+        bool ok;
+        try {
+          ok = await FcNativeVideoThumbnail()
+              .saveThumbnailToFile(
+                srcFile: path,
+                destFile: attempt,
+                width: 640,
+                height: 360,
+                quality: 92,
+                at: FcVideoThumbnailTime(sec, FcVideoThumbnailTimeUnit.seconds),
+              )
+              .timeout(const Duration(seconds: 8));
+        } catch (_) {
+          ok = false;
+        }
+        final file = File(attempt);
+        final bytes = (ok && file.existsSync()) ? file.lengthSync() : 0;
+        if (bytes <= 0) {
+          // Partial/empty output must never become a cache hit.
+          try {
+            if (file.existsSync()) file.deleteSync();
+          } catch (_) {}
+          // 3s failing may be a short clip (try 1s); failing at 1s
+          // too means the retriever cannot read this format at all,
+          // so later timestamps would only waste decoder time.
+          if (sec == 1) break;
+          continue;
+        }
+        if (bytes > bestBytes) {
+          if (bestFile != null) {
+            try {
+              File(bestFile).deleteSync();
+            } catch (_) {}
+          }
+          bestFile = attempt;
+          bestBytes = bytes;
+        } else {
+          try {
+            file.deleteSync();
+          } catch (_) {}
+        }
+        if (!isProbablyBlankThumb(bestBytes)) break;
+      }
+      if (bestFile == null) {
+        VideoThumb.diagFailed++;
+        VideoThumb.lastDiagnostic = '生成失敗（格式不支援或無權限）';
+        _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
+        return null;
+      }
+      try {
+        File(bestFile).renameSync(dest);
+      } catch (_) {
+        return bestFile;
+      }
+      VideoThumb.diagOk++;
+      VideoThumb.lastDiagnostic = '成功 ${bestBytes ~/ 1024}KB';
+      _retryAt.remove(path);
+      return dest;
+    } catch (e) {
+      VideoThumb.diagFailed++;
+      VideoThumb.lastDiagnostic = '生成失敗：$e';
+      _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
       return null;
     } finally {
       _release();
@@ -485,29 +616,31 @@ class _VideoThumbState extends State<VideoThumb> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    if (isAudioSource(widget.path)) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(widget.radius),
-        child: Container(
-          color: scheme.surfaceContainerHighest,
-          child: const Center(
-              child: Icon(Icons.music_note_outlined, size: 22)),
-        ),
-      );
+    Widget placeholder(IconData icon) => ClipRRect(
+          borderRadius: BorderRadius.circular(widget.radius),
+          child: Container(
+            color: scheme.surfaceContainerHighest,
+            child: Center(child: Icon(icon, size: 26)),
+          ),
+        );
+    if (isAudioSource(widget.path) &&
+        widget.fallbackPaths.every(isAudioSource)) {
+      return placeholder(Icons.music_note_outlined);
     }
     return FutureBuilder<String?>(
       future: _future,
       builder: (_, snap) {
         final file = snap.data;
+        if (file == null) return placeholder(Icons.movie_outlined);
         return ClipRRect(
           borderRadius: BorderRadius.circular(widget.radius),
-          child: file != null
-              ? Image.file(File(file), fit: BoxFit.cover, cacheWidth: 640)
-              : Container(
-                  color: scheme.surfaceContainerHighest,
-                  child:
-                      const Center(child: Icon(Icons.movie_outlined, size: 22)),
-                ),
+          child: Image.file(
+            File(file),
+            fit: BoxFit.cover,
+            cacheWidth: 640,
+            errorBuilder: (_, __, ___) =>
+                placeholder(Icons.movie_outlined),
+          ),
         );
       },
     );
@@ -766,6 +899,7 @@ class MetaProbe {
   static final _durationByPath = <String, int>{};
   static final _futures = <String, Future<VideoMeta?>>{};
   static final _failedAt = <String, DateTime>{};
+  static final _retryAt = <String, DateTime>{};
   static bool _loaded = false;
   static int _active = 0;
   static bool _suspended = false;
@@ -875,12 +1009,13 @@ class MetaProbe {
     ensureLoaded(settings);
     final existing = _futures[path];
     if (existing != null) {
-      final failedAt = _failedAt[path];
-      if (failedAt == null ||
-          DateTime.now().difference(failedAt) < _retryCooldown) {
+      final retryAt = _retryAt[path];
+      if (retryAt == null || DateTime.now().isBefore(retryAt)) {
         return existing;
       }
-      // Cooldown passed: fall through and probe again.
+      // Retry time reached (failed / partial / aborted probe):
+      // fall through and probe again instead of serving the stale
+      // result for the whole session.
     }
     final future = _probe(settings, path);
     _futures[path] = future;
@@ -989,6 +1124,7 @@ class MetaProbe {
             await _setProp(platform, 'ao', 'null');
             await _setProp(platform, 'hwdec', 'no');
           }
+          final isAudio = isAudioSource(path);
           await player
               .open(Media(path), play: false)
               .timeout(const Duration(seconds: 8));
@@ -997,11 +1133,24 @@ class MetaProbe {
           ({int? w, int? h, double? fps, int? rotate}) trackProps =
               (w: null, h: null, fps: null, rotate: null);
           for (var i = 0; i < 20; i++) {
-            if (platform is NativePlayer) {
+            // Player opened while probing: abandon quickly so the
+            // probe player never fights playback for the decoder.
+            // Not a failure — retry shortly after returning.
+            if (suspended && i > 1) {
+              _retryAt[path] =
+                  DateTime.now().add(const Duration(seconds: 15));
+              return null;
+            }
+            if (platform is NativePlayer && !isAudio) {
               trackProps = parseTrackProps(await _readTrackProps(platform));
             }
+            // Audio has no video track: duration alone is ready.
+            // Waiting for track props (preview.28, audio newly in
+            // the library) burned the full 4s poll per audio file
+            // and kept probe players alive into playback.
             final ready = player.state.duration.inSeconds > 0 &&
-                ((trackProps.h ?? 0) > 0 ||
+                (isAudio ||
+                    (trackProps.h ?? 0) > 0 ||
                     (_videoTrack(player)?.h ?? 0) > 0 ||
                     (player.state.videoParams.dh ?? 0) > 0);
             if (ready) break;
@@ -1047,9 +1196,11 @@ class MetaProbe {
           if (!meta.hasAny) {
             diagFailed++;
             _failedAt[path] = DateTime.now();
+            _retryAt[path] = DateTime.now().add(_retryCooldown);
             return null;
           }
           _failedAt.remove(path);
+          _retryAt.remove(path);
           if (meta.durationSec != null) {
             _durationByPath[path] = meta.durationSec!;
           }
@@ -1059,6 +1210,10 @@ class MetaProbe {
             _persist(settings);
           } else {
             diagPartial++;
+            if (!isAudio) {
+              _retryAt[path] =
+                  DateTime.now().add(const Duration(minutes: 2));
+            }
           }
           // Partial results are shown for this session but never
           // persisted, so the missing fields get re-probed next launch
@@ -1077,6 +1232,7 @@ class MetaProbe {
       lastDiagnostic = '探測失敗：$e';
       debugPrint('[MetaProbe] $lastDiagnostic');
       _failedAt[path] = DateTime.now();
+      _retryAt[path] = DateTime.now().add(_retryCooldown);
       return null;
     }
   }
@@ -1444,7 +1600,14 @@ class _LibraryPageState extends State<LibraryPage> {
                           ),
                           child: const Icon(Icons.folder_outlined, size: 26),
                         )
-                      : VideoThumb(path: f.videos.first.path),
+                      : VideoThumb(
+                          path: folderThumbCandidates(
+                                  [for (final v in f.videos) v.path])
+                              .first,
+                          fallbackPaths: folderThumbCandidates(
+                                  [for (final v in f.videos) v.path])
+                              .skip(1)
+                              .toList()),
                 ),
                 const SizedBox(height: 6),
                 Text(f.name,
@@ -1468,40 +1631,75 @@ class _LibraryPageState extends State<LibraryPage> {
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
         final f = shown[i];
+        final candidates =
+            folderThumbCandidates([for (final v in f.videos) v.path]);
         return Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            leading: SizedBox(
-              width: 144,
-              height: 81,
-              child: f.videos.isEmpty
-                  ? Container(
-                      decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.folder_outlined, size: 26),
-                    )
-                  : VideoThumb(path: f.videos.first.path),
-            ),
-            title: Text(f.name, style: const TextStyle(fontSize: 14)),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(f.dir.path,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11.5)),
-                const SizedBox(height: 6),
-                Wrap(spacing: 6, children: [
-                  _metaChip('${f.videos.length} 部影片'),
-                  _metaChip(_size(f.totalBytes)),
-                ]),
-              ],
-            ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
             onTap: () => setState(() => _openFolder = f.dir),
+            child: LayoutBuilder(
+              builder: (_, constraints) {
+                final preview = previewSizeFor(constraints.maxWidth);
+                return Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: preview.width,
+                        height: preview.height,
+                        child: candidates.isEmpty
+                            ? Container(
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(Icons.folder_outlined,
+                                    size: 30),
+                              )
+                            : VideoThumb(
+                                path: candidates.first,
+                                fallbackPaths: candidates.skip(1).toList()),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: preview.height,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(f.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.25)),
+                              const SizedBox(height: 3),
+                              Text(f.dir.path,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant)),
+                              const Spacer(),
+                              Wrap(spacing: 6, runSpacing: 6, children: [
+                                _metaChip('${f.videos.length} 部影片'),
+                                _metaChip(_size(f.totalBytes)),
+                              ]),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
             onLongPress: () async {
               final roots = widget.settings
                   .stringOf('libraryRoots', '')
@@ -1555,7 +1753,7 @@ class _LibraryPageState extends State<LibraryPage> {
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 210,
-          childAspectRatio: 0.78,
+          childAspectRatio: 0.84,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
         ),
@@ -1644,39 +1842,53 @@ class _LibraryPageState extends State<LibraryPage> {
         borderRadius: BorderRadius.circular(12),
         onTap: () => _play(v.path, queue: queue),
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           child: FutureBuilder<VideoMeta?>(
             future: MetaProbe.get(widget.settings, v.path),
             builder: (_, snap) {
               final meta = snap.data;
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_field('fieldThumb', true)) ...[
-                    SizedBox(
-                        width: 160,
-                        height: 90,
-                        child: _thumbWithBadge(v.path, meta)),
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(name,
-                            maxLines: fullName ? null : 2,
-                            overflow:
-                                fullName ? null : TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: _videoChips(v, meta)),
+              return LayoutBuilder(
+                builder: (_, constraints) {
+                  final preview = previewSizeFor(constraints.maxWidth);
+                  final showThumb = _field('fieldThumb', true);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (showThumb) ...[
+                        SizedBox(
+                            width: preview.width,
+                            height: preview.height,
+                            child: _thumbWithBadge(v.path, meta)),
+                        const SizedBox(width: 12),
                       ],
-                    ),
-                  ),
-                ],
+                      Expanded(
+                        child: SizedBox(
+                          height: showThumb ? preview.height : null,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(name,
+                                  maxLines: fullName ? 3 : 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.3)),
+                              if (showThumb)
+                                const Spacer()
+                              else
+                                const SizedBox(height: 8),
+                              Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: _videoChips(v, meta)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               );
             },
           ),
@@ -2076,43 +2288,11 @@ class HistoryPage extends StatelessWidget {
 
   Widget _historyTile(BuildContext context, String path,
       {String? subtitle, double? progress}) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        leading: SizedBox(
-            width: 144,
-            height: 81,
-            child: classifySource(path) == OpenSourceKind.file &&
-                    !isAudioSource(path)
-                ? VideoThumb(path: path)
-                : Container(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    child: Center(
-                        child: Icon(
-                            isAudioSource(path)
-                                ? Icons.music_note_outlined
-                                : Icons.movie_outlined,
-                            size: 22)))),
-        title: Text(titleForSource(path),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
-        subtitle: subtitle == null
-            ? null
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(subtitle),
-                  if (progress != null) ...[
-                    const SizedBox(height: 6),
-                    LinearProgressIndicator(
-                        value: progress.clamp(0, 1), minHeight: 3),
-                  ],
-                ],
-              ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
         onLongPress: () => settings.removeRecent(path),
         onTap: () async {
           // History may hold content:// / stream identities; resolve
@@ -2130,6 +2310,66 @@ class HistoryPage extends StatelessWidget {
             ),
           ));
         },
+        child: LayoutBuilder(
+          builder: (_, constraints) {
+            final preview = previewSizeFor(constraints.maxWidth);
+            return Padding(
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: preview.width,
+                    height: preview.height,
+                    child: classifySource(path) == OpenSourceKind.file &&
+                            !isAudioSource(path)
+                        ? VideoThumb(path: path)
+                        : Container(
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Center(
+                                child: Icon(
+                                    isAudioSource(path)
+                                        ? Icons.music_note_outlined
+                                        : Icons.movie_outlined,
+                                    size: 30))),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: preview.height,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(titleForSource(path),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.3)),
+                          const Spacer(),
+                          if (subtitle != null)
+                            Text(subtitle,
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: scheme.onSurfaceVariant)),
+                          if (progress != null) ...[
+                            const SizedBox(height: 6),
+                            LinearProgressIndicator(
+                                value: progress.clamp(0, 1), minHeight: 3),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -2508,7 +2748,12 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('autoNext', v)),
         if (Platform.isAndroid) ...[
           _switchRow('背景播放（通知控制）', s.boolOf('backgroundPlay', true),
-              (v) => s.setBool('backgroundPlay', v)),
+              (v) {
+            s.setBool('backgroundPlay', v);
+            if (v) {
+              OpenCoordinator.instance.requestNotificationPermission();
+            }
+          }),
           _switchRow('子母畫面', s.boolOf('pip', true), (v) => s.setBool('pip', v)),
         ],
         if (Platform.isWindows) ...[
@@ -2679,7 +2924,8 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ListTile(
             title: const Text('媒體庫探測狀態'),
             subtitle: Text(
-                '完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}'),
+                '完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
+                '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}'),
           ),
         ),
         Card(

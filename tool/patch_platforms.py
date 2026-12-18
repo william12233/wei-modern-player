@@ -153,6 +153,30 @@ open class MainActivity : FlutterActivity() {
     private var mediaSession: MediaSession? = null
     private var receiverRegistered = false
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var audioFocusHeld = false
+    private var foregroundServiceStarted = false
+
+    // ONE listener for the activity's lifetime. preview.28 created a
+    // new listener on every media-session update and re-requested
+    // focus with it; Android then delivered AUDIOFOCUS_LOSS to the
+    // previous listener, whose callback paused playback seconds in.
+    private val audioFocusListener =
+        AudioManager.OnAudioFocusChangeListener { change ->
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    audioFocusHeld = false
+                    openChannel?.invokeMethod("mediaControl", "pause")
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
+                    openChannel?.invokeMethod("mediaControl", "pauseTransient")
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+                    openChannel?.invokeMethod("mediaControl", "duck")
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    audioFocusHeld = true
+                    openChannel?.invokeMethod("mediaControl", "unduck")
+                }
+            }
+        }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val mediaReceiver = object : BroadcastReceiver() {
@@ -243,6 +267,7 @@ open class MainActivity : FlutterActivity() {
         }
         mediaSession?.release()
         mediaSession = null
+        abandonAudioFocus()
         super.onDestroy()
     }
 
@@ -558,6 +583,12 @@ open class MainActivity : FlutterActivity() {
         )
         val notification = builder.build()
         PlaybackService.pendingNotification = notification
+        if (foregroundServiceStarted) {
+            // Already running: just refresh the notification instead
+            // of restarting the service on every position update.
+            manager.notify(1001, notification)
+            return
+        }
         val serviceIntent = Intent(this, PlaybackService::class.java)
         try {
             if (Build.VERSION.SDK_INT >= 26) {
@@ -565,6 +596,7 @@ open class MainActivity : FlutterActivity() {
             } else {
                 startService(serviceIntent)
             }
+            foregroundServiceStarted = true
         } catch (_: Exception) {
             // Foreground-service start can be refused from background
             // on newer Android; the notification still shows.
@@ -573,6 +605,7 @@ open class MainActivity : FlutterActivity() {
     }
 
     private fun stopMediaSession() {
+        foregroundServiceStarted = false
         try { stopService(Intent(this, PlaybackService::class.java)) }
         catch (_: Exception) {}
         getSystemService(NotificationManager::class.java).cancel(1001)
@@ -581,20 +614,9 @@ open class MainActivity : FlutterActivity() {
     }
 
     private fun requestAudioFocus() {
+        if (audioFocusHeld) return
         val manager = getSystemService(AudioManager::class.java) ?: return
-        val listener = AudioManager.OnAudioFocusChangeListener { change ->
-            when (change) {
-                AudioManager.AUDIOFOCUS_LOSS ->
-                    openChannel?.invokeMethod("mediaControl", "pause")
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
-                    openChannel?.invokeMethod("mediaControl", "pauseTransient")
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
-                    openChannel?.invokeMethod("mediaControl", "duck")
-                AudioManager.AUDIOFOCUS_GAIN ->
-                    openChannel?.invokeMethod("mediaControl", "unduck")
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 26) {
+        val result = if (Build.VERSION.SDK_INT >= 26) {
             val request = AudioFocusRequest.Builder(
                 AudioManager.AUDIOFOCUS_GAIN
             )
@@ -604,19 +626,21 @@ open class MainActivity : FlutterActivity() {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                         .build()
                 )
-                .setOnAudioFocusChangeListener(listener)
+                .setOnAudioFocusChangeListener(audioFocusListener)
                 .build()
             audioFocusRequest = request
             manager.requestAudioFocus(request)
         } else {
             @Suppress("DEPRECATION")
             manager.requestAudioFocus(
-                listener, AudioManager.STREAM_MUSIC,
+                audioFocusListener, AudioManager.STREAM_MUSIC,
                 AudioManager.AUDIOFOCUS_GAIN)
         }
+        audioFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
     private fun abandonAudioFocus() {
+        audioFocusHeld = false
         val manager = getSystemService(AudioManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= 26) {
             audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }

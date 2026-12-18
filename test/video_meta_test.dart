@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wei_modern_player/main.dart';
 
 void main() {
+  thumbTests();
   group('VideoMeta.fromSources', () {
     test('track-list (demux) values win and produce 1080p@60', () {
       final meta = VideoMeta.fromSources(
@@ -214,5 +215,38 @@ void main() {
     await tester.pump();
     expect(find.text('only-size'), findsOneWidget);
     expect(find.byType(MetaChip), findsNothing);
+  });
+}
+
+void thumbTests() {
+  group('thumbnail generation plan', () {
+    test('attempts cover short clips and blank frames', () {
+      expect(thumbAttemptSeconds.first, 3);
+      expect(thumbAttemptSeconds, contains(1));
+      expect(thumbAttemptSeconds.last, greaterThan(3));
+    });
+    test('blank/black frames detected by compressed size', () {
+      expect(isProbablyBlankThumb(3000), isTrue);
+      expect(isProbablyBlankThumb(40000), isFalse);
+    });
+    test('folder candidates skip audio when video exists', () {
+      final picked = folderThumbCandidates(
+          ['/a/song.flac', '/a/one.mp4', '/a/two.mkv', '/a/three.mp4']);
+      expect(picked, ['/a/one.mp4', '/a/two.mkv', '/a/three.mp4']);
+    });
+    test('list preview is near card height at true 16:9', () {
+      final phone = previewSizeFor(336);
+      expect(phone.width, greaterThan(170));
+      expect(phone.height, greaterThan(95));
+      expect(phone.width / phone.height, closeTo(16 / 9, 0.001));
+      // Card height = preview + 8dp padding each side: preview is
+      // ~86% of card height, not a flat strip.
+      expect(phone.height / (phone.height + 16), greaterThan(0.85));
+      final wide = previewSizeFor(900);
+      expect(wide.width, 224);
+    });
+    test('all-audio folder keeps audio candidate for music icon', () {
+      expect(folderThumbCandidates(['/a/song.flac']), ['/a/song.flac']);
+    });
   });
 }
