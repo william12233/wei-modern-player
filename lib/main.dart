@@ -283,7 +283,7 @@ class WmpApp extends StatelessWidget {
         side: BorderSide(color: scheme.outlineVariant, width: 0.7),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelStyle: TextStyle(fontSize: 12, color: scheme.onSurface),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
@@ -428,13 +428,34 @@ List<String> folderThumbCandidates(List<String> paths, {int max = 5}) {
   return picked.take(max).toList();
 }
 
-/// Near-full-bleed list preview size for a card of [cardWidth]:
-/// the preview fills most of the card height (8dp padding around
-/// it) at a true 16:9, instead of a flat strip floating in a tall
-/// card. Phone card ~336dp -> ~175x98 preview.
-Size previewSizeFor(double cardWidth) {
-  final width = (cardWidth * 0.52).clamp(168.0, 224.0);
+/// mpvEx-density library rows (user: previous cards were too big).
+/// Folder rows: square icon tile + compact text, fixed height.
+/// Video/history rows: preview ~37% of a phone screen wide at a
+/// true 16:9, so roughly 7-8 rows fit on one phone screen.
+const double folderRowHeight = 88;
+const double folderTileSize = 68;
+const double libraryRowGap = 4;
+const double videoRowVerticalPadding = 6;
+
+/// Preview size for a list row of [rowWidth] (inside list padding).
+/// Phone row ~328dp -> ~131x74 preview (~37% of a 360dp screen).
+Size previewSizeFor(double rowWidth) {
+  final width = (rowWidth * 0.40).clamp(120.0, 168.0);
   return Size(width, width * 9 / 16);
+}
+
+/// Total video/history row height at [rowWidth], excluding the
+/// separator gap. Locked by tests so rows cannot balloon again.
+double videoRowHeightFor(double rowWidth) =>
+    previewSizeFor(rowWidth).height + videoRowVerticalPadding * 2;
+
+/// Remaining-unwatched badge for a folder, from real watch history
+/// only: shown when some (not all) of the folder has been watched,
+/// so it never just duplicates the total-count chip. 0 = no badge.
+int unwatchedBadgeCount(List<String> paths, Set<String> watched) {
+  final seen = paths.where(watched.contains).length;
+  final unseen = paths.length - seen;
+  return (seen > 0 && unseen > 0) ? unseen : 0;
 }
 
 /// Real video thumbnail, generated natively and cached on disk.
@@ -1570,54 +1591,79 @@ class _LibraryPageState extends State<LibraryPage> {
     if (shown.isEmpty) {
       return const Center(child: Text('找不到符合的影片'));
     }
+    final watched = widget.settings.recentFiles.toSet();
+    final showThumb = _field('fieldThumb', true);
+    final showSize = _field('fieldSize', true);
+    Widget badge(int count) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text('$count',
+              style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color:
+                      Theme.of(context).colorScheme.onPrimaryContainer)),
+        );
     if (_layout == 'grid') {
       return GridView.builder(
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 210,
-          childAspectRatio: 0.95,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
+          maxCrossAxisExtent: 190,
+          childAspectRatio: 1.02,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
         ),
         itemCount: shown.length,
         itemBuilder: (_, i) {
           final f = shown[i];
+          final unseen = unwatchedBadgeCount(
+              [for (final v in f.videos) v.path], watched);
           return InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => setState(() => _openFolder = f.dir),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: f.videos.isEmpty
-                      ? Container(
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.folder_outlined, size: 26),
-                        )
-                      : VideoThumb(
-                          path: folderThumbCandidates(
-                                  [for (final v in f.videos) v.path])
-                              .first,
-                          fallbackPaths: folderThumbCandidates(
-                                  [for (final v in f.videos) v.path])
-                              .skip(1)
-                              .toList()),
-                ),
-                const SizedBox(height: 6),
+                if (showThumb)
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Stack(fit: StackFit.expand, children: [
+                      f.videos.isEmpty
+                          ? Container(
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child:
+                                  const Icon(Icons.folder_outlined, size: 26),
+                            )
+                          : VideoThumb(
+                              path: folderThumbCandidates(
+                                      [for (final v in f.videos) v.path])
+                                  .first,
+                              fallbackPaths: folderThumbCandidates(
+                                      [for (final v in f.videos) v.path])
+                                  .skip(1)
+                                  .toList()),
+                      if (unseen > 0)
+                        Positioned(right: 4, top: 4, child: badge(unseen)),
+                    ]),
+                  ),
+                const SizedBox(height: 5),
                 Text(f.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5)),
-                const SizedBox(height: 6),
-                Wrap(spacing: 6, runSpacing: 6, children: [
+                    style: const TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Wrap(spacing: 5, runSpacing: 5, children: [
                   _metaChip('${f.videos.length} 部影片'),
-                  _metaChip(_size(f.totalBytes)),
+                  if (showSize) _metaChip(_size(f.totalBytes)),
                 ]),
               ],
             ),
@@ -1626,108 +1672,100 @@ class _LibraryPageState extends State<LibraryPage> {
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       itemCount: shown.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      separatorBuilder: (_, __) => const SizedBox(height: libraryRowGap),
       itemBuilder: (_, i) {
         final f = shown[i];
-        final candidates =
-            folderThumbCandidates([for (final v in f.videos) v.path]);
-        return Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: () => setState(() => _openFolder = f.dir),
-            child: LayoutBuilder(
-              builder: (_, constraints) {
-                final preview = previewSizeFor(constraints.maxWidth);
-                return Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: preview.width,
-                        height: preview.height,
-                        child: candidates.isEmpty
-                            ? Container(
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.folder_outlined,
-                                    size: 30),
-                              )
-                            : VideoThumb(
-                                path: candidates.first,
-                                fallbackPaths: candidates.skip(1).toList()),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: SizedBox(
-                          height: preview.height,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(f.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      height: 1.25)),
-                              const SizedBox(height: 3),
-                              Text(f.dir.path,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant)),
-                              const Spacer(),
-                              Wrap(spacing: 6, runSpacing: 6, children: [
-                                _metaChip('${f.videos.length} 部影片'),
-                                _metaChip(_size(f.totalBytes)),
-                              ]),
-                            ],
-                          ),
+        final unseen =
+            unwatchedBadgeCount([for (final v in f.videos) v.path], watched);
+        final scheme = Theme.of(context).colorScheme;
+        return InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _openFolder = f.dir),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: 4, vertical: showThumb ? 10 : 8),
+            child: Row(
+              children: [
+                if (showThumb) ...[
+                  SizedBox(
+                    width: folderTileSize,
+                    height: folderTileSize,
+                    child: Stack(children: [
+                      Container(
+                        width: folderTileSize,
+                        height: folderTileSize,
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(12),
                         ),
+                        child: Icon(Icons.folder,
+                            size: 34, color: scheme.onSurfaceVariant),
                       ),
+                      if (unseen > 0)
+                        Positioned(right: 3, top: 3, child: badge(unseen)),
+                    ]),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(f.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              height: 1.25)),
+                      const SizedBox(height: 2),
+                      Text(f.dir.path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: scheme.onSurfaceVariant)),
+                      const SizedBox(height: 5),
+                      Wrap(spacing: 5, runSpacing: 5, children: [
+                        _metaChip('${f.videos.length} 部影片'),
+                        if (showSize) _metaChip(_size(f.totalBytes)),
+                      ]),
                     ],
                   ),
-                );
-              },
-            ),
-            onLongPress: () async {
-              final roots = widget.settings
-                  .stringOf('libraryRoots', '')
-                  .split('\n')
-                ..removeWhere((e) => e.isEmpty);
-              if (!roots.contains(f.dir.path)) return;
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  title: const Text('移除資料夾'),
-                  content: Text(f.dir.path),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('取消')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('移除')),
-                  ],
                 ),
-              );
-              if (ok == true) {
-                roots.remove(f.dir.path);
-                widget.settings.setString('libraryRoots', roots.join('\n'));
-                await _scan();
-              }
-            },
+              ],
+            ),
           ),
+          onLongPress: () async {
+            final roots = widget.settings
+                .stringOf('libraryRoots', '')
+                .split('\n')
+              ..removeWhere((e) => e.isEmpty);
+            if (!roots.contains(f.dir.path)) return;
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: const Text('移除資料夾'),
+                content: Text(f.dir.path),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('取消')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('移除')),
+                ],
+              ),
+            );
+            if (ok == true) {
+              roots.remove(f.dir.path);
+              widget.settings.setString('libraryRoots', roots.join('\n'));
+              await _scan();
+            }
+          },
         );
       },
     );
@@ -1752,19 +1790,19 @@ class _LibraryPageState extends State<LibraryPage> {
       return GridView.builder(
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 210,
-          childAspectRatio: 0.84,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
+          maxCrossAxisExtent: 190,
+          childAspectRatio: 0.94,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
         ),
         itemCount: videos.length,
         itemBuilder: (_, i) => _videoGridCard(videos[i], queue),
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       itemCount: videos.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      separatorBuilder: (_, __) => const SizedBox(height: libraryRowGap),
       itemBuilder: (_, i) => _videoListCard(videos[i], queue),
     );
   }
@@ -1796,16 +1834,16 @@ class _LibraryPageState extends State<LibraryPage> {
         VideoThumb(path: path),
         if (meta?.durationSec != null)
           Positioned(
-            right: 6,
-            bottom: 6,
+            right: 4,
+            bottom: 4,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.72),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(_durationLabel(meta!.durationSec!),
-                  style: const TextStyle(color: Colors.white, fontSize: 11)),
+                  style: const TextStyle(color: Colors.white, fontSize: 10.5)),
             ),
           ),
       ],
@@ -1837,61 +1875,61 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget _videoListCard(File v, List<String> queue) {
     final name = v.path.split(Platform.pathSeparator).last;
     final fullName = _field('fieldFullName', false);
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _play(v.path, queue: queue),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: FutureBuilder<VideoMeta?>(
-            future: MetaProbe.get(widget.settings, v.path),
-            builder: (_, snap) {
-              final meta = snap.data;
-              return LayoutBuilder(
-                builder: (_, constraints) {
-                  final preview = previewSizeFor(constraints.maxWidth);
-                  final showThumb = _field('fieldThumb', true);
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (showThumb) ...[
-                        SizedBox(
-                            width: preview.width,
-                            height: preview.height,
-                            child: _thumbWithBadge(v.path, meta)),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: SizedBox(
-                          height: showThumb ? preview.height : null,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(name,
-                                  maxLines: fullName ? 3 : 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w500,
-                                      height: 1.3)),
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _play(v.path, queue: queue),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: 4, vertical: videoRowVerticalPadding),
+        child: FutureBuilder<VideoMeta?>(
+          future: MetaProbe.get(widget.settings, v.path),
+          builder: (_, snap) {
+            final meta = snap.data;
+            final chips = _videoChips(v, meta);
+            return LayoutBuilder(
+              builder: (_, constraints) {
+                final preview = previewSizeFor(constraints.maxWidth);
+                final showThumb = _field('fieldThumb', true);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (showThumb) ...[
+                      SizedBox(
+                          width: preview.width,
+                          height: preview.height,
+                          child: _thumbWithBadge(v.path, meta)),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: SizedBox(
+                        height: showThumb ? preview.height : null,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name,
+                                maxLines: fullName ? 3 : 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.3)),
+                            if (chips.isNotEmpty) ...[
                               if (showThumb)
                                 const Spacer()
                               else
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 6),
                               Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: _videoChips(v, meta)),
+                                  spacing: 5, runSpacing: 5, children: chips),
                             ],
-                          ),
+                          ],
                         ),
                       ),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
         ),
       ),
     );
@@ -1914,13 +1952,13 @@ class _LibraryPageState extends State<LibraryPage> {
                 AspectRatio(
                     aspectRatio: 16 / 9,
                     child: _thumbWithBadge(v.path, meta)),
-              const SizedBox(height: 6),
+              const SizedBox(height: 5),
               Text(name,
                   maxLines: fullName ? 3 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, height: 1.25)),
-              const SizedBox(height: 6),
-              Wrap(spacing: 6, runSpacing: 6, children: _videoChips(v, meta)),
+              const SizedBox(height: 4),
+              Wrap(spacing: 5, runSpacing: 5, children: _videoChips(v, meta)),
             ],
           );
         },
@@ -2237,7 +2275,7 @@ class HistoryPage extends StatelessWidget {
             ],
           ),
           body: contentCap(ListView(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             children: [
               if (continuing.isNotEmpty) ...[
                 const _SectionTitle('繼續觀看'),
@@ -2248,7 +2286,7 @@ class HistoryPage extends StatelessWidget {
                       progress: (settings.resumeDurations[p] ?? 0) > 0
                           ? resume[p]! / settings.resumeDurations[p]!
                           : null),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
               ],
               const _SectionTitle('最近播放'),
               if (recent.isEmpty)
@@ -2289,10 +2327,11 @@ class HistoryPage extends StatelessWidget {
   Widget _historyTile(BuildContext context, String path,
       {String? subtitle, double? progress}) {
     final scheme = Theme.of(context).colorScheme;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+    final showThumb = settings.boolOf('fieldThumb', true);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: libraryRowGap),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         onLongPress: () => settings.removeRecent(path),
         onTap: () async {
           // History may hold content:// / stream identities; resolve
@@ -2312,52 +2351,58 @@ class HistoryPage extends StatelessWidget {
         },
         child: LayoutBuilder(
           builder: (_, constraints) {
-            final preview = previewSizeFor(constraints.maxWidth);
+            final preview = previewSizeFor(constraints.maxWidth - 8);
             return Padding(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 4, vertical: videoRowVerticalPadding),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: preview.width,
-                    height: preview.height,
-                    child: classifySource(path) == OpenSourceKind.file &&
-                            !isAudioSource(path)
-                        ? VideoThumb(path: path)
-                        : Container(
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Center(
-                                child: Icon(
-                                    isAudioSource(path)
-                                        ? Icons.music_note_outlined
-                                        : Icons.movie_outlined,
-                                    size: 30))),
-                  ),
-                  const SizedBox(width: 12),
+                  if (showThumb) ...[
+                    SizedBox(
+                      width: preview.width,
+                      height: preview.height,
+                      child: classifySource(path) == OpenSourceKind.file &&
+                              !isAudioSource(path)
+                          ? VideoThumb(path: path)
+                          : Container(
+                              decoration: BoxDecoration(
+                                color: scheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Center(
+                                  child: Icon(
+                                      isAudioSource(path)
+                                          ? Icons.music_note_outlined
+                                          : Icons.movie_outlined,
+                                      size: 26))),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     child: SizedBox(
-                      height: preview.height,
+                      height: showThumb ? preview.height : null,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(titleForSource(path),
-                              maxLines: 3,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w500,
                                   height: 1.3)),
-                          const Spacer(),
+                          if (showThumb)
+                            const Spacer()
+                          else
+                            const SizedBox(height: 6),
                           if (subtitle != null)
                             Text(subtitle,
                                 style: TextStyle(
                                     fontSize: 11.5,
                                     color: scheme.onSurfaceVariant)),
                           if (progress != null) ...[
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 5),
                             LinearProgressIndicator(
                                 value: progress.clamp(0, 1), minHeight: 3),
                           ],

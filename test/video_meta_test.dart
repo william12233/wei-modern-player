@@ -234,16 +234,30 @@ void thumbTests() {
           ['/a/song.flac', '/a/one.mp4', '/a/two.mkv', '/a/three.mp4']);
       expect(picked, ['/a/one.mp4', '/a/two.mkv', '/a/three.mp4']);
     });
-    test('list preview is near card height at true 16:9', () {
-      final phone = previewSizeFor(336);
-      expect(phone.width, greaterThan(170));
-      expect(phone.height, greaterThan(95));
+    test('mpvEx density: preview ~37% of phone screen, true 16:9', () {
+      // 360dp phone, 12dp list padding + 4dp row padding each side.
+      final phone = previewSizeFor(360 - 32);
+      expect(phone.width / 360, inInclusiveRange(0.35, 0.39));
       expect(phone.width / phone.height, closeTo(16 / 9, 0.001));
-      // Card height = preview + 8dp padding each side: preview is
-      // ~86% of card height, not a flat strip.
-      expect(phone.height / (phone.height + 16), greaterThan(0.85));
-      final wide = previewSizeFor(900);
-      expect(wide.width, 224);
+      // Row pitch (height + gap) fits 7-8 rows in ~660dp of list area.
+      final pitch = videoRowHeightFor(360 - 32) + libraryRowGap;
+      expect(660 / pitch, inInclusiveRange(7, 8.5));
+      expect(videoRowHeightFor(360 - 32), lessThan(92));
+      // Wide windows cap instead of ballooning.
+      expect(previewSizeFor(900).width, 168);
+      expect(previewSizeFor(200).width, 120);
+    });
+    test('folder rows stay compact: 68dp tile, 88dp row', () {
+      expect(folderTileSize, inInclusiveRange(64, 72));
+      expect(folderRowHeight, inInclusiveRange(84, 92));
+      expect(folderTileSize + 20, folderRowHeight);
+      expect(libraryRowGap, lessThanOrEqualTo(6));
+    });
+    test('unwatched badge only from real partial watch history', () {
+      expect(unwatchedBadgeCount(['/a/1.mp4', '/a/2.mp4'], {}), 0);
+      expect(
+          unwatchedBadgeCount(['/a/1.mp4', '/a/2.mp4'], {'/a/1.mp4'}), 1);
+      expect(unwatchedBadgeCount(['/a/1.mp4'], {'/a/1.mp4'}), 0);
     });
     test('all-audio folder keeps audio candidate for music icon', () {
       expect(folderThumbCandidates(['/a/song.flac']), ['/a/song.flac']);
