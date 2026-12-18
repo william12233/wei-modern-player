@@ -175,6 +175,57 @@ class OpenCoordinator {
       await _channel.invokeMethod('requestNotificationPermission');
     } catch (_) {}
   }
+
+  // ---- Android system media volume (STREAM_MUSIC) ----
+
+  /// Current system media volume as 0-100 percent, or null when
+  /// unavailable (non-Android / channel failure). The player falls
+  /// back to app volume on null instead of faking a value.
+  Future<double?> systemVolumePercent() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<Object?, Object?>>('getSystemVolume')
+          .timeout(const Duration(seconds: 2));
+      final index = (raw?['index'] as num?)?.toInt();
+      final max = (raw?['max'] as num?)?.toInt();
+      if (index == null || max == null) return null;
+      return systemVolumePercentOf(index, max);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Set the system media volume from a 0-100 percent; returns the
+  /// actual percent Android settled on (it quantizes to steps),
+  /// or null on failure.
+  Future<double?> setSystemVolumePercent(double percent) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'setSystemVolume',
+        {'percent': percent.clamp(0, 100)},
+      ).timeout(const Duration(seconds: 2));
+      final index = (raw?['index'] as num?)?.toInt();
+      final max = (raw?['max'] as num?)?.toInt();
+      if (index == null || max == null) return null;
+      return systemVolumePercentOf(index, max);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Android volume step index -> 0-100 percent (pure, tested).
+double? systemVolumePercentOf(int index, int max) {
+  if (max <= 0) return null;
+  return (index.clamp(0, max) / max * 100).clamp(0.0, 100.0);
+}
+
+/// 0-100 percent -> nearest Android volume step index (pure, tested).
+int systemVolumeIndexOf(double percent, int max) {
+  if (max <= 0) return 0;
+  return (percent.clamp(0, 100) / 100 * max).round().clamp(0, max);
 }
 
 /// Windows single-instance forwarding.

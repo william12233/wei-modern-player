@@ -17,6 +17,7 @@ import 'package:window_manager/window_manager.dart';
 import 'open_coordinator.dart';
 import 'open_request.dart';
 import 'player_engine.dart';
+import 'portrait_crop.dart';
 import 'settings_store.dart';
 
 /// Player page.
@@ -174,6 +175,36 @@ class _PlayerPageState extends State<PlayerPage>
   Timer? _sessionTimer;
   Timer? _pipTimer;
   Timer? _watchdogTimer;
+  Timer? _cropTimer;
+  CropRect? _crop;
+  bool _cropApplied = false;
+  bool _cropDismissed = false;
+  int _cropGen = 0;
+
+  /// System-volume mode (Android, default on): volume controls set
+  /// STREAM_MUSIC and the engine stays at 100, so the gesture/slider
+  /// percent is the system percent. Null until first read; a failed
+  /// read falls back to app volume for this session.
+  double? _sysVolume;
+  bool _sysVolumeFailed = false;
+  double? _preMuteVolume;
+  bool get _useSystemVolume =>
+      Platform.isAndroid &&
+      !_sysVolumeFailed &&
+      widget.settings.boolOf('systemVolume', true);
+  double get _displayVolume =>
+      _useSystemVolume ? (_sysVolume ?? _snap.volume) : _snap.volume;
+
+  Rational get _pipAspect {
+    if (_cropApplied && _crop != null) return Rational(_crop!.w, _crop!.h);
+    if (_snap.videoWidth != null &&
+        _snap.videoHeight != null &&
+        _snap.videoHeight! > 0) {
+      return Rational(_snap.videoWidth!, _snap.videoHeight!);
+    }
+    return const Rational(16, 9);
+  }
+
   String? _gestureHint;
   double _dragStartX = 0;
   Duration _dragStartPos = Duration.zero;
@@ -257,9 +288,14 @@ class _PlayerPageState extends State<PlayerPage>
         await _openAt(_index + 1, resume: false);
       }
     }));
-    if (!_native) {
-      _statsTimer =
-          Timer.periodic(const Duration(seconds: 2), (_) => _refreshStats());
+    _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!_native) _refreshStats();
+      // Pick up hardware volume-key changes while in system mode.
+      _refreshSystemVolume();
+    });
+    if (_useSystemVolume) {
+      _engine.setVolume(100);
+      _refreshSystemVolume();
     }
     _start();
     _wake();
@@ -327,11 +363,7 @@ class _PlayerPageState extends State<PlayerPage>
       if (playing && widget.settings.boolOf('pip', true)) {
         if (await floating.isPipAvailable) {
           await floating.enable(OnLeavePiP(
-            aspectRatio: (_snap.videoWidth != null &&
-                    _snap.videoHeight != null &&
-                    _snap.videoHeight! > 0)
-                ? Rational(_snap.videoWidth!, _snap.videoHeight!)
-                : const Rational(16, 9),
+            aspectRatio: _pipAspect,
           ));
         }
       } else {
@@ -398,6 +430,7 @@ class _PlayerPageState extends State<PlayerPage>
       }
     } else if (state == AppLifecycleState.resumed) {
       _updateMediaSession();
+      _refreshSystemVolume();
     }
   }
 
@@ -420,6 +453,159 @@ class _PlayerPageState extends State<PlayerPage>
     }
     _items[_index] = prepared;
     await _openAt(_index, resume: true);
+  }
+
+  // ---- Volume: system (Android) or app ----
+
+  Future<void> _refreshSystemVolume() async {
+    if (!_useSystemVolume) return;
+    final v = await OpenCoordinator.instance.systemVolumePercent();
+    if (!mounted) return;
+    if (v == null) {
+      // Channel unavailable: fall back to app volume, never fake it.
+      setState(() => _sysVolumeFailed = true);
+      return;
+    }
+    if (v != _sysVolume) setState(() => _sysVolume = v);
+  }
+
+  /// Single entry for every volume control (gesture, slider, keys,
+  /// wheel, mute). Returns the percent actually in effect.
+  Future<double> _setVolumeUnified(double percent) async {
+    final target = percent.clamp(0, 100).toDouble();
+    if (_useSystemVolume) {
+      // Engine stays at 100 so the system volume is the only gain.
+      _engine.setVolume(100);
+      final actual =
+          await OpenCoordinator.instance.setSystemVolumePercent(target);
+      if (actual == null) {
+        if (mounted) setState(() => _sysVolumeFailed = true);
+        _engine.setVolume(target);
+        return target;
+      }
+      if (mounted) setState(() => _sysVolume = actual);
+      return actual;
+    }
+    _engine.setVolume(target);
+    return target;
+  }
+
+  void _toggleMute() {
+    final current = _displayVolume;
+    if (current <= 0) {
+      _setVolumeUnified(_preMuteVolume ?? 50);
+      _preMuteVolume = null;
+    } else {
+      _preMuteVolume = current;
+      _setVolumeUnified(0);
+    }
+  }
+
+  // ---- Portrait-in-landscape auto crop ----
+
+  bool get _autoCropEnabled =>
+      !_native &&
+      !_current.isAudio &&
+      widget.settings.boolOf('autoCropPortrait', true);
+
+  /// After open: apply a cached crop immediately, otherwise probe
+  /// in the background. Never blocks or delays the first frame.
+  void _scheduleCropDetection() {
+    _cropTimer?.cancel();
+    _crop = null;
+    _cropApplied = false;
+    _cropDismissed = false;
+    final gen = ++_cropGen;
+    _clearVideoCrop();
+    if (!_autoCropEnabled) return;
+    final identity = _resumeKey;
+    final cache = decodeCropCache(
+        widget.settings.stringOf('portraitCropCacheV1', ''));
+    final cached = cropFromCache(cache, identity);
+    if (cached.rect != null) {
+      _crop = cached.rect;
+      _cropTimer = Timer(const Duration(milliseconds: 400), () {
+        if (mounted && gen == _cropGen && !_cropDismissed) {
+          _applyCrop(hint: false);
+        }
+      });
+      return;
+    }
+    if (cached.cachedNone) return;
+    final source = _currentPath;
+    _cropTimer = Timer(const Duration(milliseconds: 1500), () async {
+      if (!mounted || gen != _cropGen) return;
+      final result = await probePortraitCrop(source);
+      if (!mounted || gen != _cropGen) return;
+      if (result.definitive) {
+        final updated = decodeCropCache(
+            widget.settings.stringOf('portraitCropCacheV1', ''))
+          ..[identity] =
+              cropCacheValue(result.rect, result.canvasW, result.canvasH);
+        widget.settings
+            .setStringSilent('portraitCropCacheV1', encodeCropCache(updated));
+      }
+      if (result.rect != null && !_cropDismissed) {
+        _crop = result.rect;
+        _applyCrop(hint: true);
+      }
+    });
+  }
+
+  Future<void> _applyCrop({required bool hint}) async {
+    final platform = _player?.platform;
+    final crop = _crop;
+    if (platform is! NativePlayer || crop == null) return;
+    try {
+      await platform
+          .setProperty('video-crop', crop.videoCropValue)
+          .timeout(const Duration(milliseconds: 800));
+    } catch (_) {
+      return; // crop is cosmetic; playback continues untouched
+    }
+    if (!mounted) return;
+    setState(() => _cropApplied = true);
+    if (Platform.isAndroid) {
+      // Present upright: hold portrait while the crop is active.
+      SystemChrome.setPreferredOrientations(
+          [DeviceOrientation.portraitUp]);
+    }
+    if (hint) {
+      setState(() => _gestureHint = '已去黑邊直立顯示');
+      Future.delayed(const Duration(milliseconds: 1400), () {
+        if (mounted && _gestureHint == '已去黑邊直立顯示') {
+          setState(() => _gestureHint = null);
+        }
+      });
+    }
+  }
+
+  Future<void> _clearVideoCrop() async {
+    final platform = _player?.platform;
+    if (platform is NativePlayer) {
+      try {
+        await platform
+            .setProperty('video-crop', '')
+            .timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
+    }
+    if (_cropApplied && Platform.isAndroid && !_fullscreen) {
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
+    _cropApplied = false;
+  }
+
+  /// Manual per-file toggle from the menus: off dismisses the crop
+  /// for this file only; the setting and cache stay untouched.
+  void _toggleCrop() {
+    if (_cropApplied) {
+      _cropDismissed = true;
+      _clearVideoCrop();
+      if (mounted) setState(() {});
+    } else if (_crop != null) {
+      _cropDismissed = false;
+      _applyCrop(hint: false);
+    }
   }
 
   /// Back/close. Player-only mode (opened from another app) exits
@@ -474,6 +660,7 @@ class _PlayerPageState extends State<PlayerPage>
     // new video surface is inserted.
     if (mounted) setState(() {});
     widget.settings.addRecent(_resumeKey);
+    _scheduleCropDetection();
     _updateMediaSession();
     await _engine.setRate(_rate);
     if (resume) {
@@ -643,8 +830,12 @@ class _PlayerPageState extends State<PlayerPage>
       await windowManager.setFullScreen(_fullscreen);
     } else if (_fullscreen) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      // Only rotate for landscape video; portrait stays portrait.
-      if ((_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0)) {
+      if (_cropApplied) {
+        // Cropped portrait content: fullscreen stays upright.
+        await SystemChrome.setPreferredOrientations(
+            [DeviceOrientation.portraitUp]);
+      } else if ((_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0)) {
+        // Only rotate for landscape video; portrait stays portrait.
         await SystemChrome.setPreferredOrientations([
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight
@@ -652,7 +843,9 @@ class _PlayerPageState extends State<PlayerPage>
       }
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      await SystemChrome.setPreferredOrientations(_cropApplied
+          ? [DeviceOrientation.portraitUp]
+          : DeviceOrientation.values);
     }
     _wake();
   }
@@ -662,11 +855,7 @@ class _PlayerPageState extends State<PlayerPage>
     final floating = Floating();
     if (await floating.isPipAvailable) {
       await floating.enable(ImmediatePiP(
-        aspectRatio: (_snap.videoWidth != null &&
-                _snap.videoHeight != null &&
-                _snap.videoHeight! > 0)
-            ? Rational(_snap.videoWidth!, _snap.videoHeight!)
-            : const Rational(16, 9),
+        aspectRatio: _pipAspect,
       ));
     }
     _wake();
@@ -682,9 +871,9 @@ class _PlayerPageState extends State<PlayerPage>
     } else if (key == LogicalKeyboardKey.arrowRight) {
       _engine.seek(_snap.position + const Duration(seconds: 10));
     } else if (key == LogicalKeyboardKey.arrowUp) {
-      _engine.setVolume((_snap.volume + 5).clamp(0, 100));
+      _setVolumeUnified(_displayVolume + 5);
     } else if (key == LogicalKeyboardKey.arrowDown) {
-      _engine.setVolume((_snap.volume - 5).clamp(0, 100));
+      _setVolumeUnified(_displayVolume - 5);
     } else if (key == LogicalKeyboardKey.keyF) {
       _toggleFullscreen();
     } else if (key == LogicalKeyboardKey.keyV && !_native) {
@@ -699,7 +888,7 @@ class _PlayerPageState extends State<PlayerPage>
     } else if (key == LogicalKeyboardKey.keyS && !_native) {
       _screenshot();
     } else if (key == LogicalKeyboardKey.keyM) {
-      _engine.setVolume(_snap.volume <= 0 ? 100 : 0);
+      _toggleMute();
     } else if (key == LogicalKeyboardKey.keyN) {
       if (_index + 1 < _items.length) _openAt(_index + 1, resume: true);
     } else if (key == LogicalKeyboardKey.keyP) {
@@ -733,6 +922,8 @@ class _PlayerPageState extends State<PlayerPage>
     _sessionTimer?.cancel();
     _pipTimer?.cancel();
     _watchdogTimer?.cancel();
+    _cropTimer?.cancel();
+    _cropGen++;
     _hideTimer?.cancel();
     _sleepTimer?.cancel();
     _statsTimer?.cancel();
@@ -750,6 +941,8 @@ class _PlayerPageState extends State<PlayerPage>
     }
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+    if (_fullscreen || _cropApplied) {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
     _engine.dispose();
@@ -813,10 +1006,10 @@ class _PlayerPageState extends State<PlayerPage>
                 child: Listener(
                   onPointerSignal: (event) {
                     if (event is PointerScrollEvent && Platform.isWindows) {
-                      final vol = (_snap.volume - event.scrollDelta.dy.sign * 5)
+                      final vol = (_displayVolume - event.scrollDelta.dy.sign * 5)
                           .clamp(0, 100)
                           .toDouble();
-                      _engine.setVolume(vol);
+                      _setVolumeUnified(vol);
                       setState(() => _gestureHint = '音量 ${vol.round()}%');
                       Future.delayed(const Duration(milliseconds: 800), () {
                         if (mounted) setState(() => _gestureHint = null);
@@ -901,10 +1094,10 @@ class _PlayerPageState extends State<PlayerPage>
                                       '亮度 ${(_brightness * 100).round()}%');
                                 }
                               } else {
-                                final vol = (_snap.volume + dy * 100)
+                                final vol = (_displayVolume + dy * 100)
                                     .clamp(0, 100)
                                     .toDouble();
-                                _engine.setVolume(vol);
+                                _setVolumeUnified(vol);
                                 setState(
                                     () => _gestureHint = '音量 ${vol.round()}%');
                               }
@@ -1194,7 +1387,7 @@ class _PlayerPageState extends State<PlayerPage>
                         ValueListenableBuilder<EngineSnapshot>(
                           valueListenable: _engine.snapshot,
                           builder: (_, snap, __) {
-                            final vol = snap.volume;
+                            final vol = _displayVolume;
                             return Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1204,7 +1397,7 @@ class _PlayerPageState extends State<PlayerPage>
                                           : Icons.volume_up,
                                       label: vol <= 0 ? '取消靜音' : '靜音',
                                       onTap: () {
-                                    _engine.setVolume(vol <= 0 ? 100 : 0);
+                                    _toggleMute();
                                     _wake();
                                   }),
                                   SizedBox(
@@ -1219,7 +1412,7 @@ class _PlayerPageState extends State<PlayerPage>
                                         value: vol.clamp(0, 100),
                                         max: 100,
                                         onChanged: (v) {
-                                          _engine.setVolume(v);
+                                          _setVolumeUnified(v);
                                           _wake();
                                         },
                                       ),
@@ -1573,6 +1766,10 @@ class _PlayerPageState extends State<PlayerPage>
           const PopupMenuItem(value: 'screenshot', child: Text('截圖')),
           const PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
         ],
+        if (_crop != null)
+          PopupMenuItem(
+              value: 'crop',
+              child: Text(_cropApplied ? '取消去黑邊' : '直立去黑邊')),
         PopupMenuItem(value: 'fit', child: Text('畫面比例')),
         PopupMenuItem(value: 'sleep', child: Text('睡眠定時')),
         if (Platform.isAndroid)
@@ -1602,6 +1799,8 @@ class _PlayerPageState extends State<PlayerPage>
           _locked = true;
           _overlayVisible = false;
         });
+      case 'crop':
+        _toggleCrop();
       case 'fit':
         setState(() {
           _fit = switch (_fit) {
@@ -1788,6 +1987,17 @@ class _PlayerPageState extends State<PlayerPage>
                 onTap: () {
                   s.decodeMode = mode;
                   _applyQualitySettings();
+                  Navigator.pop(context);
+                },
+              ),
+            if (_crop != null)
+              SwitchListTile(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9)),
+                title: const Text('直立去黑邊'),
+                value: _cropApplied,
+                onChanged: (_) {
+                  _toggleCrop();
                   Navigator.pop(context);
                 },
               ),

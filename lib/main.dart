@@ -2801,6 +2801,39 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('rememberPos', v)),
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
+        _explainSwitchRow(
+          title: '直立影片自動去黑邊',
+          unsupported: _unsupported(s, 'autoCropPortrait'),
+          value: s.boolOf('autoCropPortrait', true),
+          onChanged: (v) => s.setBool('autoCropPortrait', v),
+          what: '有些直立影片被做成橫式畫面，左右各有一條黑邊。'
+              '開啟後，播放時會在背景偵測這種影片，'
+              '自動切掉黑邊、轉直立顯示。',
+          diff: '開啟：這類影片直接滿版直立看，不用自己轉手機。'
+              '一般橫式影片、電影上下黑邊不會被動到。'
+              '關閉：照影片原本的橫式畫面播放。'
+              '播放中也可以在畫質選單裡暫時關閉這一次的去黑邊。',
+          who: '常看直立短片、卻拿到橫式黑邊版本的人適合開啟。',
+          perf: '偵測在背景進行，不影響開始播放；'
+              '同一支影片只偵測一次，之後直接套用。',
+        ),
+        if (Platform.isAndroid)
+          _explainSwitchRow(
+            title: '音量控制系統音量',
+            value: s.boolOf('systemVolume', true),
+            onChanged: (v) => s.setBool('systemVolume', v),
+            what: '播放器的音量手勢、滑桿和靜音直接調整手機的媒體音量，'
+                '跟音量鍵調整的是同一個。',
+            diff: '開啟：手勢滑到的音量就是系統音量，'
+                '離開播放器後也保持。'
+                '關閉：只調整 WMP 自己的音量，不動系統音量。',
+            who: '想讓手勢音量和音量鍵一致的人保持開啟；'
+                '想讓 WMP 音量獨立於其他應用的人關閉。',
+            perf: '沒有效能影響。',
+          )
+        else
+          _switchRow('音量控制系統音量', false, (_) {},
+              subtitleText: 'Windows 維持應用內音量', enabled: false),
         if (Platform.isAndroid) ...[
           _switchRow('背景播放', s.boolOf('backgroundPlay', true),
               (v) {
@@ -3123,7 +3156,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _switchRow(String title, bool value, ValueChanged<bool> onChanged,
-      {bool unsupported = false}) {
+      {bool unsupported = false, String? subtitleText, bool enabled = true}) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: SwitchListTile(
@@ -3132,9 +3165,11 @@ class _SettingsPageState extends State<SettingsPage> {
         title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
         subtitle: unsupported
             ? const Text('系統播放器不支援', style: TextStyle(fontSize: 11.5))
-            : null,
+            : subtitleText != null
+                ? Text(subtitleText, style: const TextStyle(fontSize: 11.5))
+                : null,
         value: value,
-        onChanged: unsupported ? null : onChanged,
+        onChanged: (unsupported || !enabled) ? null : onChanged,
       ),
     );
   }

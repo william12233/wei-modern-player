@@ -232,6 +232,16 @@ open class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "getSystemVolume" -> result.success(systemVolumeMap())
+                    "setSystemVolume" -> {
+                        val percent =
+                            (call.argument<Number>("percent"))?.toDouble()
+                        if (percent == null) {
+                            result.error("bad_args", "percent missing", null)
+                        } else {
+                            result.success(setSystemVolume(percent))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -495,6 +505,27 @@ open class MainActivity : FlutterActivity() {
         return PendingIntent.getBroadcast(
             this, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    // System media volume (STREAM_MUSIC) for the player's volume
+    // controls. No FLAG_SHOW_UI: the player shows its own hint.
+    private fun systemVolumeMap(): Map<String, Int> {
+        val manager = getSystemService(AudioManager::class.java)
+            ?: return mapOf("index" to 0, "max" to 0)
+        return mapOf(
+            "index" to manager.getStreamVolume(AudioManager.STREAM_MUSIC),
+            "max" to manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+        )
+    }
+
+    private fun setSystemVolume(percent: Double): Map<String, Int> {
+        val manager = getSystemService(AudioManager::class.java)
+            ?: return mapOf("index" to 0, "max" to 0)
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val index = Math.round(percent.coerceIn(0.0, 100.0) / 100.0 * max)
+            .toInt().coerceIn(0, max)
+        manager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+        return systemVolumeMap()
     }
 
     private fun updateMediaSession(args: Map<*, *>?) {
@@ -972,6 +1003,7 @@ def verify() -> None:
         for token in ("wmp/open", "onNewIntent", "prepareContent",
                       "fd://", "MediaSession", "PlaybackService",
                       "PlayerActivity", "finishAndRemoveTask",
+                      "getSystemVolume", "setSystemVolume", "STREAM_MUSIC",
                       "open class MainActivity"):
             assert token in kt, f"MainActivity patch failed: {token}"
     main_cpp = ROOT / "windows/runner/main.cpp"
