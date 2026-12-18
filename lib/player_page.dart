@@ -85,6 +85,37 @@ String? playbackWatchdogMessage({
   return null;
 }
 
+/// Real fps for the top quality chip: whole numbers stay whole
+/// (30fps), fractional rates keep one decimal (23.9fps). Unknown or
+/// zero fps returns null so nothing fake is shown.
+String? formatFps(double? fps) {
+  if (fps == null || fps <= 0 || !fps.isFinite) return null;
+  final rounded = fps.round();
+  if ((fps - rounded).abs() < 0.05) return '$rounded';
+  return fps.toStringAsFixed(1);
+}
+
+/// Top quality chip: resolution (and HDR) with fps beside it, e.g.
+/// `1280×720 · 30fps`. Either part is omitted when unknown.
+String? qualityChipLabel(String? videoLabel, String? fps) {
+  if (videoLabel == null && fps == null) return null;
+  if (videoLabel == null) return '${fps}fps';
+  if (fps == null) return videoLabel;
+  return '$videoLabel · ${fps}fps';
+}
+
+/// Bottom info row: bitrate and dropped frames only. The title and
+/// decoder already live in the top bar; repeating them below was
+/// noise. Null when neither number is known, so the row collapses
+/// instead of leaving a blank strip.
+String? bottomInfoText(String? bitrate, int? droppedFrames) {
+  final parts = [
+    if (bitrate != null) bitrate,
+    if (droppedFrames != null) '掉幀 $droppedFrames',
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
 class _PlayerPageState extends State<PlayerPage>
     with WidgetsBindingObserver {
   /// Engine is chosen once at page entry; changing it in settings
@@ -482,7 +513,7 @@ class _PlayerPageState extends State<PlayerPage>
         _hwdecCurrent = hw;
         _droppedFrames =
             (vo == null && dec == null) ? null : (vo ?? 0) + (dec ?? 0);
-        _fps = (fps == null || fps == 0) ? null : fps.toStringAsFixed(1);
+        _fps = formatFps(fps);
         _bitrate = (br == null || br == 0)
             ? null
             : '${(br / 1000000).toStringAsFixed(1)} Mbps';
@@ -1076,7 +1107,8 @@ class _PlayerPageState extends State<PlayerPage>
                   _chip('硬解 · $_hwdecCurrent'),
                   const SizedBox(width: 6),
                 ],
-                if (_videoLabel != null) _chip(_videoLabel!),
+                if (qualityChipLabel(_videoLabel, _fps) != null)
+                  _chip(qualityChipLabel(_videoLabel, _fps)!),
                 if (_native)
                   ValueListenableBuilder<EngineSnapshot>(
                     valueListenable: _engine.snapshot,
@@ -1349,53 +1381,30 @@ class _PlayerPageState extends State<PlayerPage>
         border: Border.all(color: Colors.white38),
       ),
       child: Text(text,
+          maxLines: 1,
+          softWrap: false,
           style: const TextStyle(
               color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
     );
   }
 
   Widget _infoRow(BuildContext context) {
+    // Bitrate + dropped frames only, right-aligned. Title and
+    // decoder live in the top bar; fps moved up beside the quality
+    // chip. Nothing known yet -> no row at all, no blank strip.
+    final text = bottomInfoText(_bitrate, _droppedFrames);
+    if (text == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              _currentTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 12.5),
-            ),
-          ),
-          if (_native)
-            Text(
-                '${nativeEngineLabel(isAndroid: Platform.isAndroid, isWindows: Platform.isWindows)}  ',
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11)),
-          if (_hwdecCurrent != null && _hwdecCurrent!.isNotEmpty)
-            Text('解碼 ${_hwdecCurrent == 'no' ? '軟解' : _hwdecCurrent}  ',
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11)),
-          if (_fps != null)
-            Text('$_fps fps  ',
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11)),
-          if (_bitrate != null)
-            Text('$_bitrate  ',
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11)),
-          if (_droppedFrames != null)
-            Text('掉幀 $_droppedFrames',
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11)),
-        ],
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Text(
+          text,
+          maxLines: 1,
+          style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 11),
+        ),
       ),
     );
   }

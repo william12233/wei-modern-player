@@ -50,6 +50,29 @@ void main() {
     });
   });
 
+  group('player info de-duplication', () {
+    test('fps joins the top quality chip', () {
+      expect(formatFps(30.0), '30');
+      expect(formatFps(23.976), '24');
+      expect(formatFps(29.5), '29.5');
+      expect(qualityChipLabel('1280×720', '30'), '1280×720 · 30fps');
+      expect(qualityChipLabel('1920×1080 HDR', '24'), '1920×1080 HDR · 24fps');
+    });
+    test('unknown fps or resolution is hidden, never faked', () {
+      expect(formatFps(null), isNull);
+      expect(formatFps(0), isNull);
+      expect(qualityChipLabel('1280×720', null), '1280×720');
+      expect(qualityChipLabel(null, '30'), '30fps');
+      expect(qualityChipLabel(null, null), isNull);
+    });
+    test('bottom row keeps only bitrate and dropped frames', () {
+      expect(bottomInfoText('3.6 Mbps', 0), '3.6 Mbps · 掉幀 0');
+      expect(bottomInfoText(null, 12), '掉幀 12');
+      expect(bottomInfoText('3.6 Mbps', null), '3.6 Mbps');
+      expect(bottomInfoText(null, null), isNull);
+    });
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   // Regression (preview.18-20 white/frozen player): overlay bars return
