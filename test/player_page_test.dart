@@ -14,11 +14,9 @@ void main() {
         positionSeconds: 0,
         isAudio: false,
         hasVideoParams: false,
-        sourceKind: 'file',
-        engineKind: 'libmpv',
       );
       expect(m, isNotNull);
-      expect(m, contains('file'));
+      expect(m, '無法開始播放');
     });
     test('healthy playback stays silent', () {
       expect(
@@ -28,8 +26,6 @@ void main() {
           positionSeconds: 3,
           isAudio: false,
           hasVideoParams: true,
-          sourceKind: 'file',
-          engineKind: 'libmpv',
         ),
         isNull,
       );
@@ -42,8 +38,6 @@ void main() {
           positionSeconds: 0,
           isAudio: false,
           hasVideoParams: true,
-          sourceKind: 'file',
-          engineKind: 'libmpv',
         ),
         isNull,
       );

@@ -34,11 +34,9 @@ void main() {
       expect(supportsAdvancedFeatures(PlaybackEngine.native), isFalse);
     });
 
-    test('native label per platform', () {
-      expect(nativeEngineLabel(isAndroid: true, isWindows: false),
-          '原生（ExoPlayer）');
-      expect(nativeEngineLabel(isAndroid: false, isWindows: true),
-          '原生（Media Foundation）');
+    test('native label is plain language, no internal name', () {
+      expect(nativeEngineLabel(isAndroid: true, isWindows: false), '系統播放器');
+      expect(nativeEngineLabel(isAndroid: false, isWindows: true), '系統播放器');
     });
   });
 

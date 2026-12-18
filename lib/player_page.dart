@@ -63,24 +63,22 @@ class PlayerPage extends StatefulWidget {
 /// Black-screen watchdog message, or null when playback looks
 /// healthy. preview.28 could sit on a black screen with no error
 /// text at all; never again — if nothing is playing and no duration
-/// arrived, say so with the facts needed to diagnose it.
+/// arrived, say so in plain language (no internal source/engine names).
 String? playbackWatchdogMessage({
   required bool playing,
   required int durationSeconds,
   required int positionSeconds,
   required bool isAudio,
   required bool hasVideoParams,
-  required String sourceKind,
-  required String engineKind,
 }) {
   if (durationSeconds > 0 && (playing || positionSeconds > 0)) {
     if (!isAudio && !hasVideoParams && playing) {
-      return '有聲音但沒有畫面（來源 $sourceKind · 引擎 $engineKind）';
+      return '有聲音但沒有畫面';
     }
     return null;
   }
   if (!playing && durationSeconds == 0) {
-    return '無法開始播放（來源 $sourceKind · 引擎 $engineKind）';
+    return '無法開始播放';
   }
   return null;
 }
@@ -462,8 +460,6 @@ class _PlayerPageState extends State<PlayerPage>
         positionSeconds: _snap.position.inSeconds,
         isAudio: _current.isAudio,
         hasVideoParams: _videoLabel != null,
-        sourceKind: classifySource(_currentPath).name,
-        engineKind: _engine.kind.name,
       );
       if (message != null) setState(() => _error = message);
     });
@@ -983,11 +979,20 @@ class _PlayerPageState extends State<PlayerPage>
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text('播放失敗：$_error',
+                                    const Text('播放失敗',
                                         textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600)),
+                                    const SizedBox(height: 6),
+                                    Text('$_error',
+                                        textAlign: TextAlign.center,
+                                        maxLines: 3,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 13)),
+                                            color: Colors.white54,
+                                            fontSize: 11.5)),
                                     const SizedBox(height: 14),
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -1102,9 +1107,8 @@ class _PlayerPageState extends State<PlayerPage>
                   ),
                 ),
                 if (_hwdecCurrent != null &&
-                    _hwdecCurrent!.isNotEmpty &&
-                    _hwdecCurrent != 'no') ...[
-                  _chip('硬解 · $_hwdecCurrent'),
+                    _hwdecCurrent!.isNotEmpty) ...[
+                  _chip(_hwdecCurrent == 'no' ? '軟解' : '硬解'),
                   const SizedBox(width: 6),
                 ],
                 if (qualityChipLabel(_videoLabel, _fps) != null)

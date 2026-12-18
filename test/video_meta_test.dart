@@ -259,6 +259,13 @@ void thumbTests() {
           unwatchedBadgeCount(['/a/1.mp4', '/a/2.mp4'], {'/a/1.mp4'}), 1);
       expect(unwatchedBadgeCount(['/a/1.mp4'], {'/a/1.mp4'}), 0);
     });
+    test('folder location is short, never the full path', () {
+      expect(folderLocationLabel('/storage/emulated/0/Download'),
+          '內部儲存空間');
+      expect(folderLocationLabel('/storage/emulated/0/DCIM/Camera'), 'DCIM');
+      expect(folderLocationLabel(r'C:\Users\me\Videos\Movies'), 'Videos');
+      expect(folderLocationLabel('/Download'), '');
+    });
     test('all-audio folder keeps audio candidate for music icon', () {
       expect(folderThumbCandidates(['/a/song.flac']), ['/a/song.flac']);
     });

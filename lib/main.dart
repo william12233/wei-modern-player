@@ -458,6 +458,22 @@ int unwatchedBadgeCount(List<String> paths, Set<String> watched) {
   return (seen > 0 && unseen > 0) ? unseen : 0;
 }
 
+/// Short location shown under a folder name: just the parent folder,
+/// never the full path (which repeats the folder name at its end and
+/// reads like a debug dump). The full path stays in the long-press
+/// remove dialog, where it is the thing being confirmed.
+String folderLocationLabel(String dirPath) {
+  final parts = dirPath
+      .split(RegExp(r'[/\\]'))
+      .where((e) => e.isNotEmpty)
+      .toList();
+  if (parts.length < 2) return '';
+  final parent = parts[parts.length - 2];
+  // Android internal storage root: /storage/emulated/0/<folder>
+  if (parent == '0' && parts.contains('emulated')) return '內部儲存空間';
+  return parent;
+}
+
 /// Real video thumbnail, generated natively and cached on disk.
 ///
 /// Failure handling (preview.28 showed missing/black previews):
@@ -1662,7 +1678,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         fontSize: 12.5, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Wrap(spacing: 5, runSpacing: 5, children: [
-                  _metaChip('${f.videos.length} 部影片'),
+                  _metaChip('${f.videos.length} 部'),
                   if (showSize) _metaChip(_size(f.totalBytes)),
                 ]),
               ],
@@ -1722,7 +1738,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               fontWeight: FontWeight.w600,
                               height: 1.25)),
                       const SizedBox(height: 2),
-                      Text(f.dir.path,
+                      Text(folderLocationLabel(f.dir.path),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1730,7 +1746,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               color: scheme.onSurfaceVariant)),
                       const SizedBox(height: 5),
                       Wrap(spacing: 5, runSpacing: 5, children: [
-                        _metaChip('${f.videos.length} 部影片'),
+                        _metaChip('${f.videos.length} 部'),
                         if (showSize) _metaChip(_size(f.totalBytes)),
                       ]),
                     ],
@@ -2245,6 +2261,9 @@ class HistoryPage extends StatelessWidget {
             .toList();
         final resume = settings.resumePositions;
         final continuing = recent.where((p) => (resume[p] ?? 0) > 5).toList();
+        // One entry per video: continuing items are not repeated
+        // again under 最近播放.
+        final rest = recent.where((p) => !continuing.contains(p)).toList();
         return Scaffold(
           appBar: AppBar(
             title: const Text('紀錄'),
@@ -2288,7 +2307,7 @@ class HistoryPage extends StatelessWidget {
                           : null),
                 const SizedBox(height: 10),
               ],
-              const _SectionTitle('最近播放'),
+              if (rest.isNotEmpty) const _SectionTitle('最近播放'),
               if (recent.isEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 48, 12, 12),
@@ -2306,17 +2325,9 @@ class HistoryPage extends StatelessWidget {
                             color: Theme.of(context)
                                 .colorScheme
                                 .onSurfaceVariant)),
-                    const SizedBox(height: 4),
-                    Text('播放過的影片會出現在這裡',
-                        style: TextStyle(
-                            fontSize: 11.5,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant
-                                .withValues(alpha: 0.7))),
                   ]),
                 ),
-              for (final p in recent) _historyTile(context, p),
+              for (final p in rest) _historyTile(context, p),
             ],
           )),
         );
@@ -2627,7 +2638,7 @@ class _SettingsPageState extends State<SettingsPage> {
           title: '播放引擎',
           value: s.playbackEngine.name,
           options: [
-            ('libmpv', 'libmpv'),
+            ('libmpv', 'WMP 核心'),
             (
               'native',
               nativeEngineLabel(
@@ -2637,23 +2648,22 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
           onChanged: (v) =>
               s.playbackEngine = PlaybackEngine.values.byName(v),
-          what: '決定影片由哪個播放核心播放。libmpv 是 WMP 內建的播放核心，'
-              '功能最完整；原生是裝置系統自己的播放器'
-              '（Android 是 ExoPlayer、Windows 是 Media Foundation）。'
+          what: '決定影片由哪個播放核心播放。WMP 核心是內建的播放核心，'
+              '功能最完整；系統播放器是裝置內建的播放器。'
               '切換後要離開播放器、重新進入才會生效，播放中不會即時切換。',
-          diff: 'libmpv：格式支援最廣（mkv、各種字幕與音軌都行），'
+          diff: 'WMP 核心：格式支援最廣（mkv、各種字幕與音軌都行），'
               '縮放演算法、HDR 映射、去色帶、補幀、字幕大小與延遲等'
               '本頁與字幕頁的設定都能用。'
-              '原生：用系統播放器，解碼走系統硬解，'
+              '系統播放器：解碼走系統硬解，'
               '但只支援系統認得的格式（Windows 上 mkv／HEVC 等可能播不出來，'
               '要看系統裝了什麼解碼器），而且不支援縮放演算法、HDR 映射、'
               '去色帶、補幀、字幕／音軌切換、字幕延遲、截圖、A-B 循環與章節，'
-              '相關設定會標示「原生引擎不支援」。'
+              '相關設定會標示「系統播放器不支援」。'
               '倍速、音量、續播、佇列與自動下一部兩邊都能用。',
-          who: '一般保持 libmpv 就好。想試系統播放器的解碼表現、'
-              '或 libmpv 在某支影片有問題時，再切原生試試；'
-              '原生播不出來的格式切回 libmpv 即可。',
-          perf: '兩邊都用硬解時效能接近。原生少了 libmpv 的畫面處理，'
+          who: '一般保持 WMP 核心就好。想試系統播放器的解碼表現、'
+              '或 WMP 核心在某支影片有問題時，再切系統播放器試試；'
+              '系統播放器播不出來的格式切回 WMP 核心即可。',
+          perf: '兩邊都用硬解時效能接近。系統播放器少了畫面處理，'
               '理論上更省電，但畫質調整也完全交給系統；'
               '實際差異要看裝置與影片格式。',
         ),
@@ -2769,7 +2779,7 @@ class _SettingsPageState extends State<SettingsPage> {
           perf: '會多用一點 GPU，一般裝置負擔不大；效能吃緊、已經掉幀時先關掉。',
         ),
         _explainSwitchRow(
-          title: '補幀（display-resample）',
+          title: '補幀',
           unsupported: _unsupported(s, 'interpolation'),
           value: s.interpolation,
           onChanged: (v) => s.interpolation = v,
@@ -2792,7 +2802,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
         if (Platform.isAndroid) ...[
-          _switchRow('背景播放（通知控制）', s.boolOf('backgroundPlay', true),
+          _switchRow('背景播放', s.boolOf('backgroundPlay', true),
               (v) {
             s.setBool('backgroundPlay', v);
             if (v) {
@@ -2808,7 +2818,7 @@ class _SettingsPageState extends State<SettingsPage> {
           }),
           _switchRow('拖放開啟檔案', s.boolOf('dragDrop', true),
               (v) => s.setBool('dragDrop', v)),
-          _switchRow('單一實例（點檔案不開新視窗）',
+          _switchRow('單一實例',
               s.boolOf('singleInstance', true),
               (v) => s.setBool('singleInstance', v)),
           Card(
@@ -2818,7 +2828,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('註冊檔案關聯',
                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
-              subtitle: const Text('可攜版用：讓 Windows「開啟方式 / 預設應用程式」出現 WMP'),
+              subtitle: const Text('可攜版用'),
               trailing: const Icon(Icons.link_outlined, size: 20),
               onTap: () => _registerAssociations(),
             ),
@@ -2830,7 +2840,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('開啟 Windows 預設應用程式設定',
                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
-              subtitle: const Text('在那裡把影音格式的預設播放器選成 WMP'),
+              subtitle: const Text('把影音格式的預設播放器選成 WMP'),
               trailing: const Icon(Icons.open_in_new_outlined, size: 20),
               onTap: () => Process.start(
                   'explorer.exe', ['ms-settings:defaultapps']),
@@ -2871,7 +2881,7 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('loudnorm', v),
             unsupported: _unsupported(s, 'loudnorm')),
         if (Platform.isWindows)
-          _switchRow('音訊直通（passthrough）', s.boolOf('passthrough', false),
+          _switchRow('音訊直通', s.boolOf('passthrough', false),
               (v) => s.setBool('passthrough', v),
               unsupported: _unsupported(s, 'passthrough')),
       ];
@@ -2921,8 +2931,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: ListTile(
               title: const Text('WMP — Wei Modern Player'),
               subtitle: Text(
-                  '版本 ${snap.data?.version ?? '…'}+${snap.data?.buildNumber ?? ''}'
-                  ' · ${Platform.isAndroid ? 'Android arm64-v8a' : 'Windows'}'
+                  '版本 ${snap.data?.version ?? '…'}'
                   '${UpdateService.isPortable ? ' · 可攜式' : ''}'),
             ),
           ),
@@ -2966,11 +2975,19 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         Card(
           margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            title: const Text('媒體庫探測狀態'),
-            subtitle: Text(
-                '完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
-                '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}'),
+          child: ExpansionTile(
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14)),
+            collapsedShape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14)),
+            title: const Text('診斷資訊'),
+            children: [
+              ListTile(
+                subtitle: Text(
+                    '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
+                    '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}'),
+              ),
+            ],
           ),
         ),
         Card(
@@ -2985,22 +3002,17 @@ class _SettingsPageState extends State<SettingsPage> {
   /// Portable build has no installer to write registry keys, so
   /// register the same ProgIds/Capabilities under HKCU (no admin).
   Future<void> _registerAssociations() async {
-    var ok = 0;
     var failed = 0;
     for (final cmd
         in windowsAssociationRegCommands(Platform.resolvedExecutable)) {
       final result = await Process.run('reg.exe', cmd);
-      if (result.exitCode == 0) {
-        ok++;
-      } else {
-        failed++;
-      }
+      if (result.exitCode != 0) failed++;
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(failed == 0
-            ? '檔案關聯已註冊（$ok 項），到「預設應用程式」選 WMP 即可'
-            : '註冊完成 $ok 項，失敗 $failed 項')));
+            ? '已註冊，到「預設應用程式」選 WMP 即可'
+            : '部分註冊失敗（$failed 項）')));
   }
 
   Future<void> _checkUpdate(SettingsStore s) async {
@@ -3079,18 +3091,16 @@ class _SettingsPageState extends State<SettingsPage> {
       pending.value = update;
       final ok = await completer.future;
       if (!ok || !mounted || !dialogOpen) return;
-      status.value =
-          '下載 ${update.version}${update.isPreview ? '（預覽版）' : ''} 中… 0%';
+      status.value = '下載中… 0%';
       progress.value = 0;
       await UpdateService.downloadAndInstall(update, onProgress: (p) {
         progress.value = p;
-        status.value =
-            '下載 ${update.version}${update.isPreview ? '（預覽版）' : ''} 中… ${(p * 100).round()}%';
+        status.value = '下載中… ${(p * 100).round()}%';
       });
       status.value = '下載完成，正在開啟安裝程式…';
       progress.value = 1;
     } catch (e) {
-      status.value = '更新失敗：$e';
+      status.value = '更新失敗，請稍後再試';
       progress.value = 0;
     }
   }
@@ -3121,7 +3131,7 @@ class _SettingsPageState extends State<SettingsPage> {
             borderRadius: BorderRadius.circular(14)),
         title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
         subtitle: unsupported
-            ? const Text('原生引擎不支援', style: TextStyle(fontSize: 11.5))
+            ? const Text('系統播放器不支援', style: TextStyle(fontSize: 11.5))
             : null,
         value: value,
         onChanged: unsupported ? null : onChanged,
@@ -3140,7 +3150,7 @@ class _SettingsPageState extends State<SettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (unsupported)
-              const Text('原生引擎不支援', style: TextStyle(fontSize: 11.5)),
+              const Text('系統播放器不支援', style: TextStyle(fontSize: 11.5)),
             Slider(
               value: value.clamp(min, max),
               min: min,
@@ -3207,7 +3217,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           fontWeight: FontWeight.w500,
                           height: 1.3)),
                   if (unsupported)
-                    Text('原生引擎不支援',
+                    Text('系統播放器不支援',
                         style: TextStyle(
                             fontSize: 11.5, color: scheme.onSurfaceVariant)),
                 ],
@@ -3330,7 +3340,7 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
                               fontWeight: FontWeight.w500,
                               height: 1.3)),
                       if (widget.unsupported)
-                        Text('原生引擎不支援',
+                        Text('系統播放器不支援',
                             style: TextStyle(
                                 fontSize: 11.5,
                                 color: scheme.onSurfaceVariant)),
