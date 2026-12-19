@@ -80,10 +80,15 @@ CropRect? judgePortraitCrop({
   final rightBar = canvasW - (rect.x + rect.w);
   if (leftBar < canvasW * 0.10 || rightBar < canvasW * 0.10) return null;
   if (rect.w > canvasW * 0.75) return null;
-  if (rect.h < canvasH * 0.82) return null; // must span full height
+  // Content spans most of the height. 0.75 (not ~1.0): dark hair /
+  // clothing at the top and bottom edges can make the measured box
+  // shorter than the real content even though the side bars are
+  // unmistakable. The side-bar + portrait checks above are what
+  // keep movie letterboxing from triggering.
+  if (rect.h < canvasH * 0.75) return null;
   final topBar = rect.y;
   final bottomBar = canvasH - (rect.y + rect.h);
-  if (topBar > canvasH * 0.08 || bottomBar > canvasH * 0.08) return null;
+  if (topBar > canvasH * 0.12 || bottomBar > canvasH * 0.12) return null;
   // Clamp into the canvas; cropdetect can report 1-2px overshoot.
   final x = rect.x.clamp(0, canvasW - 2);
   final y = rect.y.clamp(0, canvasH - 2);
@@ -346,22 +351,32 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
         required int canvasH,
         required int durationSeconds}) async {
   PortraitCropDiag.attempts++;
-  final local = !source.startsWith('fd://') &&
-      !source.startsWith('http://') &&
-      !source.startsWith('https://') &&
-      !source.startsWith('content://');
+  final kind = source.startsWith('content://')
+      ? 'content'
+      : source.startsWith('fd://')
+          ? 'fd'
+          : source.startsWith('http')
+              ? 'http'
+              : 'file';
+  // content:// works: the thumbnail retriever takes a URI source
+  // (srcFileUri), which is how files opened from other apps arrive.
+  // fd:// descriptors belong to the main player and http would
+  // double bandwidth; those stay safe misses.
+  final local = kind == 'file' || kind == 'content';
   if (local && canvasW > 0 && canvasH > 0) {
     if (canvasW < canvasH * 1.15) {
       PortraitCropDiag.noCrop++;
       PortraitCropDiag.last = '畫布非橫式 ${canvasW}x$canvasH，不需去黑邊';
       return (rect: null, canvasW: canvasW, canvasH: canvasH, definitive: true);
     }
-    final frames = await _grabFrames(source, durationSeconds);
+    final grabbed = await _grabFrames(source, durationSeconds);
+    final frames = grabbed.frames;
     if (frames.isNotEmpty) {
       final box = contentBoxFromFrames(frames);
       if (box == null) {
         PortraitCropDiag.failed++;
-        PortraitCropDiag.last = '影格全黑或無法分析（${frames.length} 張）';
+        PortraitCropDiag.last =
+            '[$kind ${canvasW}x$canvasH] 影格全黑或無法分析（抓到 ${frames.length}/${grabbed.attempted} 張）';
         return (rect: null, canvasW: canvasW, canvasH: canvasH, definitive: false);
       }
       final scaled = scaleBoxToCanvas(
@@ -371,37 +386,47 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
       if (judged != null) {
         PortraitCropDiag.applied++;
         PortraitCropDiag.last =
-            '去黑邊 ${judged.w}x${judged.h}+${judged.x}+${judged.y}（畫布 ${canvasW}x$canvasH）';
-      } else {
-        PortraitCropDiag.noCrop++;
-        PortraitCropDiag.last =
-            '內容框 ${scaled.w}x${scaled.h}+${scaled.x}+${scaled.y}（畫布 ${canvasW}x$canvasH），未達直立黑邊條件';
+            '[$kind] 去黑邊 ${judged.w}x${judged.h}+${judged.x}+${judged.y}（畫布 ${canvasW}x$canvasH，影格 ${frames.length}/${grabbed.attempted}）';
+        return (
+          rect: judged,
+          canvasW: canvasW,
+          canvasH: canvasH,
+          definitive: true
+        );
       }
+      PortraitCropDiag.noCrop++;
+      PortraitCropDiag.last =
+          '[$kind] 內容框 ${scaled.w}x${scaled.h}+${scaled.x}+${scaled.y}（畫布 ${canvasW}x$canvasH，影格 ${frames.length}/${grabbed.attempted}），未達直立黑邊條件';
+      // Only a clearly-full-width box is a definitive "no pillarbox".
+      // A borderline box (dark edges shrinking the measurement) must
+      // not be cached as none, or this file never gets re-detected.
+      final clearNone = scaled.w > canvasW * 0.85;
       return (
-        rect: judged,
+        rect: null,
         canvasW: canvasW,
         canvasH: canvasH,
-        definitive: true
+        definitive: clearNone
       );
     }
-    PortraitCropDiag.last = '縮圖影格抓取失敗，改用備援偵測';
+    PortraitCropDiag.last =
+        '[$kind ${canvasW}x$canvasH] 縮圖影格抓取失敗（0/${grabbed.attempted}），改用備援偵測';
   }
   final fallback = await probePortraitCrop(source);
   if (fallback.rect != null) {
     PortraitCropDiag.applied++;
-    PortraitCropDiag.last = '備援偵測去黑邊 ${fallback.rect}';
+    PortraitCropDiag.last = '[$kind] 備援偵測去黑邊 ${fallback.rect}';
   } else if (fallback.definitive) {
     PortraitCropDiag.noCrop++;
-    PortraitCropDiag.last = '備援偵測：無直立黑邊';
+    PortraitCropDiag.last = '[$kind] 備援偵測：無直立黑邊';
   } else {
     PortraitCropDiag.failed++;
-    PortraitCropDiag.last = '偵測失敗（下次播放會再試）';
+    PortraitCropDiag.last = '[$kind ${canvasW}x$canvasH] 偵測失敗（下次播放會再試）';
   }
   return fallback;
 }
 
-Future<List<({int w, int h, Uint8List rgba})>> _grabFrames(
-    String source, int durationSeconds) async {
+Future<({List<({int w, int h, Uint8List rgba})> frames, int attempted})>
+    _grabFrames(String source, int durationSeconds) async {
   final times = <int>{
     for (final t in [2, 5, 8])
       if (durationSeconds <= 0 || t < durationSeconds - 1) t,
@@ -413,7 +438,7 @@ Future<List<({int w, int h, Uint8List rgba})>> _grabFrames(
   try {
     dir = await getTemporaryDirectory();
   } catch (_) {
-    return frames;
+    return (frames: frames, attempted: 0);
   }
   for (final sec in times) {
     final dest =
@@ -426,6 +451,7 @@ Future<List<({int w, int h, Uint8List rgba})>> _grabFrames(
             width: 320,
             height: 180,
             quality: 85,
+            srcFileUri: source.startsWith('content://'),
             at: FcVideoThumbnailTime(sec, FcVideoThumbnailTimeUnit.seconds),
           )
           .timeout(const Duration(seconds: 6));
@@ -453,5 +479,54 @@ Future<List<({int w, int h, Uint8List rgba})>> _grabFrames(
       } catch (_) {}
     }
   }
-  return frames;
+  return (frames: frames, attempted: times.length);
+}
+
+/// Display-layer crop transform.
+///
+/// Why not mpv's video-crop alone: media_kit renders into a texture
+/// sized from video-params (the full landscape canvas). Whether the
+/// VO crop then shows as a portrait picture or is pillarboxed back
+/// into that landscape surface depends on the render path, and on
+/// device preview.31/32 showed no visible crop at all. Scaling the
+/// texture in Flutter is deterministic on every path (including
+/// mediacodec zero-copy, which video filters cannot read): the
+/// baked-in bars are clipped away and the portrait content fills
+/// the viewport. Returns (scale, tx, ty) mapping widget coordinates
+/// p -> scale * p + (tx, ty), for a [viewportW]x[viewportH] area in
+/// which the full canvas is shown with contain/cover fitting
+/// ([cover] false = contain).
+({double scale, double tx, double ty}) cropDisplayTransform({
+  required double viewportW,
+  required double viewportH,
+  required int canvasW,
+  required int canvasH,
+  required CropRect crop,
+  bool cover = false,
+}) {
+  final fitScale = cover
+      ? (viewportW / canvasW > viewportH / canvasH
+          ? viewportW / canvasW
+          : viewportH / canvasH)
+      : (viewportW / canvasW < viewportH / canvasH
+          ? viewportW / canvasW
+          : viewportH / canvasH);
+  final dispW = canvasW * fitScale;
+  final dispH = canvasH * fitScale;
+  final originX = (viewportW - dispW) / 2;
+  final originY = (viewportH - dispH) / 2;
+  // Content rect in widget coordinates.
+  final cx = originX + crop.x * fitScale;
+  final cy = originY + crop.y * fitScale;
+  final cw = crop.w * fitScale;
+  final ch = crop.h * fitScale;
+  // Scale so the content fits the viewport (contain), centred.
+  final s = viewportW / cw < viewportH / ch
+      ? viewportW / cw
+      : viewportH / ch;
+  return (
+    scale: s,
+    tx: viewportW / 2 - s * (cx + cw / 2),
+    ty: viewportH / 2 - s * (cy + ch / 2),
+  );
 }

@@ -197,4 +197,50 @@ void main() {
       expect(systemVolumeIndexOf(-10, 25), 0);
     });
   });
+
+  group('cropDisplayTransform', () {
+    test('portrait content fills phone viewport, bars clipped', () {
+      // 1280x720 canvas, content 384x720 centred, phone 390x844.
+      final t = cropDisplayTransform(
+        viewportW: 390,
+        viewportH: 844,
+        canvasW: 1280,
+        canvasH: 720,
+        crop: const CropRect(448, 0, 384, 720),
+      );
+      // Content rect in widget coords before transform:
+      // fitScale=390/1280, dispH=219.375, originY=(844-219.375)/2.
+      const fit = 390 / 1280;
+      const cx = 448 * fit;
+      const cw = 384 * fit;
+      const cy = (844 - 720 * fit) / 2;
+      const ch = 720 * fit;
+      // After transform content width = viewport width (contain:
+      // width is the limiting side for 384x720 in 390x844? 
+      // 390/cw=3.33, 844/ch=3.85 -> width limits).
+      expect(cw * t.scale, closeTo(390, 0.01));
+      expect(t.scale * cx + t.tx, closeTo(0, 0.01));
+      expect(t.scale * (cy + ch / 2) + t.ty, closeTo(422, 0.01));
+    });
+
+    test('dark top/bottom edges still judge as portrait crop', () {
+      // Measured box shorter than canvas (dark hair/clothing).
+      final r = judgePortraitCrop(
+        canvasW: 1280,
+        canvasH: 720,
+        rect: const CropRect(448, 60, 384, 600),
+      );
+      expect(r, isNotNull);
+    });
+
+    test('movie letterbox still never triggers', () {
+      final r = judgePortraitCrop(
+        canvasW: 1280,
+        canvasH: 720,
+        rect: const CropRect(0, 90, 1280, 540),
+      );
+      expect(r, isNull);
+    });
+  });
+
 }

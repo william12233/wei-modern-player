@@ -1,0 +1,645 @@
+// UI self-check: render every main surface at phone size with fake
+// data, assert the user's settled UI rules programmatically, and
+// write screenshots + a contact sheet for visual review.
+//
+// Run: tool/ui_self_check.sh   (or: flutter test test/ui_self_check_test.dart)
+// Output: build/ui-self-check/ (override with WMP_UI_CHECK_DIR).
+// CI runs this in the check job before packaging and uploads the
+// contact sheet as an artifact.
+//
+// Rules asserted on every surface:
+// - no layout overflow / exception
+// - no tooltips (nav labels are internal only, theme suppresses)
+// - no checkmark icons on selected options
+// - no pill/capsule shapes (corner radius <= 16, no Stadium/Circle)
+// - switches on a page share one right edge
+// - "?" help icons only on allowlisted technical rows
+// - video previews are true 16:9
+// - library/settings row heights stay compact (mpvEx density)
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wei_modern_player/main.dart';
+import 'package:wei_modern_player/player_engine.dart';
+import 'package:wei_modern_player/player_page.dart';
+import 'package:wei_modern_player/settings_store.dart';
+
+const _phone = Size(390, 844);
+
+/// Rows allowed to carry a "?" help icon: technical choices that
+/// genuinely need explaining. Obvious settings (system volume,
+/// background play, ...) must never appear here.
+const _helpAllowlist = {
+  '播放引擎',
+  '畫質預設',
+  '解碼方式',
+  '縮放演算法',
+  'HDR 色調映射',
+  '零拷貝硬解',
+  '去色帶',
+  '補幀',
+  '直立影片自動去黑邊',
+};
+
+final _shots = <({String label, ui.Image image})>[];
+late Directory _root;
+late Directory _thumbDir;
+late Map<String, Object> _prefs;
+late List<String> _allVideos;
+
+Future<void> _loadFonts() async {
+  Future<void> load(String family, List<String> paths) async {
+    final loader = FontLoader(family);
+    var any = false;
+    for (final p in paths) {
+      if (File(p).existsSync()) {
+        loader.addFont(
+            Future.value(ByteData.sublistView(File(p).readAsBytesSync())));
+        any = true;
+      }
+    }
+    if (any) {
+      try {
+        await loader.load();
+      } catch (_) {}
+    }
+  }
+
+  final root = Platform.environment['FLUTTER_ROOT'] ?? '';
+  await load('MaterialIcons',
+      ['$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf']);
+  // Single-face TC fonts extracted by tool/ui_self_check.sh render
+  // bold correctly; the raw .ttc collection only gives regular.
+  final cjkDir = Platform.environment['WMP_CJK_FONT_DIR'];
+  final cjk = [
+    if (cjkDir != null) '$cjkDir/NotoSansTC-Regular.otf',
+    if (cjkDir != null) '$cjkDir/NotoSansTC-Bold.otf',
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+    '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',
+  ];
+  await load('Noto Sans TC', cjk);
+  // Default family has no CJK; register CJK under it too so titles
+  // (whose style carries no fallback list) render in screenshots.
+  await load('Roboto', [
+    '$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+    '$root/bin/cache/artifacts/material_fonts/Roboto-Bold.ttf',
+    '$root/bin/cache/artifacts/material_fonts/Roboto-Medium.ttf',
+    ...cjk,
+  ]);
+}
+
+Future<Uint8List> _gradientPng(int seed) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  const rect = ui.Rect.fromLTWH(0, 0, 640, 360);
+  final colors = [
+    [const Color(0xFF2E4A62), const Color(0xFF7FA8C9)],
+    [const Color(0xFF5A4632), const Color(0xFFC9A86A)],
+    [const Color(0xFF33523F), const Color(0xFF8FC9A3)],
+    [const Color(0xFF4A3352), const Color(0xFFB48FC9)],
+    [const Color(0xFF523333), const Color(0xFFC98F8F)],
+    [const Color(0xFF33424A), const Color(0xFF8FB8C9)],
+  ][seed % 6];
+  canvas.drawRect(
+      rect,
+      ui.Paint()
+        ..shader = ui.Gradient.linear(
+            rect.topLeft, rect.bottomRight, colors));
+  canvas.drawCircle(const ui.Offset(480, 90), 46,
+      ui.Paint()..color = const Color(0x55FFFFFF));
+  canvas.drawRect(const ui.Rect.fromLTWH(0, 270, 640, 90),
+      ui.Paint()..color = const Color(0x33000000));
+  final image = await recorder.endRecording().toImage(640, 360);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  return bytes!.buffer.asUint8List();
+}
+
+Future<void> _makeFakeLibrary() async {
+  final tmp = await Directory.systemTemp.createTemp('wmp_ui_check_');
+  // Mirror the Android storage layout so folder location labels
+  // read 內部儲存空間 like on device.
+  _root = Directory('${tmp.path}/storage/emulated/0')
+    ..createSync(recursive: true);
+  _thumbDir = Directory('${_root.path}/thumbs')..createSync();
+  final folders = <String, int>{
+    'Movies': 12,
+    'Travel': 8,
+    'Downloads': 20,
+    'Camera': 6,
+    'Music': 5,
+  };
+  _allVideos = [];
+  final metaLines = <String>[];
+  var seed = 0;
+  for (final entry in folders.entries) {
+    final dir = Directory('${_root.path}/${entry.key}')..createSync();
+    for (var i = 1; i <= entry.value; i++) {
+      final isAudio = entry.key == 'Music';
+      final name = isAudio
+          ? 'Sample Track ${i.toString().padLeft(2, '0')}.flac'
+          : i == 1 && entry.key == 'Movies'
+              ? 'A Very Long Sample Movie Title For Ellipsis Check 2026.mp4'
+              : 'Sample ${entry.key} ${i.toString().padLeft(2, '0')}.mp4';
+      final file = File('${dir.path}/$name');
+      final size = (3 + seed * 7 % 900) * 1024 * 1024;
+      final raf = file.openSync(mode: FileMode.write);
+      raf.truncateSync(size);
+      raf.closeSync();
+      file.setLastModifiedSync(
+          DateTime(2026, 12, 1).add(Duration(days: seed % 15)));
+      _allVideos.add(file.path);
+      final stat = file.statSync();
+      final duration = 240 + seed * 137 % 5400;
+      final height = [360, 480, 720, 1080][seed % 4];
+      final width = height * 16 ~/ 9;
+      final fps = [24, 25, 30, 60][seed % 4];
+      metaLines.add(
+          '${file.path}|${stat.modified.millisecondsSinceEpoch}|${stat.size}|$duration|$width|$height|$fps.0');
+      // Pre-place the thumbnail cache file VideoThumb will look for.
+      final key =
+          '${file.path.hashCode.toUnsigned(32).toRadixString(16)}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
+      File('${_thumbDir.path}/wmp_thumb_v5_$key.jpg')
+          .writeAsBytesSync(await _gradientPng(seed));
+      seed++;
+    }
+  }
+  final recent = _allVideos.take(6).toList();
+  _prefs = {
+    'perfProfileV2': true,
+    'perfProfileV3': true,
+    'libraryRoots': _root.path,
+    'videoMetaCacheV3': metaLines.join('\n'),
+    'recentFiles': recent,
+    'resumePositions': ['${recent[0]}|754', '${recent[1]}|1830'],
+    'resumeDurations': ['${recent[0]}|5420', '${recent[1]}|3600'],
+    'autoCropPortrait': true,
+  };
+}
+
+Future<SettingsStore> _settings() async {
+  SharedPreferences.setMockInitialValues(_prefs);
+  return SettingsStore.load();
+}
+
+void _sweep(WidgetTester tester, String page) {
+  expect(tester.takeException(), isNull, reason: '$page: layout exception');
+
+  for (final w in tester.widgetList<Tooltip>(find.byType(Tooltip))) {
+    expect(w.message ?? '', isIn(['', '媒體庫', '紀錄']),
+        reason: '$page: tooltip "${w.message}"');
+  }
+  for (final icon in [Icons.check, Icons.check_circle, Icons.done]) {
+    expect(find.byIcon(icon), findsNothing,
+        reason: '$page: checkmark icon present');
+  }
+
+  // Switch right edges align.
+  final switchRights = [
+    for (final e in find.byType(Switch).evaluate())
+      tester.getRect(find.byWidget(e.widget)).right,
+  ];
+  if (switchRights.length > 1) {
+    final spread = switchRights.reduce((a, b) => a > b ? a : b) -
+        switchRights.reduce((a, b) => a < b ? a : b);
+    expect(spread, lessThanOrEqualTo(0.5),
+        reason: '$page: switch right edges spread $spread');
+  }
+
+  // "?" only on allowlisted rows.
+  for (final e in find.byIcon(Icons.help_outline).evaluate()) {
+    String? title;
+    e.visitAncestorElements((ancestor) {
+      if (ancestor.widget is Card) {
+        final texts = <String>[];
+        void collect(Element el) {
+          if (el.widget is Text) {
+            final t = (el.widget as Text).data;
+            if (t != null) texts.add(t);
+          }
+          el.visitChildElements(collect);
+        }
+
+        ancestor.visitChildElements(collect);
+        title = texts.firstOrNull;
+        return false;
+      }
+      return true;
+    });
+    expect(title, isIn(_helpAllowlist),
+        reason: '$page: "?" on non-technical row "$title"');
+  }
+
+  // No pills/capsules: corner radius cap on decorated surfaces.
+  void checkRadius(BorderRadiusGeometry? r, String what) {
+    if (r == null) return;
+    final resolved = r.resolve(TextDirection.ltr);
+    for (final corner in [
+      resolved.topLeft,
+      resolved.topRight,
+      resolved.bottomLeft,
+      resolved.bottomRight,
+    ]) {
+      expect(corner.x, lessThanOrEqualTo(16),
+          reason: '$page: $what corner radius ${corner.x} (capsule?)');
+    }
+  }
+
+  void checkShape(ShapeBorder? shape, String what) {
+    if (shape == null) return;
+    expect(shape, isNot(isA<StadiumBorder>()),
+        reason: '$page: $what is a stadium/pill');
+    expect(shape, isNot(isA<CircleBorder>()),
+        reason: '$page: $what is a circle');
+    if (shape is RoundedRectangleBorder) {
+      checkRadius(shape.borderRadius, what);
+    }
+  }
+
+  for (final w in tester.widgetList<Container>(find.byType(Container))) {
+    final d = w.decoration;
+    if (d is BoxDecoration) {
+      expect(d.shape, isNot(BoxShape.circle),
+          reason: '$page: circular container decoration');
+      checkRadius(d.borderRadius, 'Container');
+    }
+  }
+  for (final w in tester.widgetList<Card>(find.byType(Card))) {
+    checkShape(w.shape, 'Card');
+  }
+  for (final w in tester.widgetList<FilterChip>(find.byType(FilterChip))) {
+    checkShape(w.shape, 'FilterChip');
+    expect(w.showCheckmark, isFalse,
+        reason: '$page: FilterChip checkmark on');
+  }
+  for (final e in find.byType(InkWell).evaluate()) {
+    // Framework-internal ink wells (icon button ripple, slider,
+    // switch, segmented button) use stadium/circle ripples; the
+    // no-capsule rule is about our controls' visible shapes.
+    var internal = false;
+    e.visitAncestorElements((a) {
+      if (a.widget is IconButton ||
+          a.widget is Slider ||
+          a.widget is Switch ||
+          a.widget is SegmentedButton ||
+          a.widget is NavigationBar) {
+        internal = true;
+        return false;
+      }
+      return true;
+    });
+    if (internal) continue;
+    final w = e.widget as InkWell;
+    checkRadius(w.borderRadius, 'InkWell');
+    checkShape(w.customBorder, 'InkWell');
+  }
+
+  // Previews are true 16:9.
+  for (final e in find.byType(VideoThumb).evaluate()) {
+    final size = tester.getSize(find.byWidget(e.widget));
+    if (size.width < 40) continue;
+    expect(size.width / size.height, closeTo(16 / 9, 0.03),
+        reason: '$page: preview ${size.width}x${size.height} not 16:9');
+  }
+}
+
+Future<void> _capture(WidgetTester tester, String label, GlobalKey key) async {
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.runAsync(() async {
+    final boundary =
+        key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 1);
+    _shots.add((label: label, image: image));
+  });
+}
+
+/// Real theme, plus explicit CJK family on styles that carry no
+/// fallback list (app bar title, segmented labels). On device the
+/// system font fallback covers these; in the test renderer it does
+/// not, and Chinese would screenshot as tofu boxes.
+ThemeData _testTheme() {
+  final base = wmpTheme(AppTheme.graphite);
+  const cjk = 'Noto Sans TC';
+  return base.copyWith(
+    textTheme: base.textTheme.apply(fontFamily: cjk),
+    appBarTheme: base.appBarTheme.copyWith(
+      titleTextStyle:
+          base.appBarTheme.titleTextStyle?.copyWith(fontFamily: cjk),
+    ),
+    dialogTheme: base.dialogTheme.copyWith(
+      titleTextStyle:
+          base.dialogTheme.titleTextStyle?.copyWith(fontFamily: cjk),
+      contentTextStyle:
+          base.dialogTheme.contentTextStyle?.copyWith(fontFamily: cjk),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: base.filledButtonTheme.style?.copyWith(
+        textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontSize: 13, fontWeight: FontWeight.w600, fontFamily: cjk)),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: base.textButtonTheme.style?.copyWith(
+        textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontSize: 13, fontFamily: cjk)),
+      ),
+    ),
+    popupMenuTheme: base.popupMenuTheme.copyWith(
+      textStyle: base.popupMenuTheme.textStyle?.copyWith(fontFamily: cjk),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: base.segmentedButtonTheme.style?.copyWith(
+        textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontSize: 13, fontFamily: cjk)),
+      ),
+    ),
+    chipTheme: base.chipTheme.copyWith(
+      labelStyle: base.chipTheme.labelStyle?.copyWith(fontFamily: cjk),
+    ),
+  );
+}
+
+Future<GlobalKey> _pumpPage(WidgetTester tester, Widget home,
+    {bool realIo = false}) async {
+  debugDefaultTargetPlatformOverride = TargetPlatform.android;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  tester.view.physicalSize = _phone;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final key = GlobalKey();
+  final app = RepaintBoundary(
+    key: key,
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: _testTheme(),
+      home: home,
+    ),
+  );
+  if (realIo) {
+    // Library scan does real file IO from initState; run it in the
+    // real async zone so directory streams actually deliver.
+    await tester.runAsync(() async {
+      await tester.pumpWidget(app);
+      await Future<void>.delayed(const Duration(milliseconds: 1800));
+    });
+  } else {
+    await tester.pumpWidget(app);
+  }
+  await tester.pump(const Duration(milliseconds: 350));
+  return key;
+}
+
+Future<void> _settleIo(WidgetTester tester) async {
+  // Real file IO (library scan, thumbnail decode) interleaved with
+  // fake-async pumps until the UI settles.
+  for (var i = 0; i < 12; i++) {
+    await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 150)));
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+}
+
+class _FakeEngine extends PlayerEngine {
+  final ValueNotifier<EngineSnapshot> _snapshot = ValueNotifier(
+      const EngineSnapshot(
+          position: Duration(minutes: 12, seconds: 34),
+          duration: Duration(minutes: 24, seconds: 10),
+          buffer: Duration(minutes: 14),
+          playing: true,
+          volume: 60,
+          videoWidth: 1920,
+          videoHeight: 1080));
+  final _neverBool = StreamController<bool>.broadcast();
+  final _neverDur = StreamController<Duration>.broadcast();
+  final _neverStr = StreamController<String>.broadcast();
+
+  @override
+  PlaybackEngine get kind => PlaybackEngine.libmpv;
+  @override
+  ValueNotifier<EngineSnapshot> get snapshot => _snapshot;
+  @override
+  Stream<bool> get playingStream => _neverBool.stream;
+  @override
+  Stream<Duration> get positionStream => _neverDur.stream;
+  @override
+  Stream<bool> get completedStream => _neverBool.stream;
+  @override
+  Stream<String> get errorStream => _neverStr.stream;
+  @override
+  Future<void> open(String path) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> playOrPause() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  Future<void> setRate(double rate) async {}
+  @override
+  Future<void> setVolume(double volume100) async {}
+  @override
+  Widget buildVideo({required BoxFit fit}) => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF2E4A62), Color(0xFF10161D)],
+          ),
+        ),
+        child: SizedBox.expand(),
+      );
+  @override
+  void dispose() {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await _loadFonts();
+    await _makeFakeLibrary();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => _thumbDir.path,
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('dev.fluttercommunity.plus/package_info'),
+      (call) async => {
+        'appName': 'WMP',
+        'packageName': 'com.wei.modernplayer',
+        'version': '0.1.0',
+        'buildNumber': '32',
+        'buildSignature': '',
+        'installerStore': '',
+      },
+    );
+    debugSettingsPlatformOverride = 'android';
+  });
+
+  tearDownAll(() async {
+    debugSettingsPlatformOverride = null;
+    if (_shots.isEmpty) return;
+    final outDir = Directory(
+        Platform.environment['WMP_UI_CHECK_DIR'] ?? 'build/ui-self-check')
+      ..createSync(recursive: true);
+    for (final shot in _shots) {
+      final bytes =
+          await shot.image.toByteData(format: ui.ImageByteFormat.png);
+      File('${outDir.path}/${shot.label}.png')
+          .writeAsBytesSync(bytes!.buffer.asUint8List());
+    }
+    // Contact sheet: 3 columns, each shot scaled to 260 wide.
+    const cols = 3;
+    const shotW = 260.0;
+    const shotH = shotW * 844 / 390;
+    const labelH = 28.0;
+    const gap = 12.0;
+    final rows = (_shots.length + cols - 1) ~/ cols;
+    final sheetW = cols * shotW + (cols + 1) * gap;
+    final sheetH = rows * (shotH + labelH) + (rows + 1) * gap;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawRect(ui.Rect.fromLTWH(0, 0, sheetW, sheetH),
+        ui.Paint()..color = const Color(0xFF14181D));
+    for (var i = 0; i < _shots.length; i++) {
+      final x = gap + (i % cols) * (shotW + gap);
+      final y = gap + (i ~/ cols) * (shotH + labelH + gap);
+      final builder = ui.ParagraphBuilder(ui.ParagraphStyle(
+          fontFamily: 'Noto Sans TC', fontSize: 15))
+        ..pushStyle(ui.TextStyle(color: const Color(0xFFEDF0F3)))
+        ..addText(_shots[i].label);
+      canvas.drawParagraph(
+          builder.build()..layout(const ui.ParagraphConstraints(width: shotW)),
+          ui.Offset(x, y));
+      canvas.drawImageRect(
+        _shots[i].image,
+        ui.Rect.fromLTWH(0, 0, _shots[i].image.width.toDouble(),
+            _shots[i].image.height.toDouble()),
+        ui.Rect.fromLTWH(x, y + labelH, shotW, shotH),
+        ui.Paint()..filterQuality = ui.FilterQuality.medium,
+      );
+    }
+    final sheet =
+        await recorder.endRecording().toImage(sheetW.ceil(), sheetH.ceil());
+    final bytes = await sheet.toByteData(format: ui.ImageByteFormat.png);
+    File('${outDir.path}/contact-sheet.png')
+        .writeAsBytesSync(bytes!.buffer.asUint8List());
+    // ignore: avoid_print
+    print('UI self-check: ${_shots.length} surfaces -> ${outDir.path}');
+  });
+
+  testWidgets('library folder list', (tester) async {
+    final settings = await _settings();
+    final key = await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
+    await _settleIo(tester);
+    expect(find.text('Movies'), findsWidgets);
+    _sweep(tester, 'library-folders');
+    // Folder row density.
+    final row = tester.getSize(find.ancestor(
+        of: find.text('Movies').first, matching: find.byType(InkWell)));
+    expect(row.height, lessThanOrEqualTo(96),
+        reason: 'folder row height ${row.height}');
+    await _capture(tester, '01-library-folders', key);
+  });
+
+  testWidgets('library video list', (tester) async {
+    final settings = await _settings();
+    final key = await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
+    await _settleIo(tester);
+    await tester.tap(find.text('Movies').first);
+    await tester.pump(const Duration(milliseconds: 350));
+    await _settleIo(tester);
+    expect(find.byType(VideoThumb), findsWidgets);
+    _sweep(tester, 'library-videos');
+    final row = tester.getSize(find.ancestor(
+        of: find.byType(VideoThumb).first, matching: find.byType(InkWell)));
+    expect(row.height, lessThanOrEqualTo(96),
+        reason: 'video row height ${row.height}');
+    await _capture(tester, '02-library-videos', key);
+  });
+
+  testWidgets('sort and view dialog', (tester) async {
+    final settings = await _settings();
+    final key = await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
+    await _settleIo(tester);
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('排序與檢視'), findsOneWidget);
+    _sweep(tester, 'sort-dialog');
+    await _capture(tester, '03-sort-dialog', key);
+  });
+
+  testWidgets('history page', (tester) async {
+    final settings = await _settings();
+    final key = await _pumpPage(tester, HistoryPage(settings: settings), realIo: true);
+    await _settleIo(tester);
+    expect(find.text('繼續觀看'), findsWidgets);
+    _sweep(tester, 'history');
+    await _capture(tester, '04-history', key);
+  });
+
+  testWidgets('player page overlay', (tester) async {
+    final settings = await _settings();
+    final key = await _pumpPage(
+      tester,
+      PlayerPage(
+        settings: settings,
+        path: '/fake/Sample Movie.mp4',
+        title: 'Sample Movie.mp4',
+        queue: const [
+          '/fake/Sample Movie.mp4',
+          '/fake/Sample Two.mp4',
+          '/fake/Sample Three.mp4',
+        ],
+        engineOverride: _FakeEngine(),
+        debugStats: (
+          videoLabel: '1920×1080',
+          fps: '30',
+          hwdec: 'mediacodec',
+          bitrate: '8.4 Mbps',
+          droppedFrames: 0,
+          canvasW: 1920,
+          canvasH: 1080,
+        ),
+      ),
+    );
+    expect(find.text('1920×1080 · 30fps'), findsOneWidget);
+    expect(find.text('8.4 Mbps · 掉幀 0'), findsOneWidget);
+    _sweep(tester, 'player');
+    await _capture(tester, '05-player', key);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  for (final (index, category) in [
+    (6, '外觀'),
+    (7, '解碼與畫質'),
+    (8, '播放'),
+    (9, '字幕與音訊'),
+    (10, '手勢'),
+    (11, '關於'),
+  ]) {
+    testWidgets('settings $category', (tester) async {
+      final settings = await _settings();
+      final key = await _pumpPage(tester, SettingsPage(settings: settings));
+      await tester.tap(find.text(category).first);
+      await tester.pump(const Duration(milliseconds: 400));
+      await _settleIo(tester);
+      _sweep(tester, 'settings-$category');
+      await _capture(
+          tester, '${index.toString().padLeft(2, '0')}-settings-$category', key);
+    });
+  }
+}

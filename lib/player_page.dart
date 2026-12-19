@@ -39,6 +39,8 @@ class PlayerPage extends StatefulWidget {
     this.queue = const [],
     this.items = const [],
     this.onExit,
+    this.engineOverride,
+    this.debugStats,
   });
 
   final SettingsStore settings;
@@ -56,6 +58,23 @@ class PlayerPage extends StatefulWidget {
   /// When embedded as the cold-start page (direct-to-player), back
   /// goes to the library through this instead of popping a route.
   final VoidCallback? onExit;
+
+  /// Test seam for the UI self-check: a fake engine renders the
+  /// overlay with canned state, no real video. Null in production.
+  @visibleForTesting
+  final PlayerEngine? engineOverride;
+
+  /// Test seam: canned top-chip / bottom-row stats for screenshots.
+  @visibleForTesting
+  final ({
+    String? videoLabel,
+    String? fps,
+    String? hwdec,
+    String? bitrate,
+    int? droppedFrames,
+    int canvasW,
+    int canvasH,
+  })? debugStats;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -121,7 +140,7 @@ class _PlayerPageState extends State<PlayerPage>
   /// applies on the next entry (stated in the settings help).
   /// Default libmpv keeps the exact previous behaviour.
   late final PlayerEngine _engine =
-      createPlayerEngine(engineKindFor(widget.settings));
+      widget.engineOverride ?? createPlayerEngine(engineKindFor(widget.settings));
   bool get _native => _engine.kind == PlaybackEngine.native;
 
   /// libmpv player for advanced features; null on the native engine,
@@ -219,6 +238,16 @@ class _PlayerPageState extends State<PlayerPage>
   @override
   void initState() {
     super.initState();
+    final dbg = widget.debugStats;
+    if (dbg != null) {
+      _videoLabel = dbg.videoLabel;
+      _fps = dbg.fps;
+      _hwdecCurrent = dbg.hwdec;
+      _bitrate = dbg.bitrate;
+      _droppedFrames = dbg.droppedFrames;
+      _canvasW = dbg.canvasW;
+      _canvasH = dbg.canvasH;
+    }
     PlayerActivity.enter();
     WidgetsBinding.instance.addObserver(this);
     // Hot open request (Android onNewIntent / Windows single-instance
@@ -521,10 +550,14 @@ class _PlayerPageState extends State<PlayerPage>
     _cropDismissed = false;
     final gen = ++_cropGen;
     _clearVideoCrop();
-    if (!_autoCropEnabled) return;
+    if (!_autoCropEnabled) {
+      PortraitCropDiag.last =
+          '未偵測（開關關閉或系統播放器或音訊）';
+      return;
+    }
     final identity = _resumeKey;
     final cache = decodeCropCache(
-        widget.settings.stringOf('portraitCropCacheV2', ''));
+        widget.settings.stringOf('portraitCropCacheV3', ''));
     final cached = cropFromCache(cache, identity);
     if (cached.rect != null) {
       _crop = cached.rect;
@@ -535,8 +568,14 @@ class _PlayerPageState extends State<PlayerPage>
       });
       return;
     }
-    if (cached.cachedNone) return;
-    final source = _currentPath;
+    if (cached.cachedNone) {
+      PortraitCropDiag.last = '快取記錄無黑邊，跳過偵測';
+      return;
+    }
+    // Grab frames from the identity when it is a content:// URI:
+    // the playable source may be an fd:// the retriever cannot open.
+    final source =
+        identity.startsWith('content://') ? identity : _currentPath;
     _cropTimer = Timer(const Duration(milliseconds: 1500), () async {
       if (!mounted || gen != _cropGen) return;
       // Canvas size comes from the videoParams stream; give it a
@@ -546,17 +585,17 @@ class _PlayerPageState extends State<PlayerPage>
         if (!mounted || gen != _cropGen) return;
       }
       final result = await detectPortraitCrop(source,
-          canvasW: _canvasW,
-          canvasH: _canvasH,
+          canvasW: _canvasW > 0 ? _canvasW : (_snap.videoWidth ?? 0),
+          canvasH: _canvasH > 0 ? _canvasH : (_snap.videoHeight ?? 0),
           durationSeconds: _snap.duration.inSeconds);
       if (!mounted || gen != _cropGen) return;
       if (result.definitive) {
         final updated = decodeCropCache(
-            widget.settings.stringOf('portraitCropCacheV2', ''))
+            widget.settings.stringOf('portraitCropCacheV3', ''))
           ..[identity] =
               cropCacheValue(result.rect, result.canvasW, result.canvasH);
         widget.settings
-            .setStringSilent('portraitCropCacheV2', encodeCropCache(updated));
+            .setStringSilent('portraitCropCacheV3', encodeCropCache(updated));
       }
       if (result.rect != null && !_cropDismissed) {
         _crop = result.rect;
@@ -565,19 +604,25 @@ class _PlayerPageState extends State<PlayerPage>
     });
   }
 
+  /// Apply the crop at the display layer (see cropDisplayTransform
+  /// for why video-crop alone was not visible through media_kit's
+  /// texture). Also clears any video-crop a previous build set on
+  /// this player so the two never stack.
   Future<void> _applyCrop({required bool hint}) async {
-    final platform = _player?.platform;
     final crop = _crop;
-    if (platform is! NativePlayer || crop == null) return;
-    try {
-      await platform
-          .setProperty('video-crop', crop.videoCropValue)
-          .timeout(const Duration(milliseconds: 800));
-    } catch (_) {
-      return; // crop is cosmetic; playback continues untouched
+    if (crop == null) return;
+    final platform = _player?.platform;
+    if (platform is NativePlayer) {
+      try {
+        await platform
+            .setProperty('video-crop', '')
+            .timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
     }
     if (!mounted) return;
     setState(() => _cropApplied = true);
+    PortraitCropDiag.last =
+        '顯示層裁切 ${crop.w}x${crop.h}+${crop.x}+${crop.y}（畫布 ${_canvasW}x$_canvasH）';
     if (Platform.isAndroid) {
       // Present upright: hold portrait while the crop is active.
       SystemChrome.setPreferredOrientations(
@@ -1138,7 +1183,7 @@ class _PlayerPageState extends State<PlayerPage>
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          _engine.buildVideo(fit: _fit),
+                          _videoSurface(),
                           if (_current.isAudio && _error == null)
                             Center(
                               child: Column(
@@ -1274,6 +1319,35 @@ class _PlayerPageState extends State<PlayerPage>
       ),
       ),
       ),
+    );
+  }
+
+  /// Video surface, display-cropped when portrait auto-crop is on.
+  Widget _videoSurface() {
+    final video = _engine.buildVideo(fit: _fit);
+    final crop = _crop;
+    if (!_cropApplied || crop == null || _canvasW <= 0 || _canvasH <= 0) {
+      return video;
+    }
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final t = cropDisplayTransform(
+          viewportW: constraints.maxWidth,
+          viewportH: constraints.maxHeight,
+          canvasW: _canvasW,
+          canvasH: _canvasH,
+          crop: crop,
+          cover: _fit == BoxFit.cover,
+        );
+        return ClipRect(
+          child: Transform(
+            transform: Matrix4.identity()
+              ..translateByDouble(t.tx, t.ty, 0, 1)
+              ..scaleByDouble(t.scale, t.scale, 1, 1),
+            child: video,
+          ),
+        );
+      },
     );
   }
 

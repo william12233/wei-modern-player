@@ -156,7 +156,7 @@ class WmpApp extends StatelessWidget {
         navigatorKey: _navigatorKey,
         title: 'WMP',
         debugShowCheckedModeBanner: false,
-        theme: _theme(settings.theme),
+        theme: wmpTheme(settings.theme),
         navigatorObservers: [_NavObserver()],
         builder: (context, child) => Listener(
           onPointerDown: (event) {
@@ -180,7 +180,11 @@ class WmpApp extends StatelessWidget {
     );
   }
 
-  ThemeData _theme(AppTheme t) {
+}
+
+/// App theme (both settled palettes). Top-level so the UI
+/// self-check can render pages with the real theme.
+ThemeData wmpTheme(AppTheme t) {
     final scheme = switch (t) {
       // 石墨柔和 (default)
       AppTheme.graphite => const ColorScheme.dark(
@@ -395,7 +399,6 @@ class WmpApp extends StatelessWidget {
         waitDuration: Duration(days: 365),
       ),
     );
-  }
 }
 
 class HomeShell extends StatefulWidget {
@@ -499,7 +502,8 @@ class VideoThumb extends StatefulWidget {
 }
 
 class _VideoThumbState extends State<VideoThumb> {
-  static final _cache = <String, Future<String?>>{};
+  static final _cache = <String, String>{};
+  static final _inFlight = <String, Future<String?>>{};
   static final _retryAt = <String, DateTime>{};
   static int _active = 0;
   static final List<void Function()> _waiters = [];
@@ -532,15 +536,26 @@ class _VideoThumbState extends State<VideoThumb> {
   }
 
   static Future<String?> _thumbFor(String path) {
-    final existing = _cache[path];
-    if (existing != null) {
-      final retryAt = _retryAt[path];
-      if (retryAt == null || DateTime.now().isBefore(retryAt)) {
-        return existing;
-      }
+    final cached = _cache[path];
+    if (cached != null) return Future.value(cached);
+    final retryAt = _retryAt[path];
+    if (retryAt != null && DateTime.now().isBefore(retryAt)) {
+      return Future.value(null);
     }
-    final future = _generate(path);
-    _cache[path] = future;
+    final existing = _inFlight[path];
+    if (existing != null) return existing;
+    final future = _generate(path).then((result) {
+      _inFlight.remove(path);
+      if (result != null) _cache[path] = result;
+      return result;
+    }, onError: (Object e) {
+      _inFlight.remove(path);
+      VideoThumb.diagFailed++;
+      VideoThumb.lastDiagnostic = '生成失敗：$e';
+      _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
+      return null;
+    });
+    _inFlight[path] = future;
     return future;
   }
 
@@ -566,19 +581,18 @@ class _VideoThumbState extends State<VideoThumb> {
     while (PlayerActivity.isActive) {
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }
+    final dir = await getTemporaryDirectory();
+    // Key includes mtime+size so a replaced file gets a fresh thumb.
+    final stat = await File(path).stat();
+    final key =
+        '${path.hashCode.toUnsigned(32).toRadixString(16)}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
+    // v5: v4 could hold black frames / empty files that were then
+    // served as permanent cache hits.
+    final dest = '${dir.path}/wmp_thumb_v5_$key.jpg';
+    final cached = File(dest);
+    if (cached.existsSync() && cached.lengthSync() > 0) return dest;
     await _acquire();
     try {
-      final dir = await getTemporaryDirectory();
-      // Key includes mtime+size so a replaced file gets a fresh thumb.
-      final stat = await File(path).stat();
-      final key =
-          '${path.hashCode.toUnsigned(32).toRadixString(16)}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
-      // v5: v4 could hold black frames / empty files that were then
-      // served as permanent cache hits.
-      final dest = '${dir.path}/wmp_thumb_v5_$key.jpg';
-      final cached = File(dest);
-      if (cached.existsSync() && cached.lengthSync() > 0) return dest;
-
       String? bestFile;
       var bestBytes = 0;
       for (final sec in thumbAttemptSeconds) {
@@ -2465,6 +2479,12 @@ class _SectionTitle extends StatelessWidget {
 /// Platform-specific items only appear on their own platform:
 /// Windows shows shortcuts / drag-drop / always-on-top / D3D11VA;
 /// Android shows gestures / background play / PiP / MediaCodec.
+/// Test seam for the UI self-check: render the settings pages as
+/// Android ('android') or Windows ('windows') on any host, so the
+/// screenshot sweep sees the rows the user sees. Null in production.
+@visibleForTesting
+String? debugSettingsPlatformOverride;
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.settings});
 
@@ -2475,6 +2495,12 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  bool get _isAndroid =>
+      debugSettingsPlatformOverride == 'android' ||
+      (debugSettingsPlatformOverride == null && Platform.isAndroid);
+  bool get _isWindows =>
+      debugSettingsPlatformOverride == 'windows' ||
+      (debugSettingsPlatformOverride == null && Platform.isWindows);
   String? _category; // null = category list (narrow layout)
   String? _forwardCategory;
 
@@ -2501,7 +2527,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ('quality', '解碼與畫質'),
         ('playback', '播放'),
         ('subtitle', '字幕與音訊'),
-        ('keys', Platform.isAndroid ? '手勢' : '快捷鍵'),
+        ('keys', _isAndroid ? '手勢' : '快捷鍵'),
         ('about', '關於'),
       ];
 
@@ -2576,7 +2602,7 @@ class _SettingsPageState extends State<SettingsPage> {
           'quality' => _quality(s),
           'playback' => _playback(s),
           'subtitle' => _subtitle(s),
-          'keys' => Platform.isAndroid ? _gestures(s) : _shortcuts(),
+          'keys' => _isAndroid ? _gestures(s) : _shortcuts(),
           _ => _about(s),
         },
       )),
@@ -2643,8 +2669,8 @@ class _SettingsPageState extends State<SettingsPage> {
             (
               'native',
               nativeEngineLabel(
-                  isAndroid: Platform.isAndroid,
-                  isWindows: Platform.isWindows)
+                  isAndroid: _isAndroid,
+                  isWindows: _isWindows)
             ),
           ],
           onChanged: (v) =>
@@ -2751,7 +2777,7 @@ class _SettingsPageState extends State<SettingsPage> {
               '覺得亮部太刺眼、想要電影感，試 Hable。',
           perf: '三種的效能差異很小，只在播 HDR 影片時才會用到。',
         ),
-        if (Platform.isAndroid)
+        if (_isAndroid)
           _explainSwitchRow(
             title: '零拷貝硬解',
             unsupported: _unsupported(s, 'zeroCopyHwdec'),
@@ -2818,13 +2844,13 @@ class _SettingsPageState extends State<SettingsPage> {
           perf: '偵測在背景進行，不影響開始播放；'
               '同一支影片只偵測一次，之後直接套用。',
         ),
-        if (Platform.isAndroid)
+        if (_isAndroid)
           _switchRow('音量控制系統音量', s.boolOf('systemVolume', true),
               (v) => s.setBool('systemVolume', v))
         else
           _switchRow('音量控制系統音量', false, (_) {},
               subtitleText: 'Windows 維持應用內音量', enabled: false),
-        if (Platform.isAndroid) ...[
+        if (_isAndroid) ...[
           _switchRow('背景播放', s.boolOf('backgroundPlay', true),
               (v) {
             s.setBool('backgroundPlay', v);
@@ -2834,7 +2860,7 @@ class _SettingsPageState extends State<SettingsPage> {
           }),
           _switchRow('子母畫面', s.boolOf('pip', true), (v) => s.setBool('pip', v)),
         ],
-        if (Platform.isWindows) ...[
+        if (_isWindows) ...[
           _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false), (v) {
             s.setBool('alwaysOnTop', v);
             windowManager.setAlwaysOnTop(v);
@@ -2903,7 +2929,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _switchRow('音量正規化', s.boolOf('loudnorm', false),
             (v) => s.setBool('loudnorm', v),
             unsupported: _unsupported(s, 'loudnorm')),
-        if (Platform.isWindows)
+        if (_isWindows)
           _switchRow('音訊直通', s.boolOf('passthrough', false),
               (v) => s.setBool('passthrough', v),
               unsupported: _unsupported(s, 'passthrough')),
