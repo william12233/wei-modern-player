@@ -9,7 +9,8 @@ import 'package:floating/floating.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show PointerScrollEvent;
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:window_manager/window_manager.dart';
@@ -19,6 +20,7 @@ import 'open_request.dart';
 import 'player_engine.dart';
 import 'portrait_crop.dart';
 import 'settings_store.dart';
+import 'video_zoom.dart';
 
 /// Player page.
 ///
@@ -258,6 +260,24 @@ class _PlayerPageState extends State<PlayerPage>
   }
 
   String? _gestureHint;
+  // Pinch/wheel zoom (video_zoom.dart). Raw pointers are tracked in
+  // the Listener so two-finger pinch never enters the single-finger
+  // drag arena; while pinching or zoomed, drag/long-press callbacks
+  // stand down and one finger pans instead.
+  double _zoomScale = 1;
+  Offset _zoomOffset = Offset.zero;
+  final Map<int, Offset> _pointers = {};
+  double _pinchStartDist = 0;
+  double _pinchStartScale = 1;
+  Offset _pinchStartFocal = Offset.zero;
+  Offset _pinchStartOffset = Offset.zero;
+  Offset? _panLast;
+  Timer? _zoomHintTimer;
+  final GlobalKey _surfaceKey = GlobalKey();
+  bool get _zoomActive => isZoomed(_zoomScale);
+  bool get _pinching => _pointers.length >= 2;
+  Size get _surfaceSize =>
+      _surfaceKey.currentContext?.size ?? MediaQuery.sizeOf(context);
   double _dragStartX = 0;
   Duration _dragStartPos = Duration.zero;
   double _brightness = 0.5;
@@ -808,6 +828,10 @@ class _PlayerPageState extends State<PlayerPage>
 
   Future<void> _openAt(int index, {required bool resume}) async {
     _index = index.clamp(0, _items.length - 1);
+    _zoomScale = 1;
+    _zoomOffset = Offset.zero;
+    _pointers.clear();
+    _panLast = null;
     _canvasW = 0;
     _canvasH = 0;
     _cropAttemptedKey = null;
@@ -1105,6 +1129,7 @@ class _PlayerPageState extends State<PlayerPage>
     _hideTimer?.cancel();
     _sleepTimer?.cancel();
     _statsTimer?.cancel();
+    _zoomHintTimer?.cancel();
     for (final sub in _subs) {
       sub.cancel();
     }
@@ -1182,8 +1207,36 @@ class _PlayerPageState extends State<PlayerPage>
             children: [
               Expanded(
                 child: Listener(
+                  onPointerDown: _onZoomPointerDown,
+                  onPointerMove: _onZoomPointerMove,
+                  onPointerUp: _onZoomPointerEnd,
+                  onPointerCancel: _onZoomPointerEnd,
                   onPointerSignal: (event) {
                     if (event is PointerScrollEvent && Platform.isWindows) {
+                      // Ctrl+wheel zooms around the cursor; plain
+                      // wheel keeps controlling volume.
+                      if (HardwareKeyboard.instance.isControlPressed) {
+                        if (_locked) return;
+                        final old = _zoomScale;
+                        final next = clampZoom(
+                            old * (event.scrollDelta.dy < 0 ? 1.1 : 1 / 1.1));
+                        setState(() {
+                          _zoomOffset = clampZoomOffset(
+                            offset: zoomOffsetAround(
+                                offset: _zoomOffset,
+                                oldScale: old,
+                                newScale: next,
+                                focal: event.localPosition),
+                            scale: next,
+                            viewport: _surfaceSize,
+                          );
+                          _zoomScale = next < zoomSnap ? 1 : next;
+                          if (_zoomScale == 1) _zoomOffset = Offset.zero;
+                        });
+                        _showZoomHint();
+                        _wake();
+                        return;
+                      }
                       final vol = (_displayVolume - event.scrollDelta.dy.sign * 5)
                           .clamp(0, 100)
                           .toDouble();
@@ -1209,11 +1262,16 @@ class _PlayerPageState extends State<PlayerPage>
                           : null,
                       onDoubleTapDown: s.boolOf('gDouble', true)
                           ? (d) {
+                              if (_locked || _pinching) return;
                               final pos = _snap.position;
                               if (d.localPosition.dx < width * 0.4) {
                                 _engine.seek(pos - const Duration(seconds: 10));
                               } else if (d.localPosition.dx > width * 0.6) {
                                 _engine.seek(pos + const Duration(seconds: 10));
+                              } else {
+                                // Centre: fit <-> fill, sides keep
+                                // their +-10s seek.
+                                _toggleFillZoom();
                               }
                               _wake();
                             }
@@ -1221,6 +1279,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onHorizontalDragStart:
                           Platform.isAndroid && s.boolOf('gSeek', true)
                               ? (d) {
+                                  if (_pinching || _zoomActive) return;
                                   _dragStartX = d.localPosition.dx;
                                   _dragStartPos = _snap.position;
                                 }
@@ -1228,6 +1287,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onHorizontalDragUpdate:
                           Platform.isAndroid && s.boolOf('gSeek', true)
                               ? (d) {
+                                  if (_pinching || _zoomActive) return;
                                   final deltaSec =
                                       (d.localPosition.dx - _dragStartX) /
                                           width *
@@ -1241,6 +1301,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onHorizontalDragEnd: Platform.isAndroid &&
                               s.boolOf('gSeek', true)
                           ? (_) {
+                              if (_pinching || _zoomActive) return;
                               final hint = _gestureHint;
                               if (hint != null) {
                                 final delta = int.tryParse(hint
@@ -1258,6 +1319,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onVerticalDragUpdate: Platform.isAndroid &&
                               s.boolOf('gVolume', true)
                           ? (d) async {
+                              if (_pinching || _zoomActive) return;
                               final dy = -d.delta.dy / 200;
                               if (d.localPosition.dx < width / 2) {
                                 _brightness =
@@ -1286,6 +1348,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onLongPressStart:
                           Platform.isAndroid && s.boolOf('gLongPress', true)
                               ? (_) {
+                                  if (_pinching || _zoomActive) return;
                                   _longPressSpeed = true;
                                   _engine.setRate(2.0);
                                   setState(() => _gestureHint = '2.0×');
@@ -1299,6 +1362,7 @@ class _PlayerPageState extends State<PlayerPage>
                         }
                       },
                       child: Stack(
+                        key: _surfaceKey,
                         fit: StackFit.expand,
                         children: [
                           _videoSurface(),
@@ -1440,8 +1504,152 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
+
+  // --- Zoom -----------------------------------------------------
+  // Division of labour (user-approved): one finger keeps seek /
+  // brightness / volume / tap / long-press; two fingers pinch;
+  // while zoomed one finger pans; double-tap centre toggles
+  // fit<->fill, double-tap sides keep +-10s. Raw pointers are
+  // tracked here so pinch never enters the drag arena.
+
+  void _showZoomHint() {
+    _zoomHintTimer?.cancel();
+    setState(() => _gestureHint = zoomHintLabel(_zoomScale));
+    _zoomHintTimer = Timer(const Duration(milliseconds: 800), () {
+      if (mounted && _gestureHint == zoomHintLabel(_zoomScale)) {
+        setState(() => _gestureHint = null);
+      }
+    });
+  }
+
+  void _onZoomPointerDown(PointerDownEvent e) {
+    if (_locked || _current.isAudio) return;
+    // Mouse only pans (when zoomed); touch/stylus pinch + pan.
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length == 2) {
+      final pts = _pointers.values.toList();
+      _pinchStartDist = (pts[0] - pts[1]).distance;
+      _pinchStartScale = _zoomScale;
+      _pinchStartFocal = (pts[0] + pts[1]) / 2;
+      _pinchStartOffset = _zoomOffset;
+      _panLast = null;
+      // A seek hint from the first finger must not land.
+      if (_gestureHint != null && _gestureHint!.contains('s  ')) {
+        setState(() => _gestureHint = null);
+      }
+    } else if (_pointers.length == 1 && _zoomActive) {
+      _panLast = e.localPosition;
+    }
+  }
+
+  void _onZoomPointerMove(PointerMoveEvent e) {
+    if (!_pointers.containsKey(e.pointer)) return;
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length >= 2) {
+      final pts = _pointers.values.take(2).toList();
+      final r = pinchZoom(
+        startScale: _pinchStartScale,
+        startOffset: _pinchStartOffset,
+        startFocal: _pinchStartFocal,
+        startDistance: _pinchStartDist,
+        focal: (pts[0] + pts[1]) / 2,
+        distance: (pts[0] - pts[1]).distance,
+        viewport: _surfaceSize,
+      );
+      setState(() {
+        _zoomScale = r.scale;
+        _zoomOffset = r.offset;
+        _gestureHint = zoomHintLabel(_zoomScale);
+      });
+    } else if (_zoomActive && _panLast != null) {
+      final delta = e.localPosition - _panLast!;
+      _panLast = e.localPosition;
+      setState(() {
+        _zoomOffset = clampZoomOffset(
+          offset: _zoomOffset + delta,
+          scale: _zoomScale,
+          viewport: _surfaceSize,
+        );
+      });
+    }
+  }
+
+  void _onZoomPointerEnd(PointerEvent e) {
+    final wasPinching = _pointers.length >= 2;
+    _pointers.remove(e.pointer);
+    if (_pointers.length < 2 && wasPinching) {
+      // Snap near-fit back to exactly 1 so single-finger gestures
+      // own the surface again.
+      if (_zoomScale < zoomSnap) {
+        setState(() {
+          _zoomScale = 1;
+          _zoomOffset = Offset.zero;
+        });
+      }
+      _showZoomHint();
+      _wake();
+    }
+    if (_pointers.isEmpty) _panLast = null;
+    if (_pointers.length == 1 && _zoomActive) {
+      _panLast = _pointers.values.first;
+    }
+  }
+
+  double? get _videoAspect {
+    if (_cropApplied && _crop != null && _crop!.h > 0) {
+      return _crop!.w / _crop!.h;
+    }
+    final w = _snap.videoWidth ?? (_canvasW > 0 ? _canvasW : null);
+    final h = _snap.videoHeight ?? (_canvasH > 0 ? _canvasH : null);
+    if (w != null && h != null && h > 0) return w / h;
+    return null;
+  }
+
+  void _toggleFillZoom() {
+    if (_zoomActive) {
+      setState(() {
+        _zoomScale = 1;
+        _zoomOffset = Offset.zero;
+      });
+      _showZoomHint();
+      return;
+    }
+    final aspect = _videoAspect;
+    if (aspect == null) return;
+    final size = _surfaceSize;
+    final scale = fillZoomScale(videoAspect: aspect, viewport: size);
+    if (scale <= 1.01) return;
+    final centre = Offset(size.width / 2, size.height / 2);
+    setState(() {
+      _zoomScale = scale;
+      _zoomOffset = clampZoomOffset(
+        offset: zoomOffsetAround(
+            offset: Offset.zero, oldScale: 1, newScale: scale, focal: centre),
+        scale: scale,
+        viewport: size,
+      );
+    });
+    _showZoomHint();
+  }
+
   /// Video surface, display-cropped when portrait auto-crop is on.
   Widget _videoSurface() {
+    final surface = _croppedSurface();
+    if (!_zoomActive) return surface;
+    // Zoom wraps the (possibly cropped) surface only: overlay bars
+    // and subtitles are siblings in the Stack and never scale.
+    return ClipRect(
+      child: Transform(
+        alignment: Alignment.topLeft,
+        transform: Matrix4.identity()
+          ..translateByDouble(_zoomOffset.dx, _zoomOffset.dy, 0, 1)
+          ..scaleByDouble(_zoomScale, _zoomScale, 1, 1),
+        child: surface,
+      ),
+    );
+  }
+
+  Widget _croppedSurface() {
     final video = _engine.buildVideo(fit: _fit);
     final crop = _crop;
     final canvas = _effectiveCropCanvas;
