@@ -9,13 +9,15 @@ import 'dart:ui' show Offset, Size;
 const double zoomMin = 1.0;
 const double zoomMax = 4.0;
 
-/// Below this the zoom snaps back to exactly 1 (fit) and single
-/// finger gestures own the surface again.
-const double zoomSnap = 1.05;
+/// Zoom is linear/continuous: scale follows the pinch distance
+/// ratio (or accumulated wheel delta) exactly, with no steps,
+/// detents or snap-back. The only bounds are [zoomMin]/[zoomMax];
+/// double-tap centre resets to 1 when zoomed and does nothing
+/// otherwise.
 
 double clampZoom(double scale) => scale.clamp(zoomMin, zoomMax);
 
-bool isZoomed(double scale) => scale > 1.01;
+bool isZoomed(double scale) => scale > zoomMin;
 
 /// Offset after changing scale so the content point under [focal]
 /// stays under [focal] (pinch midpoint / mouse cursor / centre).
@@ -45,17 +47,8 @@ Offset clampZoomOffset({
   );
 }
 
-/// Scale that turns contain-fit into cover-fill for [videoAspect]
-/// inside [viewport]: the double-tap-centre target. 1 when the
-/// aspects already match; capped at [zoomMax].
-double fillZoomScale({required double videoAspect, required Size viewport}) {
-  if (videoAspect <= 0 || viewport.isEmpty) return 1;
-  final screenAspect = viewport.width / viewport.height;
-  final ratio = videoAspect / screenAspect;
-  return clampZoom(math.max(ratio, 1 / ratio));
-}
-
-/// One pinch update: scale from finger distance, focal point stays
+/// One pinch update: scale is exactly startScale x distance /
+/// startDistance (continuous, no steps), focal point stays
 /// pinned, pan clamped to the surface edge.
 ({double scale, Offset offset}) pinchZoom({
   required double startScale,
@@ -76,4 +69,10 @@ double fillZoomScale({required double videoAspect, required Size viewport}) {
   return (scale: scale, offset: offset);
 }
 
-String zoomHintLabel(double scale) => '${scale.toStringAsFixed(1)}×';
+/// Ctrl+wheel: scale changes continuously with the scroll delta
+/// magnitude (trackpad micro-deltas zoom a little, a wheel notch
+/// a bit more); successive deltas accumulate multiplicatively.
+double wheelZoomScale({required double scale, required double scrollDeltaY}) =>
+    clampZoom(scale * math.exp(-scrollDeltaY * 0.001));
+
+String zoomHintLabel(double scale) => '${scale.toStringAsFixed(2)}×';

@@ -1218,8 +1218,8 @@ class _PlayerPageState extends State<PlayerPage>
                       if (HardwareKeyboard.instance.isControlPressed) {
                         if (_locked) return;
                         final old = _zoomScale;
-                        final next = clampZoom(
-                            old * (event.scrollDelta.dy < 0 ? 1.1 : 1 / 1.1));
+                        final next = wheelZoomScale(
+                            scale: old, scrollDeltaY: event.scrollDelta.dy);
                         setState(() {
                           _zoomOffset = clampZoomOffset(
                             offset: zoomOffsetAround(
@@ -1230,7 +1230,7 @@ class _PlayerPageState extends State<PlayerPage>
                             scale: next,
                             viewport: _surfaceSize,
                           );
-                          _zoomScale = next < zoomSnap ? 1 : next;
+                          _zoomScale = next;
                           if (_zoomScale == 1) _zoomOffset = Offset.zero;
                         });
                         _showZoomHint();
@@ -1269,9 +1269,10 @@ class _PlayerPageState extends State<PlayerPage>
                               } else if (d.localPosition.dx > width * 0.6) {
                                 _engine.seek(pos + const Duration(seconds: 10));
                               } else {
-                                // Centre: fit <-> fill, sides keep
-                                // their +-10s seek.
-                                _toggleFillZoom();
+                                // Centre: reset zoom to 1 if zoomed,
+                                // otherwise nothing (no fixed fill
+                                // jump); sides keep +-10s seek.
+                                _resetZoom();
                               }
                               _wake();
                             }
@@ -1507,9 +1508,10 @@ class _PlayerPageState extends State<PlayerPage>
 
   // --- Zoom -----------------------------------------------------
   // Division of labour (user-approved): one finger keeps seek /
-  // brightness / volume / tap / long-press; two fingers pinch;
-  // while zoomed one finger pans; double-tap centre toggles
-  // fit<->fill, double-tap sides keep +-10s. Raw pointers are
+  // brightness / volume / tap / long-press; two fingers pinch
+  // (linear: scale follows finger-distance ratio continuously);
+  // while zoomed one finger pans; double-tap centre resets to
+  // 1x only, double-tap sides keep +-10s. Raw pointers are
   // tracked here so pinch never enters the drag arena.
 
   void _showZoomHint() {
@@ -1578,14 +1580,9 @@ class _PlayerPageState extends State<PlayerPage>
     final wasPinching = _pointers.length >= 2;
     _pointers.remove(e.pointer);
     if (_pointers.length < 2 && wasPinching) {
-      // Snap near-fit back to exactly 1 so single-finger gestures
-      // own the surface again.
-      if (_zoomScale < zoomSnap) {
-        setState(() {
-          _zoomScale = 1;
-          _zoomOffset = Offset.zero;
-        });
-      }
+      // No snap-back: the scale stays exactly where the fingers
+      // left it. Pinch back to 1x or double-tap centre to reset.
+      if (_zoomScale <= 1) _zoomOffset = Offset.zero;
       _showZoomHint();
       _wake();
     }
@@ -1595,39 +1592,11 @@ class _PlayerPageState extends State<PlayerPage>
     }
   }
 
-  double? get _videoAspect {
-    if (_cropApplied && _crop != null && _crop!.h > 0) {
-      return _crop!.w / _crop!.h;
-    }
-    final w = _snap.videoWidth ?? (_canvasW > 0 ? _canvasW : null);
-    final h = _snap.videoHeight ?? (_canvasH > 0 ? _canvasH : null);
-    if (w != null && h != null && h > 0) return w / h;
-    return null;
-  }
-
-  void _toggleFillZoom() {
-    if (_zoomActive) {
-      setState(() {
-        _zoomScale = 1;
-        _zoomOffset = Offset.zero;
-      });
-      _showZoomHint();
-      return;
-    }
-    final aspect = _videoAspect;
-    if (aspect == null) return;
-    final size = _surfaceSize;
-    final scale = fillZoomScale(videoAspect: aspect, viewport: size);
-    if (scale <= 1.01) return;
-    final centre = Offset(size.width / 2, size.height / 2);
+  void _resetZoom() {
+    if (!_zoomActive) return;
     setState(() {
-      _zoomScale = scale;
-      _zoomOffset = clampZoomOffset(
-        offset: zoomOffsetAround(
-            offset: Offset.zero, oldScale: 1, newScale: scale, focal: centre),
-        scale: scale,
-        viewport: size,
-      );
+      _zoomScale = 1;
+      _zoomOffset = Offset.zero;
     });
     _showZoomHint();
   }

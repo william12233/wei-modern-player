@@ -80,15 +80,47 @@ void main() {
               offset: const Offset(-10, -10), scale: 1, viewport: vp),
           Offset.zero);
     });
-    test('fill scale: landscape video in portrait phone', () {
-      // 16:9 in 390x844: cover needs (16/9)/(390/844) = 3.85x.
-      expect(fillZoomScale(videoAspect: 16 / 9, viewport: vp),
-          closeTo(3.85, 0.01));
-      // Matching aspect: no zoom.
-      expect(fillZoomScale(videoAspect: 390 / 844, viewport: vp), 1);
-      // Portrait content (cropped) in portrait phone: mild fill.
-      expect(fillZoomScale(videoAspect: 384 / 720, viewport: vp),
-          closeTo(1.15, 0.01));
+    test('pinch is linear: scale = start x distance ratio, no steps', () {
+      double at(double startScale, double distance) => pinchZoom(
+            startScale: startScale,
+            startOffset: Offset.zero,
+            startFocal: const Offset(195, 422),
+            startDistance: 100,
+            focal: const Offset(195, 422),
+            distance: distance,
+            viewport: vp,
+          ).scale;
+      // Intermediate values land exactly on the ratio, not on
+      // fixed detents.
+      expect(at(1, 110), closeTo(1.10, 1e-9));
+      expect(at(1, 137), closeTo(1.37, 1e-9));
+      expect(at(1, 163), closeTo(1.63, 1e-9));
+      expect(at(1.3, 121), closeTo(1.573, 1e-9));
+      expect(at(2.5, 83), closeTo(2.075, 1e-9));
+      // Near 1x there is no snap: 1.03 stays 1.03 and counts as
+      // zoomed; only the 1..4 bounds clamp.
+      expect(at(1, 103), closeTo(1.03, 1e-9));
+      expect(isZoomed(1.03), isTrue);
+      expect(isZoomed(1), isFalse);
+      expect(at(1, 90), 1);
+    });
+    test('wheel zoom is continuous with delta and accumulates', () {
+      final small = wheelZoomScale(scale: 1, scrollDeltaY: -10);
+      final mid = wheelZoomScale(scale: 1, scrollDeltaY: -50);
+      final notch = wheelZoomScale(scale: 1, scrollDeltaY: -120);
+      expect(small, greaterThan(1));
+      expect(small, lessThan(mid));
+      expect(mid, lessThan(notch));
+      expect(notch, lessThan(1.15)); // one notch is a small step
+      // Two half deltas equal one full delta (linear accumulation).
+      final twice = wheelZoomScale(
+          scale: wheelZoomScale(scale: 1, scrollDeltaY: -60),
+          scrollDeltaY: -60);
+      expect(twice, closeTo(notch, 1e-9));
+      // Zooming back out by the same delta returns to ~1, no snap.
+      expect(wheelZoomScale(scale: notch, scrollDeltaY: 120),
+          closeTo(1, 1e-9));
+      expect(zoomHintLabel(1.37), '1.37×');
     });
     test('pinch scales from distance, focal pinned, clamped', () {
       final r = pinchZoom(
@@ -144,33 +176,48 @@ void main() {
           matching: find.byType(Transform)))
       .toList();
 
-  testWidgets('double-tap centre toggles fill, sides keep seek',
+  testWidgets('double-tap centre: no fixed fill jump, resets when zoomed',
       (tester) async {
-    final engine = await pumpPlayer(tester);
-    // Centre double tap: fill zoom transform appears, no seek.
-    await tester.tapAt(const Offset(195, 422));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tapAt(const Offset(195, 422));
-    await tester.pump(const Duration(milliseconds: 400));
+    final engine =
+        await pumpPlayer(tester, prefs: {'autoCropPortrait': false});
+    Future<void> doubleTapAt(Offset at) async {
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    // Centre double tap at 1x: nothing happens, no fixed fill
+    // scale, no seek.
+    await doubleTapAt(const Offset(195, 422));
     expect(engine.seeks, isEmpty);
-    expect(videoTransforms(tester), hasLength(1));
+    expect(videoTransforms(tester), isEmpty);
+    // Pinch to a non-detent 1.37x (distance 100 -> 137).
+    final g1 = await tester.createGesture(pointer: 1);
+    final g2 = await tester.createGesture(pointer: 2);
+    await g1.down(const Offset(145, 422));
+    await g2.down(const Offset(245, 422));
+    await g1.moveTo(const Offset(126.5, 422));
+    await g2.moveTo(const Offset(263.5, 422));
+    await tester.pump();
     expect(videoTransforms(tester).single.transform.storage[0],
-        closeTo(3.85, 0.05));
-    expect(find.text('3.8×'), findsOneWidget);
-    // Centre again: back to fit, transform gone.
-    await tester.tapAt(const Offset(195, 422));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tapAt(const Offset(195, 422));
-    await tester.pump(const Duration(milliseconds: 400));
+        closeTo(1.37, 0.01));
+    expect(find.text('1.37×'), findsOneWidget);
+    await g1.up();
+    await g2.up();
+    await tester.pump(const Duration(milliseconds: 100));
+    // No snap-back on release: still 1.37x.
+    expect(videoTransforms(tester).single.transform.storage[0],
+        closeTo(1.37, 0.01));
+    // Centre double tap now resets to 1x.
+    await doubleTapAt(const Offset(195, 422));
     expect(videoTransforms(tester), isEmpty);
     expect(engine.seeks, isEmpty);
     // Side double tap still seeks +10s, no zoom.
-    await tester.tapAt(const Offset(350, 422));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tapAt(const Offset(350, 422));
-    await tester.pump(const Duration(milliseconds: 400));
+    await doubleTapAt(const Offset(350, 422));
     expect(engine.seeks, [const Duration(seconds: 110)]);
     expect(videoTransforms(tester), isEmpty);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -216,17 +263,23 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     // Crop transform only.
     expect(videoTransforms(tester), hasLength(1));
-    // Double-tap centre: fill on cropped aspect adds outer zoom.
-    await tester.tapAt(const Offset(195, 422));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tapAt(const Offset(195, 422));
-    await tester.pump(const Duration(milliseconds: 400));
+    // Pinch adds the outer zoom transform over the crop.
+    final g1 = await tester.createGesture(pointer: 1);
+    final g2 = await tester.createGesture(pointer: 2);
+    await g1.down(const Offset(145, 422));
+    await g2.down(const Offset(245, 422));
+    await g1.moveTo(const Offset(120, 422));
+    await g2.moveTo(const Offset(270, 422));
+    await tester.pump();
     final ts = videoTransforms(tester);
     expect(ts, hasLength(2));
-    // Ancestor list is outermost-first: zoom scale ~1.15 (fill of
-    // cropped portrait), inner crop scale larger.
+    // Ancestor list is outermost-first: linear zoom 1.5x (distance
+    // 100 -> 150), inner crop scale larger.
     final scales = ts.map((t) => t.transform.storage[0]).toList();
-    expect(scales, contains(closeTo(1.15, 0.05)));
+    expect(scales, contains(closeTo(1.5, 0.05)));
+    await g1.up();
+    await g2.up();
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pumpWidget(const SizedBox.shrink());
     PortraitCropDiag.reset();
   });
