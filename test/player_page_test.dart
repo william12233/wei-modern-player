@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -48,6 +49,27 @@ class _HangingOpenEngine extends PlayerEngine {
   Widget buildVideo({required BoxFit fit}) => const SizedBox.expand();
   @override
   void dispose() {}
+}
+
+/// Engine with known snapshot dimensions but no libmpv videoParams
+/// stream (the native-engine shape, and libmpv files whose dw/dh
+/// never arrive): crop display must not depend on videoParams.
+class _CropEngine extends _HangingOpenEngine {
+  _CropEngine()
+      : _snap = ValueNotifier(const EngineSnapshot(
+          playing: true,
+          duration: Duration(seconds: 257),
+          videoWidth: 1280,
+          videoHeight: 720,
+        ));
+  final ValueNotifier<EngineSnapshot> _snap;
+  @override
+  ValueNotifier<EngineSnapshot> get snapshot => _snap;
+  @override
+  Future<void> open(String path) async {}
+  @override
+  Widget buildVideo({required BoxFit fit}) =>
+      const SizedBox.expand(key: Key('fakeVideo'));
 }
 
 void main() {
@@ -109,6 +131,37 @@ void main() {
       expect(bottomInfoText(null, 12), '掉幀 12');
       expect(bottomInfoText('3.6 Mbps', null), '3.6 Mbps');
       expect(bottomInfoText(null, null), isNull);
+    });
+  });
+
+  group('preferred orientations', () {
+    test('applied crop holds portrait, fullscreen included', () {
+      for (final fullscreen in [false, true]) {
+        expect(
+          preferredOrientationsFor(
+              cropApplied: true,
+              fullscreen: fullscreen,
+              landscapeVideo: true),
+          [DeviceOrientation.portraitUp],
+        );
+      }
+    });
+    test('plain landscape fullscreen rotates, manual off restores it', () {
+      expect(
+        preferredOrientationsFor(
+            cropApplied: false, fullscreen: true, landscapeVideo: true),
+        [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+      );
+      expect(
+        preferredOrientationsFor(
+            cropApplied: false, fullscreen: false, landscapeVideo: true),
+        DeviceOrientation.values,
+      );
+      expect(
+        preferredOrientationsFor(
+            cropApplied: false, fullscreen: true, landscapeVideo: false),
+        DeviceOrientation.values,
+      );
     });
   });
 
@@ -175,6 +228,84 @@ void main() {
     expect(PortraitCropDiag.last, contains('已排程偵測'));
     // Persisted for About after a process restart.
     expect(settings.stringOf('portraitCropDiag', ''), isNotEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+    PortraitCropDiag.reset();
+  });
+
+  // Regression (preview.33): diagnostics said attempts 1 / applied 1
+  // but the picture stayed landscape. The display surface gated the
+  // transform on _canvasW, which only the libmpv videoParams stream
+  // sets; a cached crop (whose canvas was discarded) applied and
+  // counted while the surface silently stayed plain.
+  testWidgets('applied crop renders portrait transform without videoParams',
+      (tester) async {
+    PortraitCropDiag.reset();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({
+      'portraitCropCacheV3':
+          encodeCropCache({'/fake/movie.mp4': '448,0,384,720,1280,720'}),
+    });
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: _CropEngine(),
+      ),
+    ));
+    // Cached-crop timer (400ms) applies the crop.
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(PortraitCropDiag.applied, 1);
+    final transform = tester.widget<Transform>(
+        find.ancestor(
+            of: find.byKey(const Key('fakeVideo')),
+            matching: find.byType(Transform))
+            .first);
+    // Content rect (448..832 of 1280 canvas, contain-fitted into the
+    // 390-wide viewport) must map to the full viewport width, i.e.
+    // portrait content fills the phone width with bars clipped.
+    const fit = 390 / 1280;
+    final m = transform.transform.storage;
+    double mapX(double x, double y) => m[0] * x + m[4] * y + m[12];
+    final left = mapX(448 * fit, 422);
+    final right = mapX(832 * fit, 422);
+    expect(left, closeTo(0, 1));
+    expect(right, closeTo(390, 1));
+    // Displayed content width ≈ screen width (not a small strip in
+    // the middle), height follows the portrait content ratio.
+    expect(right - left, closeTo(390, 1));
+    double mapY(double x, double y) => m[1] * x + m[5] * y + m[13];
+    const contentTop = (844 - 720 * fit) / 2;
+    final shownH = mapY(195, contentTop + 720 * fit) - mapY(195, contentTop);
+    expect(shownH, closeTo(390 * 720 / 384, 8));
+    expect(shownH, greaterThan(right - left)); // upright, taller than wide
+    // Manual off restores the plain landscape surface. Widen first:
+    // at 390 the control row can push the quality icon off-screen.
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pump();
+    tester
+        .widget<InkWell>(find
+            .ancestor(
+                of: find.byIcon(Icons.image_outlined),
+                matching: find.byType(InkWell))
+            .first)
+        .onTap!();
+    await tester.pumpAndSettle();
+    expect(find.text('畫質預設'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('直立去黑邊'), 120,
+        scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('直立去黑邊'));
+    await tester.pumpAndSettle();
+    expect(
+        find.ancestor(
+            of: find.byKey(const Key('fakeVideo')),
+            matching: find.byType(Transform)),
+        findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
     PortraitCropDiag.reset();

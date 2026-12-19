@@ -127,20 +127,33 @@ String cropCacheValue(CropRect? rect, int canvasW, int canvasH) => rect == null
 
 /// Cached crop for [identity], or null when uncached / cached-none.
 /// [cachedNone] distinguishes "probed, nothing to crop" (skip the
-/// probe) from "never probed".
-({CropRect? rect, bool cachedNone}) cropFromCache(
+/// probe) from "never probed". The canvas the rect was measured in
+/// travels with it: the display transform needs that exact canvas,
+/// and preview.33 discarded it, so a cached crop counted as
+/// "applied" while the surface (gated on videoParams dimensions
+/// that may never arrive) silently stayed landscape.
+({CropRect? rect, bool cachedNone, int canvasW, int canvasH}) cropFromCache(
     Map<String, String> cache, String identity) {
   final raw = cache[identity];
-  if (raw == null) return (rect: null, cachedNone: false);
-  if (raw == 'none') return (rect: null, cachedNone: true);
+  if (raw == null) {
+    return (rect: null, cachedNone: false, canvasW: 0, canvasH: 0);
+  }
+  if (raw == 'none') {
+    return (rect: null, cachedNone: true, canvasW: 0, canvasH: 0);
+  }
   final parts = raw.split(',').map(int.tryParse).toList();
   if (parts.length != 6 || parts.any((p) => p == null)) {
-    return (rect: null, cachedNone: false);
+    return (rect: null, cachedNone: false, canvasW: 0, canvasH: 0);
   }
   final rect = CropRect(parts[0]!, parts[1]!, parts[2]!, parts[3]!);
   final judged =
       judgePortraitCrop(canvasW: parts[4]!, canvasH: parts[5]!, rect: rect);
-  return (rect: judged, cachedNone: judged == null);
+  return (
+    rect: judged,
+    cachedNone: judged == null,
+    canvasW: parts[4]!,
+    canvasH: parts[5]!,
+  );
 }
 
 /// Probe [source] for baked-in portrait content. Returns the crop
@@ -450,7 +463,10 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
       final judged =
           judgePortraitCrop(canvasW: canvasW, canvasH: canvasH, rect: scaled);
       if (judged != null) {
-        PortraitCropDiag.applied++;
+        // Not counted as applied here: detection is not display.
+        // The player counts it when the surface actually renders
+        // the transform (preview.33 counted here, then the surface
+        // silently stayed landscape).
         PortraitCropDiag.last =
             '[$kind] 去黑邊 ${judged.w}x${judged.h}+${judged.x}+${judged.y}（畫布 ${canvasW}x$canvasH，影格 ${frames.length}/${grabbed.attempted}）';
         return (
@@ -479,7 +495,6 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
   }
   final fallback = await probePortraitCrop(source);
   if (fallback.rect != null) {
-    PortraitCropDiag.applied++;
     PortraitCropDiag.last = '[$kind] 備援偵測去黑邊 ${fallback.rect}';
   } else if (fallback.definitive) {
     PortraitCropDiag.noCrop++;

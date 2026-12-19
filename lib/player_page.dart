@@ -134,6 +134,27 @@ String? bottomInfoText(String? bitrate, int? droppedFrames) {
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
+/// Orientation lock for the player. An applied portrait crop always
+/// holds portrait (fullscreen included — that is the whole point of
+/// the upright crop); otherwise fullscreen landscape video rotates and
+/// everything else is free. Pure so the decision is test-locked:
+/// preview.33 applied the crop but the picture stayed landscape,
+/// with no way to tell which link (transform vs orientation) broke.
+List<DeviceOrientation> preferredOrientationsFor({
+  required bool cropApplied,
+  required bool fullscreen,
+  required bool landscapeVideo,
+}) {
+  if (cropApplied) return const [DeviceOrientation.portraitUp];
+  if (fullscreen && landscapeVideo) {
+    return const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ];
+  }
+  return DeviceOrientation.values;
+}
+
 class _PlayerPageState extends State<PlayerPage>
     with WidgetsBindingObserver {
   /// Engine is chosen once at page entry; changing it in settings
@@ -198,6 +219,14 @@ class _PlayerPageState extends State<PlayerPage>
   Timer? _watchdogTimer;
   Timer? _cropTimer;
   CropRect? _crop;
+
+  /// Canvas the crop rect was measured in (cache / detection /
+  /// snapshot). The display transform must use this, not only the
+  /// libmpv videoParams dimensions: those may never arrive (native
+  /// engine, missing dw/dh), and gating on them made preview.33
+  /// count "applied" while showing the plain landscape surface.
+  int _cropCanvasW = 0;
+  int _cropCanvasH = 0;
   bool _cropApplied = false;
   bool _cropDismissed = false;
   int _cropGen = 0;
@@ -281,7 +310,9 @@ class _PlayerPageState extends State<PlayerPage>
         _scheduleCropDetection(knownVideo: true);
         final hdr = v.gamma == 'pq' || v.gamma == 'hlg';
         final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
-        if (mounted && label != _videoLabel) {
+        if (mounted && (label != _videoLabel || _cropApplied)) {
+          // Rebuild so an already-applied crop re-renders with the
+          // real canvas the moment dimensions arrive.
           setState(() => _videoLabel = label);
         }
       }));
@@ -547,6 +578,18 @@ class _PlayerPageState extends State<PlayerPage>
   bool get _autoCropEnabled =>
       widget.settings.boolOf('autoCropPortrait', true);
 
+  /// Canvas for the display transform: the one the crop was
+  /// measured in first, then videoParams, then the engine snapshot.
+  ({int w, int h}) get _effectiveCropCanvas {
+    if (_cropCanvasW > 0 && _cropCanvasH > 0) {
+      return (w: _cropCanvasW, h: _cropCanvasH);
+    }
+    if (_canvasW > 0 && _canvasH > 0) return (w: _canvasW, h: _canvasH);
+    final w = _snap.videoWidth ?? 0;
+    final h = _snap.videoHeight ?? 0;
+    return (w: w, h: h);
+  }
+
   void _persistCropDiag() => widget.settings
       .setStringSilent('portraitCropDiag', PortraitCropDiag.encode());
 
@@ -585,6 +628,8 @@ class _PlayerPageState extends State<PlayerPage>
     _cropAttemptedKey = identity;
     _cropTimer?.cancel();
     _crop = null;
+    _cropCanvasW = 0;
+    _cropCanvasH = 0;
     _cropApplied = false;
     _cropDismissed = false;
     _cropAppliedCounted = false;
@@ -594,6 +639,8 @@ class _PlayerPageState extends State<PlayerPage>
     _persistCropDiag();
     if (trigger == CropTrigger.cachedCrop) {
       _crop = cached.rect;
+      _cropCanvasW = cached.canvasW;
+      _cropCanvasH = cached.canvasH;
       PortraitCropDiag.last = '快取記錄有黑邊，直接套用';
       _persistCropDiag();
       _cropTimer = Timer(const Duration(milliseconds: 400), () {
@@ -642,6 +689,8 @@ class _PlayerPageState extends State<PlayerPage>
       }
       if (result.rect != null && !_cropDismissed) {
         _crop = result.rect;
+        _cropCanvasW = result.canvasW;
+        _cropCanvasH = result.canvasH;
         _applyCrop(hint: true);
       }
     });
@@ -663,22 +712,31 @@ class _PlayerPageState extends State<PlayerPage>
       } catch (_) {}
     }
     if (!mounted) return;
+    final canvas = _effectiveCropCanvas;
+    if (canvas.w <= 0 || canvas.h <= 0) {
+      // Never count "applied" for a transform the surface cannot
+      // render; say so in diagnostics instead (preview.33 showed
+      // applied 1 over a plain landscape picture).
+      PortraitCropDiag.last = '去黑邊套用失敗：畫布尺寸未知';
+      _persistCropDiag();
+      return;
+    }
     setState(() => _cropApplied = true);
     if (!_cropAppliedCounted) {
       _cropAppliedCounted = true;
-      // detectPortraitCrop already counted a fresh detection; the
-      // cached path has not. Either way the summary must show it.
-      if (!PortraitCropDiag.last.startsWith('[')) {
-        PortraitCropDiag.applied++;
-      }
+      PortraitCropDiag.applied++;
     }
     PortraitCropDiag.last =
-        '顯示層裁切 ${crop.w}x${crop.h}+${crop.x}+${crop.y}（畫布 ${_canvasW}x$_canvasH）';
+        '顯示層裁切 ${crop.w}x${crop.h}+${crop.x}+${crop.y}（畫布 ${canvas.w}x${canvas.h}）';
     _persistCropDiag();
     if (Platform.isAndroid) {
-      // Present upright: hold portrait while the crop is active.
-      SystemChrome.setPreferredOrientations(
-          [DeviceOrientation.portraitUp]);
+      // Present upright: hold portrait while the crop is active,
+      // fullscreen included.
+      SystemChrome.setPreferredOrientations(preferredOrientationsFor(
+        cropApplied: true,
+        fullscreen: _fullscreen,
+        landscapeVideo: canvas.w > canvas.h,
+      ));
     }
     if (hint) {
       setState(() => _gestureHint = '已去黑邊直立顯示');
@@ -699,10 +757,17 @@ class _PlayerPageState extends State<PlayerPage>
             .timeout(const Duration(milliseconds: 800));
       } catch (_) {}
     }
-    if (_cropApplied && Platform.isAndroid && !_fullscreen) {
-      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    }
+    final wasApplied = _cropApplied;
     _cropApplied = false;
+    if (wasApplied && Platform.isAndroid) {
+      // Manual off restores the plain landscape presentation,
+      // including the fullscreen rotation rule.
+      SystemChrome.setPreferredOrientations(preferredOrientationsFor(
+        cropApplied: false,
+        fullscreen: _fullscreen,
+        landscapeVideo: (_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0),
+      ));
+    }
   }
 
   /// Manual per-file toggle from the menus: off dismisses the crop
@@ -945,22 +1010,20 @@ class _PlayerPageState extends State<PlayerPage>
       await windowManager.setFullScreen(_fullscreen);
     } else if (_fullscreen) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      if (_cropApplied) {
-        // Cropped portrait content: fullscreen stays upright.
-        await SystemChrome.setPreferredOrientations(
-            [DeviceOrientation.portraitUp]);
-      } else if ((_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0)) {
-        // Only rotate for landscape video; portrait stays portrait.
-        await SystemChrome.setPreferredOrientations([
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight
-        ]);
-      }
+      // Cropped portrait content stays upright in fullscreen;
+      // plain landscape video rotates; portrait video stays.
+      await SystemChrome.setPreferredOrientations(preferredOrientationsFor(
+        cropApplied: _cropApplied,
+        fullscreen: true,
+        landscapeVideo: (_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0),
+      ));
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await SystemChrome.setPreferredOrientations(_cropApplied
-          ? [DeviceOrientation.portraitUp]
-          : DeviceOrientation.values);
+      await SystemChrome.setPreferredOrientations(preferredOrientationsFor(
+        cropApplied: _cropApplied,
+        fullscreen: false,
+        landscapeVideo: (_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0),
+      ));
     }
     _wake();
   }
@@ -1381,7 +1444,8 @@ class _PlayerPageState extends State<PlayerPage>
   Widget _videoSurface() {
     final video = _engine.buildVideo(fit: _fit);
     final crop = _crop;
-    if (!_cropApplied || crop == null || _canvasW <= 0 || _canvasH <= 0) {
+    final canvas = _effectiveCropCanvas;
+    if (!_cropApplied || crop == null || canvas.w <= 0 || canvas.h <= 0) {
       return video;
     }
     return LayoutBuilder(
@@ -1389,13 +1453,17 @@ class _PlayerPageState extends State<PlayerPage>
         final t = cropDisplayTransform(
           viewportW: constraints.maxWidth,
           viewportH: constraints.maxHeight,
-          canvasW: _canvasW,
-          canvasH: _canvasH,
+          canvasW: canvas.w,
+          canvasH: canvas.h,
           crop: crop,
           cover: _fit == BoxFit.cover,
         );
         return ClipRect(
           child: Transform(
+            // cropDisplayTransform maps widget coordinates from the
+            // top-left origin; pin the alignment so no centring
+            // offset is folded into the matrix.
+            alignment: Alignment.topLeft,
             transform: Matrix4.identity()
               ..translateByDouble(t.tx, t.ty, 0, 1)
               ..scaleByDouble(t.scale, t.scale, 1, 1),
