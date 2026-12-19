@@ -260,6 +260,71 @@ class PortraitCropDiag {
   static int noCrop = 0;
   static int failed = 0;
   static String last = '尚未偵測';
+
+  /// Counted the moment detection is scheduled for a file, before
+  /// any timer/probe runs: preview.32 counted only inside the
+  /// probe, so every path that never reached the probe (open()
+  /// future pending, cache hit, process restart before checking
+  /// About) read as "attempts 0, never detected".
+  static void beginAttempt(String stage) {
+    attempts++;
+    last = stage;
+  }
+
+  static void reset() {
+    attempts = 0;
+    applied = 0;
+    noCrop = 0;
+    failed = 0;
+    last = '尚未偵測';
+  }
+
+  /// Persisted form, so About still shows the last run after the
+  /// process restarts (the counters above are in-memory only).
+  static String encode() =>
+      jsonEncode([attempts, applied, noCrop, failed, last]);
+
+  static void restoreIfEmpty(String? raw) {
+    if (attempts > 0 || raw == null || raw.isEmpty) return;
+    try {
+      final v = jsonDecode(raw);
+      if (v is List && v.length == 5) {
+        attempts = (v[0] as num).toInt();
+        applied = (v[1] as num).toInt();
+        noCrop = (v[2] as num).toInt();
+        failed = (v[3] as num).toInt();
+        last = '${v[4]}';
+      }
+    } catch (_) {}
+  }
+
+  static String summary(String? stored) {
+    restoreIfEmpty(stored);
+    return '去黑邊 嘗試 $attempts · 已套用 $applied · 無黑邊 $noCrop · '
+        '失敗 $failed\n$last';
+  }
+}
+
+/// What scheduling detection for one file should do. Pure, so the
+/// trigger conditions are locked by tests. Note there is no engine
+/// gate: detection reads thumbnail frames and the crop is applied
+/// at the display layer, so the system player works too.
+enum CropTrigger { detect, cachedCrop, cachedNone, disabled, audio }
+
+CropTrigger decideCropTrigger({
+  required bool enabled,
+  required bool isAudio,
+  required bool knownVideo,
+  required bool hasCachedCrop,
+  required bool cachedNone,
+}) {
+  if (!enabled) return CropTrigger.disabled;
+  // A file misclassified as audio by extension still gets detected
+  // once real video dimensions arrive.
+  if (isAudio && !knownVideo) return CropTrigger.audio;
+  if (hasCachedCrop) return CropTrigger.cachedCrop;
+  if (cachedNone) return CropTrigger.cachedNone;
+  return CropTrigger.detect;
 }
 
 /// Content box from decoded RGBA frames: a column/row counts as
@@ -350,7 +415,8 @@ Future<({CropRect? rect, int canvasW, int canvasH, bool definitive})>
         {required int canvasW,
         required int canvasH,
         required int durationSeconds}) async {
-  PortraitCropDiag.attempts++;
+  // attempts is counted by the caller at schedule time
+  // (PortraitCropDiag.beginAttempt), not here.
   final kind = source.startsWith('content://')
       ? 'content'
       : source.startsWith('fd://')

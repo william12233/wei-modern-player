@@ -201,6 +201,8 @@ class _PlayerPageState extends State<PlayerPage>
   bool _cropApplied = false;
   bool _cropDismissed = false;
   int _cropGen = 0;
+  String? _cropAttemptedKey;
+  bool _cropAppliedCounted = false;
 
   /// System-volume mode (Android, default on): volume controls set
   /// STREAM_MUSIC and the engine stays at 100, so the gesture/slider
@@ -274,6 +276,9 @@ class _PlayerPageState extends State<PlayerPage>
         if (v.dw == null || v.dh == null) return;
         _canvasW = v.dw!;
         _canvasH = v.dh!;
+        // Real dimensions prove this is video even if the extension
+        // said audio; make sure detection was scheduled for it.
+        _scheduleCropDetection(knownVideo: true);
         final hdr = v.gamma == 'pq' || v.gamma == 'hlg';
         final label = '${v.dw}×${v.dh}${hdr ? ' HDR' : ''}';
         if (mounted && label != _videoLabel) {
@@ -300,6 +305,7 @@ class _PlayerPageState extends State<PlayerPage>
       }
       _updateMediaSession();
       _armAutoPip(playing);
+      if (playing) _scheduleCropDetection();
     }));
     _subs.add(_engine.positionStream.listen((pos) {
       if (!widget.settings.boolOf('rememberPos', true)) return;
@@ -536,31 +542,60 @@ class _PlayerPageState extends State<PlayerPage>
 
   // ---- Portrait-in-landscape auto crop ----
 
+  // No engine gate: detection reads thumbnail frames and the crop
+  // is a display-layer transform, so the system player works too.
   bool get _autoCropEnabled =>
-      !_native &&
-      !_current.isAudio &&
       widget.settings.boolOf('autoCropPortrait', true);
 
-  /// After open: apply a cached crop immediately, otherwise probe
-  /// in the background. Never blocks or delays the first frame.
-  void _scheduleCropDetection() {
-    _cropTimer?.cancel();
-    _crop = null;
-    _cropApplied = false;
-    _cropDismissed = false;
-    final gen = ++_cropGen;
-    _clearVideoCrop();
-    if (!_autoCropEnabled) {
-      PortraitCropDiag.last =
-          '未偵測（開關關閉或系統播放器或音訊）';
-      return;
-    }
+  void _persistCropDiag() => widget.settings
+      .setStringSilent('portraitCropDiag', PortraitCropDiag.encode());
+
+  /// Schedule detection for the current file. Called before
+  /// engine.open() is awaited (and again, idempotently, when
+  /// playback starts / video dimensions arrive): preview.32 only
+  /// scheduled after the open() future completed and counted the
+  /// attempt inside the probe, so a pending open or a cache hit
+  /// left diagnostics at "attempts 0" and nothing ever ran.
+  /// The attempt is counted here, at schedule time.
+  void _scheduleCropDetection({bool knownVideo = false}) {
     final identity = _resumeKey;
     final cache = decodeCropCache(
         widget.settings.stringOf('portraitCropCacheV3', ''));
     final cached = cropFromCache(cache, identity);
-    if (cached.rect != null) {
+    final trigger = decideCropTrigger(
+      enabled: _autoCropEnabled,
+      isAudio: _current.isAudio,
+      knownVideo: knownVideo || _canvasW > 0,
+      hasCachedCrop: cached.rect != null,
+      cachedNone: cached.cachedNone,
+    );
+    if (trigger == CropTrigger.disabled || trigger == CropTrigger.audio) {
+      // Not an attempt; but say why, once per file, instead of
+      // leaving "尚未偵測" forever.
+      if (_cropAttemptedKey != 'skip:$identity') {
+        _cropAttemptedKey = 'skip:$identity';
+        PortraitCropDiag.last = trigger == CropTrigger.disabled
+            ? '未偵測（開關關閉）'
+            : '未偵測（音訊）';
+        _persistCropDiag();
+      }
+      return;
+    }
+    if (_cropAttemptedKey == identity) return; // already scheduled
+    _cropAttemptedKey = identity;
+    _cropTimer?.cancel();
+    _crop = null;
+    _cropApplied = false;
+    _cropDismissed = false;
+    _cropAppliedCounted = false;
+    final gen = ++_cropGen;
+    _clearVideoCrop();
+    PortraitCropDiag.beginAttempt('已排程偵測，等待畫面尺寸');
+    _persistCropDiag();
+    if (trigger == CropTrigger.cachedCrop) {
       _crop = cached.rect;
+      PortraitCropDiag.last = '快取記錄有黑邊，直接套用';
+      _persistCropDiag();
       _cropTimer = Timer(const Duration(milliseconds: 400), () {
         if (mounted && gen == _cropGen && !_cropDismissed) {
           _applyCrop(hint: false);
@@ -568,8 +603,10 @@ class _PlayerPageState extends State<PlayerPage>
       });
       return;
     }
-    if (cached.cachedNone) {
+    if (trigger == CropTrigger.cachedNone) {
+      PortraitCropDiag.noCrop++;
       PortraitCropDiag.last = '快取記錄無黑邊，跳過偵測';
+      _persistCropDiag();
       return;
     }
     // Grab frames from the identity when it is a content:// URI:
@@ -580,15 +617,21 @@ class _PlayerPageState extends State<PlayerPage>
       if (!mounted || gen != _cropGen) return;
       // Canvas size comes from the videoParams stream; give it a
       // few seconds so pixel detection is not skipped for nothing.
-      for (var i = 0; i < 15 && _canvasW <= 0; i++) {
+      // Even with no canvas, detectPortraitCrop still runs (its
+      // fallback probe measures the canvas itself).
+      for (var i = 0; i < 25 && _canvasW <= 0; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
         if (!mounted || gen != _cropGen) return;
       }
+      PortraitCropDiag.last =
+          '偵測中（畫布 ${_canvasW}x$_canvasH）';
+      _persistCropDiag();
       final result = await detectPortraitCrop(source,
           canvasW: _canvasW > 0 ? _canvasW : (_snap.videoWidth ?? 0),
           canvasH: _canvasH > 0 ? _canvasH : (_snap.videoHeight ?? 0),
           durationSeconds: _snap.duration.inSeconds);
       if (!mounted || gen != _cropGen) return;
+      _persistCropDiag();
       if (result.definitive) {
         final updated = decodeCropCache(
             widget.settings.stringOf('portraitCropCacheV3', ''))
@@ -621,8 +664,17 @@ class _PlayerPageState extends State<PlayerPage>
     }
     if (!mounted) return;
     setState(() => _cropApplied = true);
+    if (!_cropAppliedCounted) {
+      _cropAppliedCounted = true;
+      // detectPortraitCrop already counted a fresh detection; the
+      // cached path has not. Either way the summary must show it.
+      if (!PortraitCropDiag.last.startsWith('[')) {
+        PortraitCropDiag.applied++;
+      }
+    }
     PortraitCropDiag.last =
         '顯示層裁切 ${crop.w}x${crop.h}+${crop.x}+${crop.y}（畫布 ${_canvasW}x$_canvasH）';
+    _persistCropDiag();
     if (Platform.isAndroid) {
       // Present upright: hold portrait while the crop is active.
       SystemChrome.setPreferredOrientations(
@@ -693,6 +745,7 @@ class _PlayerPageState extends State<PlayerPage>
     _index = index.clamp(0, _items.length - 1);
     _canvasW = 0;
     _canvasH = 0;
+    _cropAttemptedKey = null;
     _copyFallbackTried = false;
     _lastSavedSecond = -1;
     if (mounted) setState(() => _error = null);
@@ -709,6 +762,9 @@ class _PlayerPageState extends State<PlayerPage>
       );
       if (message != null) setState(() => _error = message);
     });
+    // Schedule crop detection before awaiting open(): the open
+    // future must never gate it (preview.32 attempts stayed 0).
+    _scheduleCropDetection();
     try {
       await _engine.open(_currentPath);
     } catch (e) {
@@ -720,7 +776,6 @@ class _PlayerPageState extends State<PlayerPage>
     // new video surface is inserted.
     if (mounted) setState(() {});
     widget.settings.addRecent(_resumeKey);
-    _scheduleCropDetection();
     _updateMediaSession();
     await _engine.setRate(_rate);
     if (resume) {

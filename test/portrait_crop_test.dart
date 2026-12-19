@@ -243,4 +243,51 @@ void main() {
     });
   });
 
+
+  group('crop trigger (preview.32 attempts stayed 0)', () {
+    CropTrigger decide({
+      bool enabled = true,
+      bool isAudio = false,
+      bool knownVideo = false,
+      bool hasCachedCrop = false,
+      bool cachedNone = false,
+    }) =>
+        decideCropTrigger(
+          enabled: enabled,
+          isAudio: isAudio,
+          knownVideo: knownVideo,
+          hasCachedCrop: hasCachedCrop,
+          cachedNone: cachedNone,
+        );
+
+    test('setting on + video always detects (no engine gate)', () {
+      expect(decide(), CropTrigger.detect);
+    });
+    test('setting off never detects', () {
+      expect(decide(enabled: false), CropTrigger.disabled);
+      expect(decide(enabled: false, hasCachedCrop: true),
+          CropTrigger.disabled);
+    });
+    test('audio skipped until real video dimensions prove otherwise', () {
+      expect(decide(isAudio: true), CropTrigger.audio);
+      expect(decide(isAudio: true, knownVideo: true), CropTrigger.detect);
+    });
+    test('cache paths are explicit triggers, not silent skips', () {
+      expect(decide(hasCachedCrop: true), CropTrigger.cachedCrop);
+      expect(decide(cachedNone: true), CropTrigger.cachedNone);
+    });
+
+    test('attempt counted at schedule time and survives restart', () {
+      PortraitCropDiag.reset();
+      PortraitCropDiag.beginAttempt('已排程偵測，等待畫面尺寸');
+      expect(PortraitCropDiag.attempts, 1);
+      final stored = PortraitCropDiag.encode();
+      PortraitCropDiag.reset(); // process restart
+      expect(PortraitCropDiag.attempts, 0);
+      final summary = PortraitCropDiag.summary(stored);
+      expect(PortraitCropDiag.attempts, 1);
+      expect(summary, contains('嘗試 1'));
+      PortraitCropDiag.reset();
+    });
+  });
 }

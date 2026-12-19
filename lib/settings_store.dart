@@ -40,7 +40,6 @@ const Set<String> libmpvOnlySettingKeys = {
   'audioDelay',
   'loudnorm',
   'passthrough',
-  'autoCropPortrait',
 };
 
 bool isSettingSupportedByEngine(String key, PlaybackEngine engine) =>

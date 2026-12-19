@@ -1,9 +1,54 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wei_modern_player/player_engine.dart';
 import 'package:wei_modern_player/player_page.dart';
+import 'package:wei_modern_player/portrait_crop.dart';
 import 'package:wei_modern_player/settings_store.dart';
+
+
+/// Engine whose open() never completes: detection scheduling must
+/// not wait for it (preview.32 diagnostics stayed at attempts 0).
+class _HangingOpenEngine extends PlayerEngine {
+  final _snapshot = ValueNotifier(const EngineSnapshot());
+  final _bool = StreamController<bool>.broadcast();
+  final _dur = StreamController<Duration>.broadcast();
+  final _str = StreamController<String>.broadcast();
+
+  @override
+  PlaybackEngine get kind => PlaybackEngine.libmpv;
+  @override
+  ValueNotifier<EngineSnapshot> get snapshot => _snapshot;
+  @override
+  Stream<bool> get playingStream => _bool.stream;
+  @override
+  Stream<Duration> get positionStream => _dur.stream;
+  @override
+  Stream<bool> get completedStream => _bool.stream;
+  @override
+  Stream<String> get errorStream => _str.stream;
+  @override
+  Future<void> open(String path) => Completer<void>().future;
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> playOrPause() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  Future<void> setRate(double rate) async {}
+  @override
+  Future<void> setVolume(double volume100) async {}
+  @override
+  Widget buildVideo({required BoxFit fit}) => const SizedBox.expand();
+  @override
+  void dispose() {}
+}
 
 void main() {
   group('black-screen watchdog', () {
@@ -110,5 +155,54 @@ void main() {
     expect(find.byIcon(Icons.play_arrow), findsWidgets);
     expect(find.byType(Slider), findsWidgets);
     expect(find.text('test.mp4'), findsWidgets);
+  });
+
+  testWidgets('crop attempt counted even if open() never completes',
+      (tester) async {
+    PortraitCropDiag.reset();
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: _HangingOpenEngine(),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(PortraitCropDiag.attempts, 1);
+    expect(PortraitCropDiag.last, contains('已排程偵測'));
+    // Persisted for About after a process restart.
+    expect(settings.stringOf('portraitCropDiag', ''), isNotEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+    PortraitCropDiag.reset();
+  });
+
+  testWidgets('crop not attempted for audio or when setting off',
+      (tester) async {
+    for (final (path, prefs) in [
+      ('/fake/song.mp3', <String, Object>{}),
+      ('/fake/movie.mp4', <String, Object>{'autoCropPortrait': false}),
+    ]) {
+      PortraitCropDiag.reset();
+      SharedPreferences.setMockInitialValues(prefs);
+      final settings = await SettingsStore.load();
+      await tester.pumpWidget(MaterialApp(
+        home: PlayerPage(
+          settings: settings,
+          path: path,
+          title: path,
+          engineOverride: _HangingOpenEngine(),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(PortraitCropDiag.attempts, 0, reason: path);
+      expect(PortraitCropDiag.last, startsWith('未偵測'), reason: path);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    PortraitCropDiag.reset();
   });
 }

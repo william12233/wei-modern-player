@@ -3035,7 +3035,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: Text(
                     '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
                     '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}\n'
-                    '去黑邊 嘗試 ${PortraitCropDiag.attempts} · 已套用 ${PortraitCropDiag.applied} · 無黑邊 ${PortraitCropDiag.noCrop} · 失敗 ${PortraitCropDiag.failed}\n${PortraitCropDiag.last}'),
+                    '${PortraitCropDiag.summary(s.stringOf('portraitCropDiag', ''))}'),
               ),
             ],
           ),
