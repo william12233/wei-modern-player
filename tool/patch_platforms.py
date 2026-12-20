@@ -108,6 +108,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
@@ -155,6 +156,7 @@ open class MainActivity : FlutterActivity() {
     private var audioFocusRequest: AudioFocusRequest? = null
     private var audioFocusHeld = false
     private var foregroundServiceStarted = false
+    private var pendingDeleteResult: MethodChannel.Result? = null
 
     // ONE listener for the activity's lifetime. preview.28 created a
     // new listener on every media-session update and re-requested
@@ -232,6 +234,14 @@ open class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "deleteMediaFile" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.error("bad_args", "path missing", null)
+                        } else {
+                            deleteMediaFile(path, result)
+                        }
+                    }
                     "getSystemVolume" -> result.success(systemVolumeMap())
                     "setSystemVolume" -> {
                         val percent =
@@ -267,6 +277,93 @@ open class MainActivity : FlutterActivity() {
         val text = map["text"] as? String
         if ((uris != null && uris.isNotEmpty()) || !text.isNullOrEmpty()) {
             openChannel?.invokeMethod("onOpenRequest", map)
+        }
+    }
+
+    // ---- delete media file (file-manager style) ----
+    // Scoped storage: plain File.delete fails for other apps' media,
+    // so go through MediaStore. API 30+ createDeleteRequest shows
+    // the system confirmation; the result arrives in
+    // onActivityResult. Never claim success unless actually gone.
+    private fun deleteMediaFile(path: String, result: MethodChannel.Result) {
+        val uri = findMediaUri(path)
+        if (uri == null) {
+            val f = File(path)
+            val ok = try { f.delete() } catch (_: Exception) { false }
+            if (ok && !f.exists()) {
+                result.success(mapOf("deleted" to true))
+            } else {
+                result.success(mapOf(
+                    "deleted" to false,
+                    "reason" to "找不到這個檔案的系統紀錄，無法刪除"))
+            }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val pending = MediaStore.createDeleteRequest(
+                    contentResolver, listOf(uri))
+                pendingDeleteResult = result
+                startIntentSenderForResult(
+                    pending.intentSender, 1003, null, 0, 0, 0)
+            } catch (e: IntentSender.SendIntentException) {
+                pendingDeleteResult = null
+                result.success(mapOf(
+                    "deleted" to false, "reason" to "無法開啟系統刪除確認"))
+            }
+        } else {
+            val rows = try {
+                contentResolver.delete(uri, null, null)
+            } catch (_: Exception) { 0 }
+            if (rows > 0 && !File(path).exists()) {
+                result.success(mapOf("deleted" to true))
+            } else {
+                result.success(mapOf(
+                    "deleted" to false, "reason" to "刪除失敗，檔案還在"))
+            }
+        }
+    }
+
+    private fun findMediaUri(path: String): Uri? {
+        val collections = listOf(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Files.getContentUri("external")
+        )
+        for (collection in collections) {
+            try {
+                contentResolver.query(
+                    collection,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    MediaStore.MediaColumns.DATA + "=?",
+                    arrayOf(path), null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(0)
+                        return Uri.withAppendedPath(collection, id.toString())
+                    }
+                }
+            } catch (_: Exception) {
+                // Try the next collection.
+            }
+        }
+        return null
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(
+        requestCode: Int, resultCode: Int, data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 1003) {
+            val result = pendingDeleteResult
+            pendingDeleteResult = null
+            if (resultCode == RESULT_OK) {
+                result?.success(mapOf("deleted" to true))
+            } else {
+                result?.success(mapOf(
+                    "deleted" to false, "reason" to "cancelled"))
+            }
         }
     }
 

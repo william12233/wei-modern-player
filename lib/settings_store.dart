@@ -367,5 +367,28 @@ class SettingsStore extends ChangeNotifier {
     final map = resumePositions..remove(path);
     _prefs.setStringList('resumePositions',
         map.entries.map((e) => '${e.key}|${e.value}').toList());
+    final dmap = resumeDurations..remove(path);
+    _prefs.setStringList('resumeDurations',
+        dmap.entries.map((e) => '${e.key}|${e.value}').toList());
+  }
+
+  /// Undo of removeRecent: put the entry back at its old position
+  /// with its resume point and duration.
+  void restoreHistoryEntry(String path,
+      {required int index, int? resumeSeconds, int? durationSeconds}) {
+    final list = recentFiles.where((e) => e != path).toList();
+    list.insert(index.clamp(0, list.length), path);
+    _prefs.setStringList('recentFiles', list.take(50).toList());
+    if (resumeSeconds != null) {
+      final map = resumePositions..[path] = resumeSeconds;
+      _prefs.setStringList('resumePositions',
+          map.entries.map((e) => '${e.key}|${e.value}').toList());
+    }
+    if (durationSeconds != null) {
+      final dmap = resumeDurations..[path] = durationSeconds;
+      _prefs.setStringList('resumeDurations',
+          dmap.entries.map((e) => '${e.key}|${e.value}').toList());
+    }
+    notifyListeners();
   }
 }

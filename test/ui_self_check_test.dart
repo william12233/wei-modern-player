@@ -587,6 +587,9 @@ void main() {
     final key = await _pumpPage(tester, HistoryPage(settings: settings), realIo: true);
     await _settleIo(tester);
     expect(find.text('繼續觀看'), findsWidgets);
+    // Per-entry delete buttons + obvious delete-all entry.
+    expect(find.byIcon(Icons.delete_outline), findsWidgets);
+    expect(find.text('全部刪除'), findsOneWidget);
     _sweep(tester, 'history');
     await _capture(tester, '04-history', key);
   });

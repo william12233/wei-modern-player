@@ -14,6 +14,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'file_delete.dart';
 import 'open_coordinator.dart';
 import 'open_request.dart';
 import 'player_page.dart';
@@ -1903,12 +1904,83 @@ class _LibraryPageState extends State<LibraryPage> {
     return chips;
   }
 
+  Future<void> _videoActions(File v) async {
+    final name = v.path.split(Platform.pathSeparator).last;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w600)),
+            ),
+          ),
+          ListTile(
+            leading: Icon(Icons.delete_outline,
+                size: 20, color: Theme.of(context).colorScheme.error),
+            title: Text('刪除檔案',
+                style: TextStyle(
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.error)),
+            onTap: () => Navigator.pop(context, 'delete'),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (action == 'delete' && mounted) await _confirmDeleteFile(v);
+  }
+
+  Future<void> _confirmDeleteFile(File v) async {
+    final name = v.path.split(Platform.pathSeparator).last;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('刪除檔案'),
+        content: Text('「$name」會從裝置上刪除，不可復原。'
+            '${Platform.isAndroid ? '系統可能會再問一次確認。' : ''}'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消')),
+          FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('刪除')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final result = await deleteMediaFile(v.path);
+    if (!mounted) return;
+    if (result.deleted) {
+      // History/resume for a gone file must not linger.
+      widget.settings.removeRecent(v.path);
+      await _scan();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('檔案已刪除')));
+    } else if (result.reason != 'cancelled') {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(result.reason ?? '刪除失敗')));
+    }
+  }
+
   Widget _videoListCard(File v, List<String> queue) {
     final name = v.path.split(Platform.pathSeparator).last;
     final fullName = _field('fieldFullName', false);
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => _play(v.path, queue: queue),
+      onLongPress: () => _videoActions(v),
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: 4, vertical: videoRowVerticalPadding),
@@ -1972,6 +2044,7 @@ class _LibraryPageState extends State<LibraryPage> {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => _play(v.path, queue: queue),
+      onLongPress: () => _videoActions(v),
       child: FutureBuilder<VideoMeta?>(
         future: MetaProbe.get(widget.settings, v.path),
         builder: (_, snap) {
@@ -2284,14 +2357,19 @@ class HistoryPage extends StatelessWidget {
             title: const Text('紀錄'),
             actions: [
               if (recent.isNotEmpty)
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 20),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('全部刪除', style: TextStyle(fontSize: 13)),
                   onPressed: () async {
                     final ok = await showDialog<bool>(
                       context: context,
                       builder: (_) => AlertDialog(
                         title: const Text('清除紀錄'),
-                        content: const Text('繼續觀看與最近播放都會清除。'),
+                        content: const Text('繼續觀看與最近播放都會清除，續播位置一併刪除。'),
                         actions: [
                           TextButton(
                               onPressed: () => Navigator.pop(context, false),
@@ -2350,6 +2428,26 @@ class HistoryPage extends StatelessWidget {
     );
   }
 
+  void _deleteEntry(BuildContext context, String path) {
+    final index = settings.recentFiles.indexOf(path);
+    final resumeSeconds = settings.resumePositions[path];
+    final durationSeconds = settings.resumeDurations[path];
+    settings.removeRecent(path);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      content: const Text('已刪除紀錄'),
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(
+        label: '復原',
+        onPressed: () => settings.restoreHistoryEntry(path,
+            index: index < 0 ? 0 : index,
+            resumeSeconds: resumeSeconds,
+            durationSeconds: durationSeconds),
+      ),
+    ));
+  }
+
   Widget _historyTile(BuildContext context, String path,
       {String? subtitle, double? progress}) {
     final scheme = Theme.of(context).colorScheme;
@@ -2358,7 +2456,7 @@ class HistoryPage extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: libraryRowGap),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onLongPress: () => settings.removeRecent(path),
+        onLongPress: () => _deleteEntry(context, path),
         onTap: () async {
           // History may hold content:// / stream identities; resolve
           // them again (persisted grant / fd / copy) before playing.
@@ -2435,6 +2533,16 @@ class HistoryPage extends StatelessWidget {
                         ],
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: Key('historyDelete:$path'),
+                    icon: Icon(Icons.delete_outline,
+                        size: 18, color: scheme.onSurfaceVariant),
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints.tightFor(width: 32, height: 32),
+                    onPressed: () => _deleteEntry(context, path),
                   ),
                 ],
               ),

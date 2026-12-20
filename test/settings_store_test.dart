@@ -74,6 +74,24 @@ void main() {
     expect(s.resumeDurations, isEmpty);
   });
 
+  test('removeRecent clears resume+duration; restore puts it back',
+      () async {
+    final s = await store({
+      'recentFiles': ['a.mkv', 'b.mkv', 'c.mkv'],
+      'resumePositions': ['b.mkv|42'],
+      'resumeDurations': ['b.mkv|100'],
+    });
+    s.removeRecent('b.mkv');
+    expect(s.recentFiles, ['a.mkv', 'c.mkv']);
+    expect(s.resumePositions, isEmpty);
+    expect(s.resumeDurations, isEmpty);
+    s.restoreHistoryEntry('b.mkv',
+        index: 1, resumeSeconds: 42, durationSeconds: 100);
+    expect(s.recentFiles, ['a.mkv', 'b.mkv', 'c.mkv']);
+    expect(s.resumePositions, {'b.mkv': 42});
+    expect(s.resumeDurations, {'b.mkv': 100});
+  });
+
   test('preset applies pipeline settings', () async {
     final s = await store({});
     s.qualityPreset = QualityPreset.saver;
