@@ -38,6 +38,42 @@ void main() {
     expect(s.resumePositions, isEmpty);
   });
 
+  test('recordHistory off: nothing written, existing kept', () async {
+    final s = await store({
+      'recentFiles': ['old.mkv'],
+      'resumePositions': ['old.mkv|42'],
+      'resumeDurations': ['old.mkv|100'],
+    });
+    expect(s.recordHistory, isTrue); // default on
+    s.recordHistory = false;
+    s.addRecent('new.mkv');
+    s.saveResume('new.mkv', const Duration(seconds: 60),
+        duration: const Duration(seconds: 100));
+    s.saveResume('old.mkv', const Duration(seconds: 90),
+        duration: const Duration(seconds: 100));
+    expect(s.recentFiles, ['old.mkv']);
+    expect(s.resumePositions, {'old.mkv': 42});
+    expect(s.resumeDurations, {'old.mkv': 100});
+    // Turning back on resumes recording.
+    s.recordHistory = true;
+    s.addRecent('new.mkv');
+    s.saveResume('new.mkv', const Duration(seconds: 60));
+    expect(s.recentFiles.first, 'new.mkv');
+    expect(s.resumePositions['new.mkv'], 60);
+  });
+
+  test('clearHistory removes durations too', () async {
+    final s = await store({
+      'recentFiles': ['a.mkv'],
+      'resumePositions': ['a.mkv|42'],
+      'resumeDurations': ['a.mkv|100'],
+    });
+    s.clearHistory();
+    expect(s.recentFiles, isEmpty);
+    expect(s.resumePositions, isEmpty);
+    expect(s.resumeDurations, isEmpty);
+  });
+
   test('preset applies pipeline settings', () async {
     final s = await store({});
     s.qualityPreset = QualityPreset.saver;

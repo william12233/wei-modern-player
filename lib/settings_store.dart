@@ -281,8 +281,19 @@ class SettingsStore extends ChangeNotifier {
   /// Persist without notifying (metadata cache writes must not rebuild).
   void setStringSilent(String key, String v) => _prefs.setString(key, v);
 
+  /// Whether playback is recorded at all (recent files + resume
+  /// positions). Default on. When off, nothing new is written and
+  /// saved resume positions are not used; existing records are
+  /// kept until the user clears them on the history page.
+  bool get recordHistory => _prefs.getBool('recordHistory') ?? true;
+  set recordHistory(bool v) {
+    _prefs.setBool('recordHistory', v);
+    notifyListeners();
+  }
+
   List<String> get recentFiles => _prefs.getStringList('recentFiles') ?? [];
   void addRecent(String path, {bool notify = true}) {
+    if (!recordHistory) return;
     final list = [path, ...recentFiles.where((e) => e != path)];
     _prefs.setStringList('recentFiles', list.take(50).toList());
     if (notify) notifyListeners();
@@ -314,6 +325,7 @@ class SettingsStore extends ChangeNotifier {
   void clearHistory() {
     _prefs.remove('recentFiles');
     _prefs.remove('resumePositions');
+    _prefs.remove('resumeDurations');
     notifyListeners();
   }
 
@@ -334,6 +346,7 @@ class SettingsStore extends ChangeNotifier {
   }
 
   void saveResume(String path, Duration position, {Duration? duration}) {
+    if (!recordHistory) return;
     if (position.inSeconds < 5) return;
     if (duration != null && duration.inSeconds > 0) {
       final dmap = resumeDurations..[path] = duration.inSeconds;

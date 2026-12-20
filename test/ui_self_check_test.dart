@@ -627,6 +627,18 @@ void main() {
     final fsC = tester.getCenter(find.byIcon(Icons.fullscreen));
     expect(fsC.dx - subC.dx, anyOf(closeTo(32, 0.5), closeTo(64, 0.5)));
     expect(fsC.dy, closeTo(subC.dy, 0.5));
+    // Speed gauge drawn bounds must centre on the same line as
+    // the neighbouring icons and match their visual size (the
+    // dome's hub used to hang below the row, 2026-12-20).
+    final gaugeBox = tester.getRect(find.byKey(const Key('speedGaugeIcon')));
+    final gaugeBounds =
+        speedGaugeVisualBounds(gaugeBox.size).shift(gaugeBox.topLeft);
+    expect(gaugeBounds.center.dy, closeTo(subC.dy, 0.5),
+        reason: 'gauge visual centre must align with subtitle icon');
+    expect(gaugeBounds.center.dy, closeTo(fsC.dy, 0.5));
+    expect(gaugeBounds.width, closeTo(19, 2),
+        reason: 'gauge width must match the 19dp glyphs beside it');
+    expect(subC.dx - gaugeBounds.center.dx, closeTo(32, 0.5));
     _sweep(tester, 'player');
     await _capture(tester, '05-player', key);
 

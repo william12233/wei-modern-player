@@ -934,7 +934,10 @@ class _PlayerPageState extends State<PlayerPage>
     await _engine.setRate(_rate);
     if (resume) {
       final target = resumeTarget(
-        remember: widget.settings.boolOf('rememberPos', true),
+        // History off also means saved positions are not used,
+        // not just not written.
+        remember: widget.settings.boolOf('rememberPos', true) &&
+            widget.settings.recordHistory,
         savedSeconds: widget.settings.resumePositions[_resumeKey] ?? 0,
         durationSeconds: _snap.duration.inSeconds,
       );
@@ -2277,6 +2280,7 @@ class _PlayerPageState extends State<PlayerPage>
       borderRadius: BorderRadius.circular(8),
       onTap: _showSpeedSlider,
       child: SizedBox(
+        key: const Key('speedGaugeIcon'),
         width: 32,
         height: 32,
         child: CustomPaint(painter: _GaugePainter(rate: _rate)),
@@ -2890,21 +2894,57 @@ class _SpeedSlider extends StatelessWidget {
   }
 }
 
+/// Drawn bounds of the speed gauge inside its box; used by the
+/// UI self-check to assert it aligns with neighbouring icons.
+Rect speedGaugeVisualBounds(Size size) => _GaugePainter.visualBounds(size);
+
 /// Speed gauge: clean white thin line, arc exactly as thin as the
 /// needle, no end dots/stains, small. Needle centred at 1.0x and
 /// deflects linearly with rate: (rate - 1) * 55 degrees, clamped
 /// to the arc ends.
+///
+/// The drawn bounds are centred in the box, not the arc centre:
+/// the arc is a dome, so placing its centre at the box centre
+/// (or lower) drops the visual weight below the neighbouring
+/// icons. [visualBounds] is the single source for the geometry
+/// so the UI self-check can assert centre alignment.
 class _GaugePainter extends CustomPainter {
   const _GaugePainter({required this.rate});
 
   final double rate;
 
   static const double strokeWidth = 1.6;
+  static const double _dotRadius = 1.5;
+
+  /// Arc radius: drawn width (~20dp in the 32dp box) matches the
+  /// 19dp glyphs beside it (subtitle / PiP / fullscreen).
+  static double _radius(Size size) => size.width * 0.30;
+
+  static Offset _center(Size size) {
+    final r = _radius(size);
+    // Bounds top = centre - r - stroke/2 (arc top),
+    // bounds bottom = centre + dot radius (hub). Solve for the
+    // centre that puts the bounds' middle at the box middle.
+    final cy = size.height / 2 + (r + strokeWidth / 2 - _dotRadius) / 2;
+    return Offset(size.width / 2, cy);
+  }
+
+  static Rect visualBounds(Size size) {
+    final r = _radius(size);
+    final c = _center(size);
+    final halfW = r * math.sin(80 * math.pi / 180) + strokeWidth / 2;
+    return Rect.fromLTRB(
+      c.dx - halfW,
+      c.dy - r - strokeWidth / 2,
+      c.dx + halfW,
+      c.dy + _dotRadius,
+    );
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 0.74);
-    final radius = size.width * 0.34;
+    final center = _center(size);
+    final radius = _radius(size);
     final linePaint = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.stroke
@@ -2926,7 +2966,7 @@ class _GaugePainter extends CustomPainter {
       center + Offset(len * math.sin(angle), -len * math.cos(angle)),
       linePaint,
     );
-    canvas.drawCircle(center, 1.5, Paint()..color = Colors.white);
+    canvas.drawCircle(center, _dotRadius, Paint()..color = Colors.white);
   }
 
   @override

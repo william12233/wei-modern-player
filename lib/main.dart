@@ -2860,6 +2860,10 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _playback(SettingsStore s) => [
         _switchRow('記住播放進度', s.boolOf('rememberPos', true),
             (v) => s.setBool('rememberPos', v)),
+        _switchRow('記錄播放歷史', s.recordHistory,
+            (v) => s.recordHistory = v,
+            subtitleText: '關閉後不記錄最近播放與續播位置，'
+                '也不會用舊進度續播；既有紀錄保留，可在紀錄頁清除'),
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
         _explainSwitchRow(
