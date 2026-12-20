@@ -2526,6 +2526,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ('appearance', '外觀'),
         ('quality', '解碼與畫質'),
         ('playback', '播放'),
+        ('playerDisplay', '播放器顯示'),
         ('subtitle', '字幕與音訊'),
         ('keys', _isAndroid ? '手勢' : '快捷鍵'),
         ('about', '關於'),
@@ -2601,6 +2602,7 @@ class _SettingsPageState extends State<SettingsPage> {
           'appearance' => _appearance(s),
           'quality' => _quality(s),
           'playback' => _playback(s),
+          'playerDisplay' => _playerDisplay(s),
           'subtitle' => _subtitle(s),
           'keys' => _isAndroid ? _gestures(s) : _shortcuts(),
           _ => _about(s),
@@ -2871,7 +2873,7 @@ class _SettingsPageState extends State<SettingsPage> {
           diff: '開啟：這類影片直接滿版直立看，不用自己轉手機。'
               '一般橫式影片、電影上下黑邊不會被動到。'
               '關閉：照影片原本的橫式畫面播放。'
-              '播放中也可以在畫質選單裡暫時關閉這一次的去黑邊。',
+              '播放中也可以點右上角解碼器顯示，暫時關閉這一次的去黑邊。',
           who: '常看直立短片、卻拿到橫式黑邊版本的人適合開啟。',
           perf: '偵測在背景進行，不影響開始播放；'
               '同一支影片只偵測一次，之後直接套用。',
@@ -2928,6 +2930,24 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
         ],
+      ];
+
+  /// Player display items: fixed elements listed locked, every
+  /// other element is a switch. Turning one off removes it from
+  /// the player page and the control bar closes ranks.
+  List<Widget> _playerDisplay(SettingsStore s) => [
+        const _SectionTitle('固定顯示（不可關）'),
+        for (final label in fixedPlayerDisplayLabels)
+          _boolRow(
+            title: label,
+            value: true,
+            onChanged: null,
+            subtitleText: '固定',
+          ),
+        const _SectionTitle('可選擇顯示'),
+        for (final item in PlayerDisplayItem.values)
+          _switchRow(item.label, s.showPlayerItem(item),
+              (v) => s.setShowPlayerItem(item, v)),
       ];
 
   List<Widget> _subtitle(SettingsStore s) => [
@@ -2987,7 +3007,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ('音量', '↑ ↓'),
           ('全螢幕', 'F'),
           ('字幕開關', 'V'),
-          ('畫質面板', 'Q'),
+          ('解碼面板', 'Q'),
           ('靜音', 'M'),
           ('截圖', 'S'),
           ('上一部 / 下一部', 'P / N'),

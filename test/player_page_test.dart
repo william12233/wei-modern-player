@@ -278,6 +278,15 @@ void main() {
         path: '/fake/movie.mp4',
         title: 'movie.mp4',
         engineOverride: _CropEngine(),
+        debugStats: (
+          videoLabel: '1280×720',
+          fps: '30',
+          hwdec: 'mediacodec',
+          bitrate: null,
+          droppedFrames: null,
+          canvasW: 1280,
+          canvasH: 720,
+        ),
       ),
     ));
     // Cached-crop timer (400ms) applies the crop.
@@ -306,24 +315,17 @@ void main() {
     final shownH = mapY(195, contentTop + 720 * fit) - mapY(195, contentTop);
     expect(shownH, closeTo(390 * 720 / 384, 8));
     expect(shownH, greaterThan(right - left)); // upright, taller than wide
-    // Manual off restores the plain landscape surface. Widen first:
-    // at 390 the control row can push the quality icon off-screen.
-    tester.view.physicalSize = const Size(844, 390);
-    await tester.pump();
-    tester
-        .widget<InkWell>(find
-            .ancestor(
-                of: find.byIcon(Icons.image_outlined),
-                matching: find.byType(InkWell))
-            .first)
-        .onTap!();
-    await tester.pumpAndSettle();
-    expect(find.text('畫質預設'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('直立去黑邊'), 120,
-        scrollable: find.byType(Scrollable).last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('直立去黑邊'));
-    await tester.pumpAndSettle();
+    // Manual off restores the plain landscape surface, via the
+    // top-right decoder chip (no quality entry on the player).
+    expect(find.byIcon(Icons.image_outlined), findsNothing);
+    await tester.tap(find.byKey(const Key('decoderChip')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('解碼'), findsOneWidget);
+    expect(find.text('畫質調整在「設定」裡'), findsOneWidget);
+    await tester.tap(find.byType(Switch).last);
+    await tester.pump(const Duration(milliseconds: 600));
     expect(
         find.ancestor(
             of: find.byKey(const Key('fakeVideo')),
@@ -359,7 +361,7 @@ void main() {
     expect(track.height, 4);
     final zone = track; // trigger extends 12dp beyond the 12dp row
     // Bottom bar layout height identical to pre-widening: padding
-    // 6+8 + seek row 12 + button row, measured 59.4 at this size.
+    // 6+8 padding + seek row 12 + button row 32 + border = 59.4.
     expect(tester.getSize(find.byKey(const Key('bottomBar'))).height,
         closeTo(59.4, 0.1));
     // x for 75% of the track (6dp thumb inset each side).
@@ -371,12 +373,12 @@ void main() {
     expect(engine.seeks, hasLength(1));
     expect(engine.seeks.last.inSeconds, closeTo(150, 2));
 
-    // 16dp below the track centre (between buttons): still seeks.
+    // 16dp below the track (left of the transport buttons): seeks.
     await tester.tapAt(
-        Offset(zone.left + 0.5 * zone.width, track.center.dy + 16));
+        Offset(zone.left + 0.25 * zone.width, track.center.dy + 16));
     await tester.pump();
     expect(engine.seeks, hasLength(2));
-    expect(engine.seeks.last.inSeconds, closeTo(100, 2));
+    expect(engine.seeks.last.inSeconds, closeTo(50, 2));
 
     // Dragging starting below the track scrubs and seeks on release.
     await tester.dragFrom(
@@ -399,6 +401,151 @@ void main() {
     await tester.pump();
     expect(engine.seeks, hasLength(4));
 
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  group('speed slider snapping', () {
+    test('detents stick within 0.03, elsewhere free 0.01', () {
+      expect(snapSpeedRate(1.0), 1.0);
+      expect(snapSpeedRate(1.02), 1.0);
+      expect(snapSpeedRate(0.73), 0.75);
+      expect(snapSpeedRate(1.37), 1.37);
+      expect(snapSpeedRate(1.374), 1.37);
+      expect(snapSpeedRate(2.61), 2.61);
+      expect(snapSpeedRate(0.1), speedMin);
+      expect(snapSpeedRate(9), speedMax);
+      expect(speedRateLabel(1.37), '1.37×');
+      expect(speedRateLabel(1.0), '1×');
+      expect(speedRateLabel(0.75), '0.75×');
+    });
+    test('seek delta label signed', () {
+      expect(seekDeltaLabel(const Duration(seconds: 32)), '+0:32');
+      expect(seekDeltaLabel(const Duration(seconds: -15)), '-0:15');
+      expect(seekDeltaLabel(Duration.zero), '+0:00');
+    });
+  });
+
+  testWidgets('scrub shows centre time and delta, bar unchanged',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'autoCropPortrait': false});
+    final settings = await SettingsStore.load();
+    final engine = _SeekEngine();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: engine,
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    final track = tester.getRect(find.byKey(const Key('seekTrack')));
+    final gesture = await tester.startGesture(
+        Offset(track.left + 0.75 * track.width, track.center.dy));
+    await tester.pump();
+    // Centre display: target / total same line, delta below.
+    expect(find.byKey(const Key('scrubCenter')), findsOneWidget);
+    expect(find.text('2:30 / 3:20'), findsOneWidget);
+    expect(find.text('+2:30'), findsOneWidget);
+    // Bottom bar did not grow a seconds strip.
+    expect(tester.getSize(find.byKey(const Key('bottomBar'))).height,
+        closeTo(59.4, 0.1));
+    await gesture.up();
+    await tester.pump();
+    expect(find.byKey(const Key('scrubCenter')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('display items hide optional elements, fixed stay',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({
+      'autoCropPortrait': false,
+      'showPlayer_speed': false,
+      'showPlayer_subtitle': false,
+      'showPlayer_time': false,
+      'showPlayer_decoder': false,
+      'showPlayer_lock': true,
+    });
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: _SeekEngine(),
+        debugStats: (
+          videoLabel: '1280×720',
+          fps: '30',
+          hwdec: 'mediacodec',
+          bitrate: null,
+          droppedFrames: null,
+          canvasW: 1280,
+          canvasH: 720,
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byIcon(Icons.closed_caption_outlined), findsNothing);
+    expect(find.byKey(const Key('decoderChip')), findsNothing);
+    expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    // Fixed: title, seek, play/pause, prev/next, fullscreen.
+    expect(find.text('movie.mp4'), findsOneWidget);
+    expect(find.byKey(const Key('seekTrack')), findsOneWidget);
+    expect(find.byIcon(Icons.pause), findsOneWidget);
+    expect(find.byIcon(Icons.skip_previous), findsOneWidget);
+    expect(find.byIcon(Icons.skip_next), findsOneWidget);
+    expect(find.byIcon(Icons.fullscreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('speed gauge opens linear slider with detent ticks',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'autoCropPortrait': false});
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: _SeekEngine(),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    // Tap the gauge (right group, before subtitle icon).
+    final subtitle = tester.getRect(
+        find.byIcon(Icons.closed_caption_outlined));
+    await tester.tapAt(Offset(subtitle.left - 16, subtitle.center.dy));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byKey(const Key('speedSlider')), findsOneWidget);
+    expect(find.text('1×'), findsOneWidget);
+    for (final label in ['0.5', '0.75', '1', '1.25', '1.5', '2', '3']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    // Drag to about 1.37x on the linear track.
+    final slider = tester.getRect(find.byKey(const Key('speedSlider')));
+    final x = slider.left +
+        8 +
+        (1.37 - speedMin) / (speedMax - speedMin) * (slider.width - 16);
+    await tester.dragFrom(
+        Offset(slider.left + 20, slider.top + 11),
+        Offset(x - slider.left - 20, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('1.37×'), findsOneWidget);
+    expect(settings.doubleOf('playbackRate', 1), closeTo(1.37, 0.001));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });

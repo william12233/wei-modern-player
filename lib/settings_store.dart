@@ -57,6 +57,45 @@ const Set<String> libmpvOnlySettingKeys = {
 bool isSettingSupportedByEngine(String key, PlaybackEngine engine) =>
     engine == PlaybackEngine.libmpv || !libmpvOnlySettingKeys.contains(key);
 
+/// Optional player-page elements the user can show/hide in
+/// Settings > 播放器顯示. Fixed elements (title, seek bar,
+/// play/pause, previous/next, fullscreen) are not listed here and
+/// always show. Defaults follow the approved mockup
+/// (player-redesign-2026-12-20-v3): the everyday four plus decoder
+/// chip, time and info on; occasional tools off.
+enum PlayerDisplayItem {
+  speed('倍速', true),
+  subtitle('字幕', true),
+  pip('PiP 子母畫面', true),
+  decoder('右上角解碼器顯示', true),
+  resolution('解析度 / 幀率顯示', true),
+  time('時間顯示', true),
+  info('掉幀 / 速度資訊', true),
+  volume('音量控制', true),
+  skip10('快退 / 快進 10 秒', true),
+  lock('鎖定', false),
+  screenshot('截圖', false),
+  audio('音軌', false),
+  chapter('章節', false),
+  abLoop('A-B 循環', false),
+  sleep('睡眠定時', false),
+  queue('播放佇列', false);
+
+  const PlayerDisplayItem(this.label, this.defaultOn);
+  final String label;
+  final bool defaultOn;
+  String get prefKey => 'showPlayer_$name';
+}
+
+/// Fixed player elements, shown in settings as locked rows.
+const List<String> fixedPlayerDisplayLabels = [
+  '影片名字',
+  '進度條',
+  '播放 / 暫停',
+  '上一部 / 下一部',
+  '全螢幕',
+];
+
 class SettingsStore extends ChangeNotifier {
   SettingsStore(this._prefs);
 
@@ -209,6 +248,13 @@ class SettingsStore extends ChangeNotifier {
   bool get interpolation => _prefs.getBool('interpolation') ?? false;
   set interpolation(bool v) {
     _prefs.setBool('interpolation', v);
+    notifyListeners();
+  }
+
+  bool showPlayerItem(PlayerDisplayItem item) =>
+      _prefs.getBool(item.prefKey) ?? item.defaultOn;
+  void setShowPlayerItem(PlayerDisplayItem item, bool v) {
+    _prefs.setBool(item.prefKey, v);
     notifyListeners();
   }
 

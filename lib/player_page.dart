@@ -27,8 +27,12 @@ import 'video_zoom.dart';
 /// Behaviour locked in by the UI prototype (docs/ui-design.md):
 /// - All controls live in the auto-hiding overlay bar on the video.
 /// - Floating rounded-rectangle bar; seek full-width on the upper row.
-/// - Left: play / skip / volume / time. Right, always one row:
-///   speed (gauge needle) / subtitles / quality / PiP / fullscreen.
+/// - Time left, prev/play/next centred, right group one row of
+///   equal boxes: speed (gauge needle) / subtitles / PiP /
+///   fullscreen. No quality entry on the player (settings only);
+///   the top-right decoder chip opens decode quick-adjust.
+/// - Optional elements are user-selectable in Settings >
+///   播放器顯示; title/seek/play/prev/next/fullscreen are fixed.
 /// - Single tap only raises/lowers the overlay, never pauses.
 /// - Bare play icon, no outer box. No tooltips anywhere.
 /// - Popover menus stay inside the player bounds.
@@ -136,6 +140,35 @@ String? bottomInfoText(String? bitrate, int? droppedFrames) {
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
+/// Speed slider detents (small tick + light snap); anywhere else
+/// on the linear slider is free at 0.01 precision.
+const List<double> speedDetents = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+const double speedMin = 0.25;
+const double speedMax = 3.0;
+
+/// Snap a raw slider rate: within 0.03 of a detent it sticks to
+/// the detent, otherwise it rounds to the nearest 0.01.
+double snapSpeedRate(double raw) {
+  final v = raw.clamp(speedMin, speedMax);
+  for (final d in speedDetents) {
+    if ((v - d).abs() <= 0.03) return d;
+  }
+  return (v * 100).round() / 100;
+}
+
+String speedRateLabel(double rate) =>
+    '${rate.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '')}×';
+
+/// Signed seek delta for the centre scrub display, e.g. +0:32.
+String seekDeltaLabel(Duration delta) {
+  final sign = delta.isNegative ? '-' : '+';
+  final a = delta.abs();
+  final h = a.inHours;
+  final m = a.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final sec = a.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return h > 0 ? '$sign$h:$m:$sec' : '$sign${a.inMinutes}:$sec';
+}
+
 /// Orientation lock for the player. An applied portrait crop always
 /// holds portrait (fullscreen included — that is the whole point of
 /// the upright crop); otherwise fullscreen landscape video rotates and
@@ -197,6 +230,8 @@ class _PlayerPageState extends State<PlayerPage>
   String? _fps;
   String? _bitrate;
   double? _scrubRatio;
+  Duration? _seekStartPos;
+  Duration? _gestureSeekTarget;
   int? _seekPointerId;
   double? _seekDownRatio;
   DateTime? _seekSuppressUntil;
@@ -1096,6 +1131,7 @@ class _PlayerPageState extends State<PlayerPage>
       if (b != null && b.contains(e.position)) return;
     }
     _seekPointerId = e.pointer;
+    _seekStartPos = _snap.position;
     final v =
         ((e.position.dx - rect.left - 6) / (rect.width - 12)).clamp(0.0, 1.0);
     _seekDownRatio = v;
@@ -1128,6 +1164,7 @@ class _PlayerPageState extends State<PlayerPage>
       _engine.seek(_snap.duration * v);
     }
     _seekDownRatio = null;
+    _seekStartPos = null;
     if (mounted) setState(() => _scrubRatio = null);
     _wake();
   }
@@ -1202,7 +1239,7 @@ class _PlayerPageState extends State<PlayerPage>
         _player!.setSubtitleTrack(SubtitleTrack.no());
       }
     } else if (key == LogicalKeyboardKey.keyQ && !_native) {
-      _showQualityMenu();
+      _showDecoderPanel();
     } else if (key == LogicalKeyboardKey.keyS && !_native) {
       _screenshot();
     } else if (key == LogicalKeyboardKey.keyM) {
@@ -1428,25 +1465,19 @@ class _PlayerPageState extends State<PlayerPage>
                                           120;
                                   final target = _dragStartPos +
                                       Duration(seconds: deltaSec.round());
-                                  setState(() => _gestureHint =
-                                      '${deltaSec >= 0 ? '+' : ''}${deltaSec.round()}s  ${_fmt(target)}');
+                                  setState(() => _gestureSeekTarget =
+                                      target.isNegative
+                                          ? Duration.zero
+                                          : target);
                                 }
                               : null,
                       onHorizontalDragEnd: Platform.isAndroid &&
                               s.boolOf('gSeek', true)
                           ? (_) {
                               if (_pinching || _zoomActive || _seekPointerId != null) return;
-                              final hint = _gestureHint;
-                              if (hint != null) {
-                                final delta = int.tryParse(hint
-                                        .split('s')
-                                        .first
-                                        .replaceAll('+', '')) ??
-                                    0;
-                                _engine.seek(
-                                    _dragStartPos + Duration(seconds: delta));
-                              }
-                              setState(() => _gestureHint = null);
+                              final target = _gestureSeekTarget;
+                              if (target != null) _engine.seek(target);
+                              setState(() => _gestureSeekTarget = null);
                               _wake();
                             }
                           : null,
@@ -1607,6 +1638,7 @@ class _PlayerPageState extends State<PlayerPage>
                                         color: Colors.white, fontSize: 14)),
                               ),
                             ),
+                          _scrubCenter(),
                           if (!_locked) ...[
                             _topBar(),
                             _bottomBar(narrow),
@@ -1791,7 +1823,78 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
+  bool _show(PlayerDisplayItem item) => widget.settings.showPlayerItem(item);
+
+  /// Centre scrub display: current / total on one baseline, the
+  /// signed delta centred under the slash. Shown while dragging
+  /// the seek bar or horizontal-drag seeking; nothing widens
+  /// beside the seek bar itself.
+  Widget _scrubCenter() {
+    final dur = _snap.duration;
+    Duration? target;
+    Duration? start;
+    if (_scrubRatio != null && dur.inMilliseconds > 0) {
+      target = dur * _scrubRatio!;
+      start = _seekStartPos;
+    } else if (_gestureSeekTarget != null) {
+      target = _gestureSeekTarget;
+      start = _dragStartPos;
+    }
+    if (target == null || dur.inMilliseconds == 0) {
+      return const SizedBox.shrink();
+    }
+    final posText = _fmt(target);
+    final durText = _fmt(dur);
+    // Fraction of the line where the slash sits (tabular figures
+    // make character count a good proxy), so the delta can align
+    // under the slash even when the two sides differ in length.
+    final slashFraction =
+        (posText.length + 1) / (posText.length + 3 + durText.length);
+    return Center(
+      child: Container(
+        key: const Key('scrubCenter'),
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xCC14181D),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: IntrinsicWidth(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '$posText / $durText',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (start != null)
+                Align(
+                  alignment: Alignment(slashFraction * 2 - 1, 0),
+                  child: Text(
+                    seekDeltaLabel(target - start),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _topBar() {
+    final showDecoder = _show(PlayerDisplayItem.decoder);
     return Positioned(
       top: 0,
       left: 0,
@@ -1828,18 +1931,31 @@ class _PlayerPageState extends State<PlayerPage>
                         fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (_hwdecCurrent != null &&
+                if (showDecoder &&
+                    _hwdecCurrent != null &&
                     _hwdecCurrent!.isNotEmpty) ...[
-                  _chip(_hwdecCurrent == 'no' ? '軟解' : '硬解'),
+                  // Decoder chip is the quick-adjust entry now that
+                  // the bottom bar carries no decode/quality item.
+                  Semantics(
+                    button: true,
+                    label: '解碼器快速調整',
+                    child: InkWell(
+                      key: const Key('decoderChip'),
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: _native ? null : _showDecoderPanel,
+                      child: _chip(_hwdecCurrent == 'no' ? '軟解' : '硬解'),
+                    ),
+                  ),
                   const SizedBox(width: 6),
                 ],
-                if (_rendererActual != null) ...[
+                if (showDecoder && _rendererActual != null) ...[
                   _chip(_rendererActual!),
                   const SizedBox(width: 6),
                 ],
-                if (qualityChipLabel(_videoLabel, _fps) != null)
+                if (_show(PlayerDisplayItem.resolution) &&
+                    qualityChipLabel(_videoLabel, _fps) != null)
                   _chip(qualityChipLabel(_videoLabel, _fps)!),
-                if (_native)
+                if (showDecoder && _native)
                   ValueListenableBuilder<EngineSnapshot>(
                     valueListenable: _engine.snapshot,
                     builder: (_, snap, __) => _chip(
@@ -1854,7 +1970,95 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
+  /// Optional tool buttons (default off in display settings).
+  /// Libmpv-only tools hide on the native engine, never fake.
+  List<Widget> _extraTools() {
+    return [
+      if (_show(PlayerDisplayItem.audio) && !_native)
+        _bareIcon(Icons.audiotrack_outlined,
+            label: '音軌', onTap: () => _showTrackMenu(subtitle: false)),
+      if (_show(PlayerDisplayItem.queue) && _hasQueue)
+        _bareIcon(Icons.playlist_play,
+            label: '播放佇列', onTap: _showQueueMenu),
+      if (_show(PlayerDisplayItem.chapter) && !_native)
+        _bareIcon(Icons.bookmark_outline,
+            label: '下一章節', onTap: () => _skipChapter(1)),
+      if (_show(PlayerDisplayItem.abLoop) && !_native)
+        _bareIcon(Icons.repeat, label: 'A-B 循環', onTap: _toggleAbLoop),
+      if (_show(PlayerDisplayItem.screenshot) && !_native)
+        _bareIcon(Icons.photo_camera_outlined,
+            label: '截圖', onTap: _screenshot),
+      if (_show(PlayerDisplayItem.sleep))
+        _bareIcon(Icons.bedtime_outlined,
+            label: '睡眠定時', onTap: _showSleepMenu),
+      if (_show(PlayerDisplayItem.lock))
+        _bareIcon(Icons.lock_outline, label: '鎖定控制', onTap: () {
+          setState(() {
+            _locked = true;
+            _overlayVisible = false;
+          });
+        }),
+    ];
+  }
+
   Widget _bottomBar(bool narrow) {
+    final extras = _extraTools();
+    // Right group: equal 32dp boxes, equal spacing (none), one row.
+    final rightGroup = <Widget>[
+      if (_show(PlayerDisplayItem.speed)) _speedButton(),
+      if (_show(PlayerDisplayItem.subtitle) && !_native)
+        _bareIcon(Icons.closed_caption_outlined,
+            label: '字幕', onTap: () => _showTrackMenu(subtitle: true)),
+      if (_show(PlayerDisplayItem.pip) && Platform.isAndroid)
+        _bareIcon(Icons.picture_in_picture_alt_outlined,
+            label: '子母畫面', onTap: _togglePip),
+      _bareIcon(
+          _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+          label: _fullscreen ? '離開全螢幕' : '全螢幕',
+          onTap: _toggleFullscreen),
+    ];
+    final transport = <Widget>[
+      _bareIcon(Icons.skip_previous,
+          label: '上一部',
+          size: 21,
+          enabled: _index > 0,
+          onTap: () {
+            if (_index > 0) _openAt(_index - 1, resume: true);
+            _wake();
+          }),
+      if (!narrow && _show(PlayerDisplayItem.skip10))
+        _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
+          _engine.seek(_snap.position - const Duration(seconds: 10));
+          _wake();
+        }),
+      ValueListenableBuilder<EngineSnapshot>(
+        valueListenable: _engine.snapshot,
+        builder: (_, snap, __) => _bareIcon(
+          snap.playing ? Icons.pause : Icons.play_arrow,
+          label: snap.playing ? '暫停' : '播放',
+          size: 24,
+          onTap: () {
+            _engine.playOrPause();
+            _wake();
+          },
+        ),
+      ),
+      if (!narrow && _show(PlayerDisplayItem.skip10))
+        _bareIcon(Icons.forward_10, label: '快進 10 秒', onTap: () {
+          _engine.seek(_snap.position + const Duration(seconds: 10));
+          _wake();
+        }),
+      _bareIcon(Icons.skip_next,
+          label: '下一部',
+          size: 21,
+          enabled: _index + 1 < _items.length,
+          onTap: () {
+            if (_index + 1 < _items.length) {
+              _openAt(_index + 1, resume: true);
+            }
+            _wake();
+          }),
+    ];
     return Positioned(
       left: narrow ? 8 : 12,
       right: narrow ? 8 : 12,
@@ -1881,117 +2085,71 @@ class _PlayerPageState extends State<PlayerPage>
                   _seekBar(),
                   Row(
                     children: [
-                      ValueListenableBuilder<EngineSnapshot>(
-                        valueListenable: _engine.snapshot,
-                        builder: (_, snap, __) => _bareIcon(
-                          snap.playing ? Icons.pause : Icons.play_arrow,
-                          label: snap.playing ? '暫停' : '播放',
-                          size: 24,
-                          onTap: () {
-                            _engine.playOrPause();
-                            _wake();
-                          },
+                      Expanded(
+                        child: Row(
+                          children: [
+                            if (_show(PlayerDisplayItem.time))
+                              Flexible(child: _timeText(narrow)),
+                            if (!narrow && _show(PlayerDisplayItem.volume))
+                              _volumeControl(),
+                            if (!narrow) ...extras,
+                          ],
                         ),
                       ),
-                      if (!narrow) ...[
-                        if (_hasQueue)
-                          _bareIcon(Icons.skip_previous, label: '上一部',
-                              onTap: () {
-                            if (_index > 0) _openAt(_index - 1, resume: true);
-                            _wake();
-                          }),
-                        _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
-                          _engine.seek(
-                              _snap.position - const Duration(seconds: 10));
-                          _wake();
-                        }),
-                        _bareIcon(Icons.forward_10, label: '快進 10 秒',
-                            onTap: () {
-                          _engine.seek(
-                              _snap.position + const Duration(seconds: 10));
-                          _wake();
-                        }),
-                        if (_hasQueue)
-                          _bareIcon(Icons.skip_next, label: '下一部', onTap: () {
-                            if (_index + 1 < _items.length) {
-                              _openAt(_index + 1, resume: true);
-                            }
-                            _wake();
-                          }),
-                        ValueListenableBuilder<EngineSnapshot>(
-                          valueListenable: _engine.snapshot,
-                          builder: (_, snap, __) {
-                            final vol = _displayVolume;
-                            return Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _bareIcon(
-                                      vol <= 0
-                                          ? Icons.volume_off
-                                          : Icons.volume_up,
-                                      label: vol <= 0 ? '取消靜音' : '靜音',
-                                      onTap: () {
-                                    _toggleMute();
-                                    _wake();
-                                  }),
-                                  SizedBox(
-                                    width: 62,
-                                    child: SliderTheme(
-                                      data: SliderTheme.of(context).copyWith(
-                                        trackHeight: 3,
-                                        thumbShape: const RoundSliderThumbShape(
-                                            enabledThumbRadius: 5),
-                                      ),
-                                      child: Slider(
-                                        value: vol.clamp(0, 100),
-                                        max: 100,
-                                        onChanged: (v) {
-                                          _setVolumeUnified(v);
-                                          _wake();
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                ]);
-                          },
+                      Row(mainAxisSize: MainAxisSize.min, children: transport),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: rightGroup,
                         ),
-                      ],
-                      _timeText(narrow),
-                      const Spacer(),
-                      // Right group: always pinned right, one row.
-                      _speedButton(),
-                      // Subtitle/audio tracks and the quality pipeline
-                      // are libmpv-only; hide rather than fake them.
-                      if (!_native) ...[
-                        _bareIcon(Icons.closed_caption_outlined,
-                            label: '字幕',
-                            onTap: () => _showTrackMenu(subtitle: true)),
-                        _bareIcon(Icons.audiotrack_outlined,
-                            label: '音軌',
-                            onTap: () => _showTrackMenu(subtitle: false)),
-                        _bareIcon(Icons.image_outlined,
-                            label: '畫質', onTap: _showQualityMenu),
-                      ],
-                      if (_hasQueue)
-                        _bareIcon(Icons.playlist_play,
-                            label: '播放佇列', onTap: _showQueueMenu),
-                      if (!narrow && Platform.isAndroid)
-                        _bareIcon(Icons.picture_in_picture_alt_outlined,
-                            label: '子母畫面', onTap: _togglePip),
-                      _bareIcon(
-                          _fullscreen
-                              ? Icons.fullscreen_exit
-                              : Icons.fullscreen,
-                          label: _fullscreen ? '離開全螢幕' : '全螢幕',
-                          onTap: _toggleFullscreen),
+                      ),
                     ],
                   ),
+                  if (narrow && extras.isNotEmpty)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: extras,
+                    ),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _volumeControl() {
+    return ValueListenableBuilder<EngineSnapshot>(
+      valueListenable: _engine.snapshot,
+      builder: (_, snap, __) {
+        final vol = _displayVolume;
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          _bareIcon(vol <= 0 ? Icons.volume_off : Icons.volume_up,
+              label: vol <= 0 ? '取消靜音' : '靜音', onTap: () {
+            _toggleMute();
+            _wake();
+          }),
+          SizedBox(
+            width: 62,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape:
+                    const RoundSliderThumbShape(enabledThumbRadius: 5),
+              ),
+              child: Slider(
+                value: vol.clamp(0, 100),
+                max: 100,
+                onChanged: (v) {
+                  _setVolumeUnified(v);
+                  _wake();
+                },
+              ),
+            ),
+          ),
+        ]);
+      },
     );
   }
 
@@ -2009,10 +2167,9 @@ class _PlayerPageState extends State<PlayerPage>
             ? 0.0
             : (buffer.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
         final shown = (_scrubRatio ?? ratio).clamp(0.0, 1.0);
+        // No seconds text beside/above the bar while scrubbing:
+        // _scrubCenter shows it mid-screen instead.
         return Column(mainAxisSize: MainAxisSize.min, children: [
-          if (_scrubRatio != null)
-            Text(_fmt(dur * _scrubRatio!),
-                style: const TextStyle(color: Colors.white, fontSize: 12)),
           // Layout unchanged: 12dp row, 4dp track, 12dp thumb.
           // The trigger is slightly widened by coordinate checks in
           // _onSeekPointerDown (12dp above/below, buttons excluded).
@@ -2097,9 +2254,15 @@ class _PlayerPageState extends State<PlayerPage>
         final dur = snap.duration;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text(
-            narrow ? _fmt(pos) : '${_fmt(pos)} / ${_fmt(dur)}',
-            style: const TextStyle(color: Colors.white, fontSize: 12),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${_fmt(pos)} / ${_fmt(dur)}',
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
           ),
         );
       },
@@ -2112,9 +2275,9 @@ class _PlayerPageState extends State<PlayerPage>
     return InkWell(
       key: _buttonKeys.putIfAbsent('speed', GlobalKey.new),
       borderRadius: BorderRadius.circular(8),
-      onTap: _showSpeedMenu,
+      onTap: _showSpeedSlider,
       child: SizedBox(
-        width: 34,
+        width: 32,
         height: 32,
         child: CustomPaint(painter: _GaugePainter(rate: _rate)),
       ),
@@ -2122,20 +2285,25 @@ class _PlayerPageState extends State<PlayerPage>
   }
 
   Widget _bareIcon(IconData icon,
-      {double size = 19, required String label, required VoidCallback onTap}) {
+      {double size = 19,
+      required String label,
+      required VoidCallback onTap,
+      bool enabled = true}) {
     // Icon-only visually (no tooltip per design), but labelled for
-    // screen readers.
+    // screen readers. Disabled (e.g. no previous item) stays
+    // visible dimmed: prev/next are fixed elements.
     return Semantics(
       button: true,
       label: label,
       child: InkWell(
         key: _buttonKeys.putIfAbsent(label, GlobalKey.new),
         borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         child: SizedBox(
           width: 32,
           height: 32,
-          child: Icon(icon, color: Colors.white, size: size),
+          child: Icon(icon,
+              color: enabled ? Colors.white : Colors.white30, size: size),
         ),
       ),
     );
@@ -2158,6 +2326,7 @@ class _PlayerPageState extends State<PlayerPage>
   }
 
   Widget _infoRow(BuildContext context) {
+    if (!_show(PlayerDisplayItem.info)) return const SizedBox.shrink();
     // Bitrate + dropped frames only, right-aligned. Title and
     // decoder live in the top bar; fps moved up beside the quality
     // chip. Nothing known yet -> no row at all, no blank strip.
@@ -2333,7 +2502,7 @@ class _PlayerPageState extends State<PlayerPage>
         if (!_native) ...[
           const PopupMenuItem(value: 'subtitle', child: Text('字幕')),
           const PopupMenuItem(value: 'audio', child: Text('音軌')),
-          const PopupMenuItem(value: 'quality', child: Text('畫質')),
+          const PopupMenuItem(value: 'decoder', child: Text('解碼')),
           const PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
           const PopupMenuItem(value: 'screenshot', child: Text('截圖')),
           const PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
@@ -2342,6 +2511,8 @@ class _PlayerPageState extends State<PlayerPage>
           PopupMenuItem(
               value: 'crop',
               child: Text(_cropApplied ? '取消去黑邊' : '直立去黑邊')),
+        if (_hasQueue)
+          const PopupMenuItem(value: 'queue', child: Text('播放佇列')),
         PopupMenuItem(value: 'fit', child: Text('畫面比例')),
         PopupMenuItem(value: 'sleep', child: Text('睡眠定時')),
         if (Platform.isAndroid)
@@ -2356,14 +2527,16 @@ class _PlayerPageState extends State<PlayerPage>
         _showTrackMenu(subtitle: true);
       case 'audio':
         _showTrackMenu(subtitle: false);
-      case 'quality':
-        _showQualityMenu();
+      case 'decoder':
+        _showDecoderPanel();
       case 'chapterNext':
         _skipChapter(1);
       case 'screenshot':
         _screenshot();
       case 'abLoop':
         _toggleAbLoop();
+      case 'queue':
+        _showQueueMenu();
       case 'sleep':
         _showSleepMenu();
       case 'lock':
@@ -2407,39 +2580,57 @@ class _PlayerPageState extends State<PlayerPage>
     }
   }
 
-  Future<void> _showSpeedMenu() async {
+  /// Speed: one horizontal linear slider. Detents have small
+  /// ticks and a light snap; anywhere else is free at 0.01.
+  Future<void> _showSpeedSlider() async {
     _wake();
-    const rates = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
-    final picked = await showModalBottomSheet<double>(
+    await showModalBottomSheet<void>(
       context: context,
       constraints:
           BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
-      builder: (_) => SafeArea(
-        child: GridView.count(
-          crossAxisCount: 3,
-          shrinkWrap: true,
-          childAspectRatio: 2.4,
-          children: [
-            for (final r in rates)
-              ListTile(
-                selected: r == _rate,
-                selectedTileColor:
-                    Theme.of(context).colorScheme.primaryContainer,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9)),
-                title: Text(
-                    '${r.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '')}×'),
-                onTap: () => Navigator.pop(context, r),
-              ),
-          ],
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (_, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Text('倍速',
+                        style: TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    Text(
+                      speedRateLabel(_rate),
+                      key: const Key('speedRateLabel'),
+                      style: TextStyle(
+                        color: Theme.of(sheetContext).colorScheme.primary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _SpeedSlider(
+                  rate: _rate,
+                  onChanged: (v) {
+                    setSheetState(() {});
+                    setState(() => _rate = v);
+                    widget.settings.setDouble('playbackRate', v);
+                    _engine.setRate(v);
+                    _wake();
+                  },
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
-    if (picked != null) {
-      setState(() => _rate = picked);
-      widget.settings.setDouble('playbackRate', picked);
-      await _engine.setRate(picked);
-    }
     _wake();
   }
 
@@ -2507,73 +2698,81 @@ class _PlayerPageState extends State<PlayerPage>
     _wake();
   }
 
-  Future<void> _showQualityMenu() async {
-    if (_native) return; // quality pipeline is libmpv-only
+  /// Decoder quick-adjust, opened from the top-right decoder
+  /// chip. Decode only: quality presets live in Settings.
+  Future<void> _showDecoderPanel() async {
+    if (_native) return;
     _wake();
     final s = widget.settings;
     await showModalBottomSheet<void>(
       context: context,
       constraints:
           BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
-      builder: (_) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(
-                title: Text('畫質預設',
-                    style: TextStyle(fontWeight: FontWeight.w700))),
-            for (final (preset, label) in [
-              (QualityPreset.saver, '省電'),
-              (QualityPreset.balanced, '平衡'),
-              (QualityPreset.high, '高畫質'),
-              (QualityPreset.extreme, '極致'),
-            ])
-              ListTile(
-                selected: s.qualityPreset == preset,
-                selectedTileColor:
-                    Theme.of(context).colorScheme.primaryContainer,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9)),
-                title: Text(label),
-                onTap: () {
-                  s.qualityPreset = preset;
-                  _applyQualitySettings();
-                  Navigator.pop(context);
-                },
-              ),
-            const ListTile(
-                title:
-                    Text('解碼', style: TextStyle(fontWeight: FontWeight.w700))),
-            for (final (mode, label) in [
-              ('auto', '自動硬解'),
-              ('force', '強制硬解'),
-              ('software', '軟解'),
-            ])
-              ListTile(
-                selected: s.decodeMode == mode,
-                selectedTileColor:
-                    Theme.of(context).colorScheme.primaryContainer,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9)),
-                title: Text(label),
-                onTap: () {
-                  s.decodeMode = mode;
-                  _applyQualitySettings();
-                  Navigator.pop(context);
-                },
-              ),
-            if (_crop != null)
-              SwitchListTile(
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9)),
-                title: const Text('直立去黑邊'),
-                value: _cropApplied,
-                onChanged: (_) {
-                  _toggleCrop();
-                  Navigator.pop(context);
-                },
-              ),
-          ],
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (_, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('解碼',
+                    style: TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'auto', label: Text('硬解')),
+                    ButtonSegment(value: 'force', label: Text('強制硬解')),
+                    ButtonSegment(value: 'software', label: Text('軟解')),
+                  ],
+                  selected: {s.decodeMode},
+                  onSelectionChanged: (v) {
+                    s.decodeMode = v.first;
+                    _applyQualitySettings();
+                    setSheetState(() {});
+                    _wake();
+                  },
+                ),
+                if (Platform.isAndroid)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9)),
+                    title: const Text('零拷貝硬解',
+                        style: TextStyle(fontSize: 13.5)),
+                    value: s.boolOf('zeroCopyHwdec', true),
+                    onChanged: (v) {
+                      s.setBool('zeroCopyHwdec', v);
+                      _applyQualitySettings();
+                      setSheetState(() {});
+                      _wake();
+                    },
+                  ),
+                if (_crop != null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9)),
+                    title: const Text('直立去黑邊',
+                        style: TextStyle(fontSize: 13.5)),
+                    value: _cropApplied,
+                    onChanged: (_) {
+                      _toggleCrop();
+                      setSheetState(() {});
+                    },
+                  ),
+                const SizedBox(height: 6),
+                Text('畫質調整在「設定」裡',
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(sheetContext)
+                            .colorScheme
+                            .onSurfaceVariant)),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -2581,52 +2780,153 @@ class _PlayerPageState extends State<PlayerPage>
   }
 }
 
-/// Minimal-arc speed gauge (variant B).
-/// Needle angle is linear in rate: (rate - 1) * 55 degrees.
+/// Linear speed slider: small detent ticks, small thumb, light
+/// snap at detents, free 0.01 elsewhere (see [snapSpeedRate]).
+class _SpeedSlider extends StatelessWidget {
+  const _SpeedSlider({required this.rate, required this.onChanged});
+
+  final double rate;
+  final ValueChanged<double> onChanged;
+
+  static const double _inset = 8;
+
+  double _rateAt(double dx, double width) {
+    final t = ((dx - _inset) / (width - _inset * 2)).clamp(0.0, 1.0);
+    return snapSpeedRate(speedMin + t * (speedMax - speedMin));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      double xFor(double v) =>
+          _inset + (v - speedMin) / (speedMax - speedMin) * (width - _inset * 2);
+      return Semantics(
+        slider: true,
+        label: '播放倍速',
+        value: speedRateLabel(rate),
+        increasedValue: speedRateLabel(snapSpeedRate(rate + 0.05)),
+        decreasedValue: speedRateLabel(snapSpeedRate(rate - 0.05)),
+        onIncrease: () => onChanged(snapSpeedRate(rate + 0.05)),
+        onDecrease: () => onChanged(snapSpeedRate(rate - 0.05)),
+        child: GestureDetector(
+          key: const Key('speedSlider'),
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => onChanged(_rateAt(d.localPosition.dx, width)),
+          onHorizontalDragStart: (d) =>
+              onChanged(_rateAt(d.localPosition.dx, width)),
+          onHorizontalDragUpdate: (d) =>
+              onChanged(_rateAt(d.localPosition.dx, width)),
+          child: SizedBox(
+            height: 44,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: _inset,
+                  right: _inset,
+                  top: 10,
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: _inset,
+                  top: 10,
+                  width: (xFor(rate) - _inset).clamp(0, width),
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                for (final d in speedDetents) ...[
+                  Positioned(
+                    left: xFor(d) - 0.5,
+                    top: 7,
+                    child: Container(
+                      width: 1,
+                      height: 9,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  Positioned(
+                    left: xFor(d) - 14,
+                    top: 22,
+                    width: 28,
+                    child: Text(
+                      speedRateLabel(d).replaceAll('×', ''),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 10, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+                Positioned(
+                  left: xFor(rate) - 5,
+                  top: 6.5,
+                  child: Container(
+                    key: const Key('speedThumb'),
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+/// Speed gauge: clean white thin line, arc exactly as thin as the
+/// needle, no end dots/stains, small. Needle centred at 1.0x and
+/// deflects linearly with rate: (rate - 1) * 55 degrees, clamped
+/// to the arc ends.
 class _GaugePainter extends CustomPainter {
   const _GaugePainter({required this.rate});
 
   final double rate;
 
+  static const double strokeWidth = 1.6;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 0.72);
-    final radius = size.width * 0.36;
-    final arcPaint = Paint()
+    final center = Offset(size.width / 2, size.height * 0.74);
+    final radius = size.width * 0.34;
+    final linePaint = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
+      ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
-    // Arc from -80° to +80° (0° = up).
+    // Arc from -80° to +80° (0° = up), clean ends.
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: radius),
       -math.pi / 2 - 80 * math.pi / 180,
       160 * math.pi / 180,
       false,
-      arcPaint,
+      linePaint,
     );
-    final dotPaint = Paint()..color = Colors.white.withValues(alpha: 0.65);
-    for (final deg in [-55.0, 0.0, 55.0]) {
-      final a = deg * math.pi / 180;
-      final r = radius * 0.78;
-      canvas.drawCircle(
-        center + Offset(r * math.sin(a), -r * math.cos(a)),
-        1.1,
-        dotPaint,
-      );
-    }
-    final angle = (rate - 1) * 55 * math.pi / 180;
-    final needlePaint = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.round;
-    final len = radius * 0.62;
+    final angle =
+        ((rate - 1) * 55).clamp(-78.0, 78.0) * math.pi / 180;
+    final len = radius * 0.66;
     canvas.drawLine(
       center,
       center + Offset(len * math.sin(angle), -len * math.cos(angle)),
-      needlePaint,
+      linePaint,
     );
-    canvas.drawCircle(center, 1.6, Paint()..color = Colors.white);
+    canvas.drawCircle(center, 1.5, Paint()..color = Colors.white);
   }
 
   @override

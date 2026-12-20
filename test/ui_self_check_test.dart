@@ -618,19 +618,70 @@ void main() {
     );
     expect(find.text('1920×1080 · 30fps'), findsOneWidget);
     expect(find.text('8.4 Mbps · 掉幀 0'), findsOneWidget);
+    // No quality entry on the player; decoder chip is the entry.
+    expect(find.byIcon(Icons.image_outlined), findsNothing);
+    expect(find.byKey(const Key('decoderChip')), findsOneWidget);
+    // Right group equal boxes: subtitle->fullscreen is one or two
+    // 32dp steps (PiP only exists on Android hosts).
+    final subC = tester.getCenter(find.byIcon(Icons.closed_caption_outlined));
+    final fsC = tester.getCenter(find.byIcon(Icons.fullscreen));
+    expect(fsC.dx - subC.dx, anyOf(closeTo(32, 0.5), closeTo(64, 0.5)));
+    expect(fsC.dy, closeTo(subC.dy, 0.5));
     _sweep(tester, 'player');
     await _capture(tester, '05-player', key);
-    await tester.pumpWidget(const SizedBox.shrink());
+
+    // Scrub: centre time + delta, seek bar itself unchanged.
+    final track = tester.getRect(find.byKey(const Key('seekTrack')));
+    final gesture = await tester.startGesture(
+        Offset(track.left + 0.75 * track.width, track.center.dy));
     await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('scrubCenter')), findsOneWidget);
+    _sweep(tester, 'player-scrub');
+    await _capture(tester, '05b-player-scrub', key);
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Speed slider sheet.
+    final subRect =
+        tester.getRect(find.byIcon(Icons.closed_caption_outlined));
+    await tester.tapAt(Offset(subRect.left - 16, subRect.center.dy));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byKey(const Key('speedSlider')), findsOneWidget);
+    _sweep(tester, 'player-speed');
+    await _capture(tester, '05c-player-speed', key);
+    await tester.tapAt(const Offset(195, 120));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    // Decoder quick-adjust panel from the top-right chip.
+    await tester.tap(find.byKey(const Key('decoderChip')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('解碼'), findsOneWidget);
+    expect(find.text('畫質調整在「設定」裡'), findsOneWidget);
+    _sweep(tester, 'player-decoder');
+    await _capture(tester, '05d-player-decoder', key);
+    await tester.tapAt(const Offset(195, 120));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    // Flush delayed hint/watchdog timers left by the interactions.
+    await tester.pump(const Duration(seconds: 8));
   });
 
   for (final (index, category) in [
     (6, '外觀'),
     (7, '解碼與畫質'),
     (8, '播放'),
-    (9, '字幕與音訊'),
-    (10, '手勢'),
-    (11, '關於'),
+    (9, '播放器顯示'),
+    (10, '字幕與音訊'),
+    (11, '手勢'),
+    (12, '關於'),
   ]) {
     testWidgets('settings $category', (tester) async {
       final settings = await _settings();
