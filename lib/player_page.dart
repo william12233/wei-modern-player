@@ -188,6 +188,8 @@ class _PlayerPageState extends State<PlayerPage>
   String? _fps;
   String? _bitrate;
   double? _scrubRatio;
+  int? _seekPointerId;
+  bool _seekDragging = false;
   int _lastSavedSecond = -1;
   late List<OpenItem> _items = widget.items.isNotEmpty
       ? List.of(widget.items)
@@ -1724,7 +1726,7 @@ class _PlayerPageState extends State<PlayerPage>
           child: IgnorePointer(
             ignoring: !_overlayVisible,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
               decoration: BoxDecoration(
                 color: const Color(0xD90E1116),
                 borderRadius: BorderRadius.circular(16),
@@ -1863,46 +1865,139 @@ class _PlayerPageState extends State<PlayerPage>
         final bufferRatio = dur.inMilliseconds == 0
             ? 0.0
             : (buffer.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+        final shown = (_scrubRatio ?? ratio).clamp(0.0, 1.0);
         return Column(mainAxisSize: MainAxisSize.min, children: [
           if (_scrubRatio != null)
             Text(_fmt(dur * _scrubRatio!),
                 style: const TextStyle(color: Colors.white, fontSize: 12)),
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: LinearProgressIndicator(
-                  value: bufferRatio,
-                  minHeight: 4,
-                  backgroundColor: Colors.white12,
-                  color: Colors.white24,
-                ),
-              ),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 4,
-                  activeTrackColor: Colors.white,
-                  inactiveTrackColor: Colors.transparent,
-                  thumbShape:
-                      const RoundSliderThumbShape(enabledThumbRadius: 6),
-                  overlayShape: SliderComponentShape.noOverlay,
-                ),
-                child: Slider(
-                  value: (_scrubRatio ?? ratio).clamp(0, 1),
-                  onChanged: (v) {
-                    setState(() => _scrubRatio = v);
-                    _wake();
-                  },
-                  onChangeEnd: (v) {
-                    _engine.seek(dur * v);
+          // The visual track stays 4dp with a 12dp thumb, but the
+          // tap/drag target is 40dp tall: taps well above or below
+          // the track still seek. The zone ends where the button row
+          // begins, so buttons keep their own taps, and taps outside
+          // the bar still raise/lower the overlay.
+          LayoutBuilder(builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            double ratioAt(double dx) =>
+                ((dx - 6) / (width - 12)).clamp(0.0, 1.0);
+            return Semantics(
+              slider: true,
+              label: '播放進度',
+              value: '${(shown * 100).round()}%',
+              increasedValue: '${((shown + 0.05).clamp(0, 1) * 100).round()}%',
+              decreasedValue: '${((shown - 0.05).clamp(0, 1) * 100).round()}%',
+              onIncrease: () => _engine.seek(dur * (shown + 0.05).clamp(0, 1)),
+              onDecrease: () => _engine.seek(dur * (shown - 0.05).clamp(0, 1)),
+              // Pointer-down seeks immediately (a tap recognizer would
+              // wait on the surface double-tap recognizer); the drag
+              // recognizer claims the arena so surface seek/volume
+              // gestures do not also fire while scrubbing.
+              child: Listener(
+                onPointerDown: (e) {
+                  if (_seekPointerId != null || _pinching) return;
+                  _seekPointerId = e.pointer;
+                  final v = ratioAt(e.localPosition.dx);
+                  setState(() => _scrubRatio = v);
+                  _engine.seek(dur * v);
+                  _wake();
+                },
+                onPointerUp: (e) {
+                  if (e.pointer == _seekPointerId) {
+                    _seekPointerId = null;
+                    if (!_pinching && !_seekDragging) {
+                      setState(() => _scrubRatio = null);
+                    }
+                  }
+                },
+                onPointerCancel: (e) {
+                  if (e.pointer == _seekPointerId) {
+                    _seekPointerId = null;
                     setState(() => _scrubRatio = null);
-                    _wake();
-                  },
+                  }
+                },
+                child: GestureDetector(
+                key: const Key('seekHitZone'),
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragStart: (d) {
+                  if (_pinching) return;
+                  _seekDragging = true;
+                  setState(() => _scrubRatio = ratioAt(d.localPosition.dx));
+                  _wake();
+                },
+                onHorizontalDragUpdate: (d) {
+                  if (_pinching) return;
+                  setState(() => _scrubRatio = ratioAt(d.localPosition.dx));
+                  _wake();
+                },
+                onHorizontalDragEnd: (_) {
+                  _seekDragging = false;
+                  if (_pinching) {
+                    setState(() => _scrubRatio = null);
+                    return;
+                  }
+                  final v = _scrubRatio;
+                  if (v != null) _engine.seek(dur * v);
+                  setState(() => _scrubRatio = null);
+                  _wake();
+                },
+                onHorizontalDragCancel: () {
+                  _seekDragging = false;
+                  setState(() => _scrubRatio = null);
+                },
+                child: SizedBox(
+                  height: 40,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned(
+                        left: 6,
+                        right: 6,
+                        child: Container(
+                          key: const Key('seekTrack'),
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white12,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                          child: Stack(children: [
+                            FractionallySizedBox(
+                              widthFactor: bufferRatio,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                            FractionallySizedBox(
+                              widthFactor: shown,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                          ]),
+                        ),
+                      ),
+                      Positioned(
+                        left: 6 + shown * (width - 12) - 6,
+                        child: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 ),
               ),
-            ],
-          ),
+            );
+          }),
         ]);
       },
     );

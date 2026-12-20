@@ -200,8 +200,11 @@ jobs:
     needs: [meta, android, windows]
     runs-on: ubuntu-latest
     steps:
+      # Only the installers go into the release. The ui-self-check
+      # screenshots stay as a run artifact, not release attachments.
       - uses: actions/download-artifact@v4
         with:
+          pattern: "{android,windows}"
           path: dist
           merge-multiple: true
       - name: Publish GitHub Release
@@ -211,4 +214,7 @@ jobs:
           name: WMP ${{ needs.meta.outputs.version }}
           prerelease: ${{ needs.meta.outputs.prerelease }}
           generate_release_notes: true
-          files: dist/*
+          files: |
+            dist/*.apk
+            dist/*-setup.exe
+            dist/*-windows-portable.zip

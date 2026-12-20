@@ -72,6 +72,29 @@ class _CropEngine extends _HangingOpenEngine {
       const SizedBox.expand(key: Key('fakeVideo'));
 }
 
+/// Engine recording seeks / play-pause for seek-bar hit-zone tests.
+class _SeekEngine extends _HangingOpenEngine {
+  final seeks = <Duration>[];
+  var playPauses = 0;
+  @override
+  ValueNotifier<EngineSnapshot> get snapshot => _snap;
+  final _snap = ValueNotifier(const EngineSnapshot(
+    playing: true,
+    duration: Duration(seconds: 200),
+    videoWidth: 1280,
+    videoHeight: 720,
+  ));
+  @override
+  Future<void> open(String path) async {}
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
+  @override
+  Future<void> playOrPause() async => playPauses++;
+  @override
+  Widget buildVideo({required BoxFit fit}) =>
+      const SizedBox.expand(key: Key('fakeVideo'));
+}
+
 void main() {
   group('black-screen watchdog', () {
     test('black screen with no duration surfaces a diagnostic', () {
@@ -309,6 +332,71 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
     PortraitCropDiag.reset();
+  });
+
+  // Seek bar: visual track is 4dp, but taps above/below it (inside
+  // the 40dp hit zone) must seek; the button row below and the video
+  // area outside the bar must not.
+  testWidgets('seek hit zone extends above and below the track',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'autoCropPortrait': false});
+    final settings = await SettingsStore.load();
+    final engine = _SeekEngine();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: engine,
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final zone = tester.getRect(find.byKey(const Key('seekHitZone')));
+    final track = tester.getRect(find.byKey(const Key('seekTrack')));
+    expect(zone.height, 40);
+    expect(track.height, 4);
+    // x for 75% of the track (6dp thumb inset each side).
+    final x75 = zone.left + 6 + 0.75 * (zone.width - 12);
+
+    // 16dp above the track centre: still seeks.
+    await tester.tapAt(Offset(x75, track.center.dy - 16));
+    await tester.pump();
+    expect(engine.seeks, hasLength(1));
+    expect(engine.seeks.last.inSeconds, closeTo(150, 2));
+
+    // 16dp below the track centre: still seeks.
+    await tester.tapAt(Offset(x75, track.center.dy + 16));
+    await tester.pump();
+    expect(engine.seeks, hasLength(2));
+    expect(engine.seeks.last.inSeconds, closeTo(150, 2));
+
+    // Dragging starting below the track scrubs and seeks on release.
+    await tester.dragFrom(
+        Offset(zone.left + 6 + 0.25 * (zone.width - 12),
+            track.center.dy + 14),
+        Offset(0.5 * (zone.width - 12), 0));
+    await tester.pump();
+    // Pointer-down seek at drag start + release seek at drag end.
+    expect(engine.seeks, hasLength(4));
+    expect(engine.seeks.last.inSeconds, closeTo(150, 3));
+
+    // Button row below the zone: play/pause, no seek.
+    await tester.tap(find.byIcon(Icons.pause));
+    await tester.pump();
+    expect(engine.playPauses, 1);
+    expect(engine.seeks, hasLength(4));
+
+    // Outside the bar (video area): no seek.
+    await tester.tapAt(const Offset(195, 300));
+    await tester.pump();
+    expect(engine.seeks, hasLength(4));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
   testWidgets('crop not attempted for audio or when setting off',
