@@ -189,7 +189,10 @@ class _PlayerPageState extends State<PlayerPage>
   String? _bitrate;
   double? _scrubRatio;
   int? _seekPointerId;
-  bool _seekDragging = false;
+  double? _seekDownRatio;
+  DateTime? _seekSuppressUntil;
+  final GlobalKey _seekBarKey = GlobalKey();
+  final Map<String, GlobalKey> _buttonKeys = {};
   int _lastSavedSecond = -1;
   late List<OpenItem> _items = widget.items.isNotEmpty
       ? List.of(widget.items)
@@ -1018,6 +1021,72 @@ class _PlayerPageState extends State<PlayerPage>
     });
   }
 
+
+  Rect? _globalRect(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  bool get _seekSuppressed =>
+      _seekPointerId != null ||
+      (_seekSuppressUntil != null &&
+          DateTime.now().isBefore(_seekSuppressUntil!));
+
+  // Slightly widened seek trigger: the layout row stays the original
+  // 12dp; taps within 12dp above/below it also seek, unless they land
+  // on a control button. Coordinate-based, so no layout change.
+  void _onSeekPointerDown(PointerDownEvent e) {
+    if (!_overlayVisible || _locked || _pinching) return;
+    if (_seekPointerId != null) return;
+    final dur = _snap.duration;
+    if (dur.inMilliseconds == 0) return;
+    final rect = _globalRect(_seekBarKey);
+    if (rect == null) return;
+    final zone = Rect.fromLTRB(
+        rect.left, rect.top - 12, rect.right, rect.bottom + 12);
+    if (!zone.contains(e.position)) return;
+    for (final key in _buttonKeys.values) {
+      final b = _globalRect(key);
+      if (b != null && b.contains(e.position)) return;
+    }
+    _seekPointerId = e.pointer;
+    final v =
+        ((e.position.dx - rect.left - 6) / (rect.width - 12)).clamp(0.0, 1.0);
+    _seekDownRatio = v;
+    setState(() => _scrubRatio = v);
+    _engine.seek(dur * v);
+    _wake();
+  }
+
+  void _onSeekPointerMove(PointerMoveEvent e) {
+    if (e.pointer != _seekPointerId || _pinching) return;
+    final rect = _globalRect(_seekBarKey);
+    if (rect == null) return;
+    final v =
+        ((e.position.dx - rect.left - 6) / (rect.width - 12)).clamp(0.0, 1.0);
+    setState(() => _scrubRatio = v);
+    _wake();
+  }
+
+  void _onSeekPointerEnd(PointerEvent e, {bool cancel = false}) {
+    if (e.pointer != _seekPointerId) return;
+    _seekPointerId = null;
+    _seekSuppressUntil =
+        DateTime.now().add(const Duration(milliseconds: 350));
+    final v = _scrubRatio;
+    if (!cancel &&
+        !_pinching &&
+        v != null &&
+        _seekDownRatio != null &&
+        (v - _seekDownRatio!).abs() > 0.001) {
+      _engine.seek(_snap.duration * v);
+    }
+    _seekDownRatio = null;
+    if (mounted) setState(() => _scrubRatio = null);
+    _wake();
+  }
+
   void _toggleOverlay() {
     if (_overlayVisible) {
       _sessionTimer?.cancel();
@@ -1209,10 +1278,22 @@ class _PlayerPageState extends State<PlayerPage>
             children: [
               Expanded(
                 child: Listener(
-                  onPointerDown: _onZoomPointerDown,
-                  onPointerMove: _onZoomPointerMove,
-                  onPointerUp: _onZoomPointerEnd,
-                  onPointerCancel: _onZoomPointerEnd,
+                  onPointerDown: (e) {
+                    _onSeekPointerDown(e);
+                    _onZoomPointerDown(e);
+                  },
+                  onPointerMove: (e) {
+                    _onSeekPointerMove(e);
+                    _onZoomPointerMove(e);
+                  },
+                  onPointerUp: (e) {
+                    _onSeekPointerEnd(e);
+                    _onZoomPointerEnd(e);
+                  },
+                  onPointerCancel: (e) {
+                    _onSeekPointerEnd(e, cancel: true);
+                    _onZoomPointerEnd(e);
+                  },
                   onPointerSignal: (event) {
                     if (event is PointerScrollEvent && Platform.isWindows) {
                       // Ctrl+wheel zooms around the cursor; plain
@@ -1257,14 +1338,17 @@ class _PlayerPageState extends State<PlayerPage>
                       onTap: _locked
                           ? () => setState(() => _gestureHint = '已鎖定，點鎖頭解鎖')
                           : s.boolOf('gTap', true)
-                              ? _toggleOverlay
+                              ? () {
+                                  if (_seekSuppressed) return;
+                                  _toggleOverlay();
+                                }
                               : null,
                       onSecondaryTapDown: Platform.isWindows
                           ? (d) => _showContextMenu(d.globalPosition)
                           : null,
                       onDoubleTapDown: s.boolOf('gDouble', true)
                           ? (d) {
-                              if (_locked || _pinching) return;
+                              if (_locked || _pinching || _seekPointerId != null) return;
                               final pos = _snap.position;
                               if (d.localPosition.dx < width * 0.4) {
                                 _engine.seek(pos - const Duration(seconds: 10));
@@ -1282,7 +1366,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onHorizontalDragStart:
                           Platform.isAndroid && s.boolOf('gSeek', true)
                               ? (d) {
-                                  if (_pinching || _zoomActive) return;
+                                  if (_pinching || _zoomActive || _seekPointerId != null) return;
                                   _dragStartX = d.localPosition.dx;
                                   _dragStartPos = _snap.position;
                                 }
@@ -1290,7 +1374,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onHorizontalDragUpdate:
                           Platform.isAndroid && s.boolOf('gSeek', true)
                               ? (d) {
-                                  if (_pinching || _zoomActive) return;
+                                  if (_pinching || _zoomActive || _seekPointerId != null) return;
                                   final deltaSec =
                                       (d.localPosition.dx - _dragStartX) /
                                           width *
@@ -1304,7 +1388,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onHorizontalDragEnd: Platform.isAndroid &&
                               s.boolOf('gSeek', true)
                           ? (_) {
-                              if (_pinching || _zoomActive) return;
+                              if (_pinching || _zoomActive || _seekPointerId != null) return;
                               final hint = _gestureHint;
                               if (hint != null) {
                                 final delta = int.tryParse(hint
@@ -1322,7 +1406,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onVerticalDragUpdate: Platform.isAndroid &&
                               s.boolOf('gVolume', true)
                           ? (d) async {
-                              if (_pinching || _zoomActive) return;
+                              if (_pinching || _zoomActive || _seekPointerId != null) return;
                               final dy = -d.delta.dy / 200;
                               if (d.localPosition.dx < width / 2) {
                                 _brightness =
@@ -1351,7 +1435,7 @@ class _PlayerPageState extends State<PlayerPage>
                       onLongPressStart:
                           Platform.isAndroid && s.boolOf('gLongPress', true)
                               ? (_) {
-                                  if (_pinching || _zoomActive) return;
+                                  if (_pinching || _zoomActive || _seekPointerId != null) return;
                                   _longPressSpeed = true;
                                   _engine.setRate(2.0);
                                   setState(() => _gestureHint = '2.0×');
@@ -1726,7 +1810,8 @@ class _PlayerPageState extends State<PlayerPage>
           child: IgnorePointer(
             ignoring: !_overlayVisible,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+              key: const Key('bottomBar'),
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
               decoration: BoxDecoration(
                 color: const Color(0xD90E1116),
                 borderRadius: BorderRadius.circular(16),
@@ -1870,82 +1955,27 @@ class _PlayerPageState extends State<PlayerPage>
           if (_scrubRatio != null)
             Text(_fmt(dur * _scrubRatio!),
                 style: const TextStyle(color: Colors.white, fontSize: 12)),
-          // The visual track stays 4dp with a 12dp thumb, but the
-          // tap/drag target is 40dp tall: taps well above or below
-          // the track still seek. The zone ends where the button row
-          // begins, so buttons keep their own taps, and taps outside
-          // the bar still raise/lower the overlay.
+          // Layout unchanged: 12dp row, 4dp track, 12dp thumb.
+          // The trigger is slightly widened by coordinate checks in
+          // _onSeekPointerDown (12dp above/below, buttons excluded).
           LayoutBuilder(builder: (context, constraints) {
             final width = constraints.maxWidth;
-            double ratioAt(double dx) =>
-                ((dx - 6) / (width - 12)).clamp(0.0, 1.0);
             return Semantics(
               slider: true,
               label: '播放進度',
               value: '${(shown * 100).round()}%',
-              increasedValue: '${((shown + 0.05).clamp(0, 1) * 100).round()}%',
-              decreasedValue: '${((shown - 0.05).clamp(0, 1) * 100).round()}%',
-              onIncrease: () => _engine.seek(dur * (shown + 0.05).clamp(0, 1)),
-              onDecrease: () => _engine.seek(dur * (shown - 0.05).clamp(0, 1)),
-              // Pointer-down seeks immediately (a tap recognizer would
-              // wait on the surface double-tap recognizer); the drag
-              // recognizer claims the arena so surface seek/volume
-              // gestures do not also fire while scrubbing.
-              child: Listener(
-                onPointerDown: (e) {
-                  if (_seekPointerId != null || _pinching) return;
-                  _seekPointerId = e.pointer;
-                  final v = ratioAt(e.localPosition.dx);
-                  setState(() => _scrubRatio = v);
-                  _engine.seek(dur * v);
-                  _wake();
-                },
-                onPointerUp: (e) {
-                  if (e.pointer == _seekPointerId) {
-                    _seekPointerId = null;
-                    if (!_pinching && !_seekDragging) {
-                      setState(() => _scrubRatio = null);
-                    }
-                  }
-                },
-                onPointerCancel: (e) {
-                  if (e.pointer == _seekPointerId) {
-                    _seekPointerId = null;
-                    setState(() => _scrubRatio = null);
-                  }
-                },
-                child: GestureDetector(
-                key: const Key('seekHitZone'),
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: (d) {
-                  if (_pinching) return;
-                  _seekDragging = true;
-                  setState(() => _scrubRatio = ratioAt(d.localPosition.dx));
-                  _wake();
-                },
-                onHorizontalDragUpdate: (d) {
-                  if (_pinching) return;
-                  setState(() => _scrubRatio = ratioAt(d.localPosition.dx));
-                  _wake();
-                },
-                onHorizontalDragEnd: (_) {
-                  _seekDragging = false;
-                  if (_pinching) {
-                    setState(() => _scrubRatio = null);
-                    return;
-                  }
-                  final v = _scrubRatio;
-                  if (v != null) _engine.seek(dur * v);
-                  setState(() => _scrubRatio = null);
-                  _wake();
-                },
-                onHorizontalDragCancel: () {
-                  _seekDragging = false;
-                  setState(() => _scrubRatio = null);
-                },
-                child: SizedBox(
-                  height: 40,
-                  child: Stack(
+              increasedValue:
+                  '${((shown + 0.05).clamp(0, 1) * 100).round()}%',
+              decreasedValue:
+                  '${((shown - 0.05).clamp(0, 1) * 100).round()}%',
+              onIncrease: () =>
+                  _engine.seek(dur * (shown + 0.05).clamp(0, 1)),
+              onDecrease: () =>
+                  _engine.seek(dur * (shown - 0.05).clamp(0, 1)),
+              child: SizedBox(
+                key: _seekBarKey,
+                height: 12,
+                child: Stack(
                     alignment: Alignment.center,
                     children: [
                       Positioned(
@@ -1993,8 +2023,6 @@ class _PlayerPageState extends State<PlayerPage>
                       ),
                     ],
                   ),
-                ),
-                ),
               ),
             );
           }),
@@ -2024,6 +2052,7 @@ class _PlayerPageState extends State<PlayerPage>
   /// deflecting right (faster) / left (slower), linear with rate.
   Widget _speedButton() {
     return InkWell(
+      key: _buttonKeys.putIfAbsent('speed', GlobalKey.new),
       borderRadius: BorderRadius.circular(8),
       onTap: _showSpeedMenu,
       child: SizedBox(
@@ -2042,6 +2071,7 @@ class _PlayerPageState extends State<PlayerPage>
       button: true,
       label: label,
       child: InkWell(
+        key: _buttonKeys.putIfAbsent(label, GlobalKey.new),
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: SizedBox(
