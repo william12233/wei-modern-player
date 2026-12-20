@@ -162,8 +162,15 @@ class _PlayerPageState extends State<PlayerPage>
   /// Engine is chosen once at page entry; changing it in settings
   /// applies on the next entry (stated in the settings help).
   /// Default libmpv keeps the exact previous behaviour.
-  late final PlayerEngine _engine =
-      widget.engineOverride ?? createPlayerEngine(engineKindFor(widget.settings));
+  late final PlayerEngine _engine = widget.engineOverride ??
+      createPlayerEngine(engineKindFor(widget.settings),
+          renderer: widget.settings.rendererMode);
+
+  /// Windows gpu-next native surface: display-layer crop/zoom
+  /// cannot move it, so those stand down (stated in settings help
+  /// and the fallback notice) instead of pretending to work.
+  bool get _hdrSurface =>
+      _engine is LibmpvEngine && _engine.hdrSurfaceActive;
   bool get _native => _engine.kind == PlaybackEngine.native;
 
   /// libmpv player for advanced features; null on the native engine,
@@ -184,6 +191,8 @@ class _PlayerPageState extends State<PlayerPage>
   int _canvasW = 0;
   int _canvasH = 0;
   String? _hwdecCurrent;
+  String? _rendererActual;
+  bool _rendererFallbackNoted = false;
   int? _droppedFrames;
   String? _fps;
   String? _bitrate;
@@ -341,6 +350,21 @@ class _PlayerPageState extends State<PlayerPage>
           setState(() => _videoLabel = label);
         }
       }));
+    }
+    if (_engine is LibmpvEngine) {
+      final libmpv = _engine;
+      void onRendererNotice() {
+        final notice = libmpv.rendererNotice.value;
+        if (notice == null || !mounted) return;
+        setState(() => _gestureHint = notice);
+        Future.delayed(const Duration(seconds: 3), () {
+          if (mounted && _gestureHint == notice) {
+            setState(() => _gestureHint = null);
+          }
+        });
+      }
+
+      libmpv.rendererNotice.addListener(onRendererNotice);
     }
     _subs.add(_engine.errorStream.listen((e) {
       if (!mounted || e.isEmpty) return;
@@ -626,6 +650,7 @@ class _PlayerPageState extends State<PlayerPage>
   /// left diagnostics at "attempts 0" and nothing ever ran.
   /// The attempt is counted here, at schedule time.
   void _scheduleCropDetection({bool knownVideo = false}) {
+    if (_hdrSurface) return; // native surface: crop cannot apply
     final identity = _resumeKey;
     final cache = decodeCropCache(
         widget.settings.stringOf('portraitCropCacheV3', ''));
@@ -900,6 +925,8 @@ class _PlayerPageState extends State<PlayerPage>
       final fps =
           double.tryParse(await platform.getProperty('estimated-vf-fps'));
       final br = int.tryParse(await platform.getProperty('video-bitrate'));
+      final voName = await platform.getProperty('current-vo');
+      final gpuApi = await platform.getProperty('gpu-api');
       if (!mounted) return;
       setState(() {
         _hwdecCurrent = hw;
@@ -909,7 +936,25 @@ class _PlayerPageState extends State<PlayerPage>
         _bitrate = (br == null || br == 0)
             ? null
             : '${(br / 1000000).toStringAsFixed(1)} Mbps';
+        _rendererActual = rendererChipLabel(
+          requested: widget.settings.rendererMode,
+          currentVo: voName,
+          gpuApi: gpuApi,
+        );
       });
+      // Persist what actually ran (diagnostics) and, on Android,
+      // say once if mpv fell back from gpu-next to gpu.
+      if (widget.settings.rendererMode != RendererMode.standard &&
+          voName.trim().isNotEmpty) {
+        widget.settings.setStringSilent('rendererDiag',
+            '渲染器 要求 ${widget.settings.rendererMode.name} · 實際 vo=$voName gpu-api=$gpuApi hwdec=$hw');
+        if (voName.trim() != 'gpu-next' && !_rendererFallbackNoted) {
+          _rendererFallbackNoted = true;
+          if (mounted) {
+            setState(() => _gestureHint = 'gpu-next 未啟用，已用標準渲染器播放');
+          }
+        }
+      }
     } catch (_) {
       // Stats are best-effort; never break playback for them.
     }
@@ -1272,7 +1317,9 @@ class _PlayerPageState extends State<PlayerPage>
       autofocus: true,
       onKeyEvent: _onKey,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        // Windows gpu-next draws behind the Flutter window: the
+        // scaffold must stay transparent or it occludes the video.
+        backgroundColor: _hdrSurface ? Colors.transparent : Colors.black,
         body: SafeArea(
           child: Column(
             children: [
@@ -1612,6 +1659,12 @@ class _PlayerPageState extends State<PlayerPage>
 
   void _onZoomPointerDown(PointerDownEvent e) {
     if (_locked || _current.isAudio) return;
+    if (_hdrSurface) {
+      if (_pointers.isEmpty && mounted) {
+        setState(() => _gestureHint = 'gpu-next 模式不支援縮放與去黑邊');
+      }
+      return;
+    }
     // Mouse only pans (when zoomed); touch/stylus pinch + pan.
     _pointers[e.pointer] = e.localPosition;
     if (_pointers.length == 2) {
@@ -1689,6 +1742,7 @@ class _PlayerPageState extends State<PlayerPage>
 
   /// Video surface, display-cropped when portrait auto-crop is on.
   Widget _videoSurface() {
+    if (_hdrSurface) return _engine.buildVideo(fit: _fit);
     final surface = _croppedSurface();
     if (!_zoomActive) return surface;
     // Zoom wraps the (possibly cropped) surface only: overlay bars
@@ -1777,6 +1831,10 @@ class _PlayerPageState extends State<PlayerPage>
                 if (_hwdecCurrent != null &&
                     _hwdecCurrent!.isNotEmpty) ...[
                   _chip(_hwdecCurrent == 'no' ? '軟解' : '硬解'),
+                  const SizedBox(width: 6),
+                ],
+                if (_rendererActual != null) ...[
+                  _chip(_rendererActual!),
                   const SizedBox(width: 6),
                 ],
                 if (qualityChipLabel(_videoLabel, _fps) != null)

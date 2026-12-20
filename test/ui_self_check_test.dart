@@ -38,6 +38,7 @@ const _phone = Size(390, 844);
 /// background play, ...) must never appear here.
 const _helpAllowlist = {
   '播放引擎',
+  '渲染器（實驗）',
   '畫質預設',
   '解碼方式',
   '縮放演算法',

@@ -16,10 +16,15 @@ dependencies:
     sdk: flutter
   # Playback core: libmpv on both platforms.
   # Windows: OpenGL render API + ANGLE (dxva2-copy internally); Android: MediaCodec.
-  media_kit: ^1.1.11
+  media_kit: ^1.2.6
   media_kit_video: ^2.0.1
-  media_kit_libs_android_video: ^1.3.7
-  media_kit_libs_windows_video: ^1.0.10
+  media_kit_libs_android_video: ^1.3.8
+  # Windows gpu-next (experimental renderer): media_kit_hdr_libs_windows
+  # replaces media_kit_libs_windows_video (both ship libmpv-2.dll;
+  # depending on both stops the build). Its libmpv is mpv 0.42 with
+  # gpu-next/d3d11, distributed under GPLv3.
+  media_kit_hdr: ^0.1.0
+  media_kit_hdr_libs_windows: ^0.1.0
   file_picker: ^13.6.3
   shared_preferences: ^2.3.2
   http: ^1.2.2

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_hdr/media_kit_hdr.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:video_player/video_player.dart' as vp;
 
@@ -79,6 +80,38 @@ PlaybackEngine engineKindFor(SettingsStore settings) => settings.playbackEngine;
 bool supportsAdvancedFeatures(PlaybackEngine kind) =>
     kind == PlaybackEngine.libmpv;
 
+// --- Renderer selection (pure) ---
+
+/// Windows media_kit_hdr attach options for a renderer mode.
+/// gpu-next over D3D11 is the package default; Vulkan swaps the
+/// gpu-api/context (winvk) and keeps everything else identical.
+List<(String, String)>? windowsHdrAttachOptions(RendererMode mode) {
+  if (mode != RendererMode.gpuNextVulkan) return null;
+  return [
+    for (final o in defaultHdrAttachOptions(platform: TargetPlatform.windows))
+      if (o.$1 == 'gpu-api') ('gpu-api', 'vulkan') else o,
+    ('gpu-context', 'winvk'),
+  ];
+}
+
+/// Chip label for the renderer mpv actually reports (current-vo /
+/// gpu-api), so a fallback is visible instead of faked. Null hides
+/// the chip (standard mode, or not known yet).
+String? rendererChipLabel({
+  required RendererMode requested,
+  required String? currentVo,
+  required String? gpuApi,
+}) {
+  if (requested == RendererMode.standard) return null;
+  final vo = (currentVo ?? '').trim();
+  if (vo.isEmpty) return null;
+  if (vo == 'gpu-next') {
+    final api = (gpuApi ?? '').trim();
+    return api.isEmpty ? 'gpu-next' : 'gpu-next · $api';
+  }
+  return '$vo（gpu-next 未啟用）';
+}
+
 // --- Settings bridge mapping (pure) ---
 
 /// WMP volume 0-100 -> native volume 0.0-1.0.
@@ -146,20 +179,29 @@ abstract class PlayerEngine {
   void dispose();
 }
 
-PlayerEngine createPlayerEngine(PlaybackEngine kind) => switch (kind) {
-      PlaybackEngine.libmpv => LibmpvEngine(),
+PlayerEngine createPlayerEngine(PlaybackEngine kind,
+        {RendererMode renderer = RendererMode.standard}) =>
+    switch (kind) {
+      PlaybackEngine.libmpv => LibmpvEngine(renderer: renderer),
       PlaybackEngine.native => NativeEngine(),
     };
 
 /// libmpv via media_kit. [player] stays reachable for the
 /// libmpv-only features (tracks, quality properties, screenshot).
 class LibmpvEngine extends PlayerEngine {
-  LibmpvEngine() {
-    _controller = VideoController(
-      player,
-      configuration:
-          const VideoControllerConfiguration(enableHardwareAcceleration: true),
-    );
+  LibmpvEngine({this.renderer = RendererMode.standard}) {
+    if (!_hdrWindows) {
+      _controller = _createVideoController();
+    } else {
+      _hdrController = HdrVideoController(player,
+          attachOptions: windowsHdrAttachOptions(renderer));
+    }
+    // Android has no gpu-next: the bundled libmpv is built with
+    // -Dlibplacebo=disabled -Dvulkan=disabled (verified in the
+    // shipped libmpv.so), so vo=gpu-next would silently fall back
+    // to gpu -- a fake switch. The settings row is Windows-only
+    // until an Android libmpv build with libplacebo+Vulkan and a
+    // native surface plugin replaces it (see docs).
     void update(EngineSnapshot Function(EngineSnapshot) f) {
       _snapshot.value = f(_snapshot.value);
     }
@@ -180,11 +222,37 @@ class LibmpvEngine extends PlayerEngine {
         (v) => update((s) => s.copyWith(videoWidth: v.dw, videoHeight: v.dh))));
   }
 
+  final RendererMode renderer;
   final Player player = Player();
-  late final VideoController _controller;
+  VideoController? _controller;
+  HdrVideoController? _hdrController;
+  bool _hdrAttached = false;
+  bool _hdrFailed = false;
+
+  /// Plain-language notice when gpu-next could not start and this
+  /// playback fell back to the standard renderer. Null = no notice.
+  final ValueNotifier<String?> rendererNotice = ValueNotifier(null);
+
+  /// True while the Windows gpu-next native surface is the video
+  /// output (display-layer crop/zoom cannot move it; the page
+  /// gates those and says so instead of faking them).
+  bool get hdrSurfaceActive => _hdrWindows && !_hdrFailed;
+
+  bool get _hdrWindows =>
+      Platform.isWindows && renderer != RendererMode.standard;
+
   final ValueNotifier<EngineSnapshot> _snapshot =
       ValueNotifier(const EngineSnapshot());
   final List<StreamSubscription<dynamic>> _subs = [];
+
+  VideoController _createVideoController() => VideoController(
+        player,
+        configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: true,
+          // Standard path everywhere except the Windows hdr surface.
+          vo: null,
+        ),
+      );
 
   @override
   PlaybackEngine get kind => PlaybackEngine.libmpv;
@@ -200,7 +268,51 @@ class LibmpvEngine extends PlayerEngine {
   Stream<String> get errorStream => player.stream.error;
 
   @override
-  Future<void> open(String path) => player.open(Media(path), play: true);
+  Future<void> open(String path) async {
+    if (!_hdrWindows || _hdrFailed) {
+      await player.open(Media(path), play: true);
+      return;
+    }
+    // Windows gpu-next: attach the native surface first, open, then
+    // confirm video output actually started. Anything else falls
+    // back to the standard texture path for this playback.
+    if (!_hdrAttached) {
+      final eligibility = await hdrSurfaceEligibility();
+      final attach = eligibility.eligible
+          ? await _hdrController!.attach()
+          : HdrAttachResult.unavailable;
+      if (attach != HdrAttachResult.attached) {
+        await _fallbackToStandard('gpu-next 無法啟用，已改用標準渲染器');
+        await player.open(Media(path), play: true);
+        return;
+      }
+      _hdrAttached = true;
+    }
+    await player.open(Media(path), play: true);
+    final start = await _hdrController!.awaitVideoOutput();
+    if (start != HdrOutputStart.started) {
+      final pos = player.state.position;
+      await _fallbackToStandard('gpu-next 沒有畫面輸出，已改用標準渲染器');
+      await player.open(Media(path, start: pos), play: true);
+    }
+  }
+
+  Future<void> _fallbackToStandard(String notice) async {
+    _hdrFailed = true;
+    rendererNotice.value = notice;
+    final hdr = _hdrController;
+    _hdrController = null;
+    _hdrAttached = false;
+    if (hdr != null) {
+      try {
+        await hdr.detach().timeout(const Duration(seconds: 7));
+      } catch (_) {}
+    }
+    // Creating the VideoController writes vo=libmpv back, restoring
+    // the standard texture path on the same player.
+    _controller ??= _createVideoController();
+  }
+
   @override
   Future<void> play() => player.play();
   @override
@@ -216,15 +328,37 @@ class LibmpvEngine extends PlayerEngine {
       player.setVolume(volume100.clamp(0, 100));
 
   @override
-  Widget buildVideo({required BoxFit fit}) =>
-      Video(controller: _controller, fit: fit, controls: NoVideoControls);
+  Widget buildVideo({required BoxFit fit}) {
+    if (hdrSurfaceActive) {
+      return HdrVideo(
+        controller: _hdrController!,
+        fit: fit == BoxFit.cover ? HdrVideoFit.cover : HdrVideoFit.contain,
+        // The page owns wakelock/background rules already.
+        wakelock: false,
+        pauseUponEnteringBackgroundMode: false,
+      );
+    }
+    _controller ??= _createVideoController();
+    return Video(controller: _controller!, fit: fit, controls: NoVideoControls);
+  }
 
   @override
   void dispose() {
     for (final sub in _subs) {
       sub.cancel();
     }
-    player.dispose();
+    final hdr = _hdrController;
+    if (hdr != null) {
+      // Detach before disposing the player (package contract).
+      unawaited(() async {
+        try {
+          await hdr.detach().timeout(const Duration(seconds: 7));
+        } catch (_) {}
+        await player.dispose();
+      }());
+    } else {
+      player.dispose();
+    }
   }
 }
 

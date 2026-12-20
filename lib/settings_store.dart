@@ -17,6 +17,16 @@ enum QualityPreset { saver, balanced, high, extreme }
 /// Switching takes effect the next time the player page is entered.
 enum PlaybackEngine { libmpv, native }
 
+/// libmpv video renderer. [standard] is the known-good path
+/// (Android vo=gpu/OpenGL ES, Windows OpenGL render API via ANGLE).
+/// [gpuNext] and [gpuNextVulkan] are experimental opt-ins:
+/// Android sets vo=gpu-next (gpu-context android / androidvk);
+/// Windows uses media_kit_hdr's native gpu-next surface
+/// (gpu-api d3d11 / vulkan). Any failure falls back to standard
+/// for that playback and is shown, never silently faked.
+/// Switching takes effect the next time the player page is entered.
+enum RendererMode { standard, gpuNext, gpuNextVulkan }
+
 /// Display name of the native engine on each platform.
 String nativeEngineLabel({required bool isAndroid, required bool isWindows}) {
   if (isAndroid) return 'ExoPlayer（系統）';
@@ -41,6 +51,7 @@ const Set<String> libmpvOnlySettingKeys = {
   'audioDelay',
   'loudnorm',
   'passthrough',
+  'rendererMode',
 };
 
 bool isSettingSupportedByEngine(String key, PlaybackEngine engine) =>
@@ -159,6 +170,15 @@ class SettingsStore extends ChangeNotifier {
       _prefs.getString('playbackEngine'), PlaybackEngine.libmpv);
   set playbackEngine(PlaybackEngine v) {
     _prefs.setString('playbackEngine', v.name);
+    notifyListeners();
+  }
+
+  /// Default standard: existing installs keep the exact same
+  /// rendering path until the user opts into gpu-next.
+  RendererMode get rendererMode => _enumByName(RendererMode.values,
+      _prefs.getString('rendererMode'), RendererMode.standard);
+  set rendererMode(RendererMode v) {
+    _prefs.setString('rendererMode', v.name);
     notifyListeners();
   }
 

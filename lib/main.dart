@@ -2694,6 +2694,38 @@ class _SettingsPageState extends State<SettingsPage> {
               '理論上更省電，但畫質調整也完全交給系統；'
               '實際差異要看裝置與影片格式。',
         ),
+        if (_isWindows)
+          _explainDropdownRow(
+            title: '渲染器（實驗）',
+            unsupported: _unsupported(s, 'rendererMode'),
+            value: s.rendererMode.name,
+            options: const [
+              ('standard', '標準'),
+              ('gpuNext', 'gpu-next（D3D11）'),
+              ('gpuNextVulkan', 'gpu-next + Vulkan'),
+            ],
+            onChanged: (v) =>
+                s.rendererMode = RendererMode.values.byName(v),
+            what: '決定 libmpv 用哪個渲染器把畫面畫出來。標準是目前'
+                '一直用的路徑；gpu-next 是 mpv 新一代渲染器（libplacebo），'
+                '色彩管理與 HDR 色調映射更完整。切換後要離開播放器、'
+                '重新進入才會生效。',
+            diff: '標準：OpenGL 經 ANGLE 畫進視窗，縮放與去黑邊都支援。'
+                'gpu-next（D3D11）：mpv 直接畫在原生視窗，HDR 能保持'
+                '原始範圍；但縮放與自動去黑邊不支援（會明示停用）。'
+                'gpu-next + Vulkan：同上，圖形 API 換 Vulkan，'
+                '相容性看顯示卡驅動。啟用失敗會自動改回標準並提示，'
+                '播放頁上方會顯示實際在跑的渲染器。'
+                'Android 暫不提供：目前內建 libmpv 未編入 '
+                'libplacebo/Vulkan，做了也只會假裝切換。',
+            who: '想對比畫質、掉幀與耗電時再切。日常播放保持標準'
+                '最穩；gpu-next 是實驗選項，遇到黑畫面或掉幀變多'
+                '就切回標準。',
+            perf: 'gpu-next 的色彩處理比標準重，低階裝置可能更耗電；'
+                'Vulkan 在支援好的裝置上通常較省電、幀率較穩，'
+                '驅動不好的裝置反而可能卡頓。播放頁下方掉幀數字'
+                '兩種渲染器都是真實統計，可以直接對比。',
+          ),
         _explainDropdownRow(
           title: '畫質預設',
           unsupported: _unsupported(s, 'qualityPreset'),
@@ -3035,7 +3067,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: Text(
                     '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
                     '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}\n'
-                    '${PortraitCropDiag.summary(s.stringOf('portraitCropDiag', ''))}'),
+                    '${PortraitCropDiag.summary(s.stringOf('portraitCropDiag', ''))}\n'
+                    '${s.stringOf('rendererDiag', '渲染器 尚未播放（標準）')}'),
               ),
             ],
           ),

@@ -119,4 +119,59 @@ void main() {
       }
     });
   });
+
+  group('renderer selection', () {
+    test('default is standard (core path unchanged)', () async {
+      final s = await store({});
+      expect(s.rendererMode, RendererMode.standard);
+    });
+
+    test('gpu-next persists; corrupt value falls back to standard', () async {
+      final s = await store({'rendererMode': 'gpuNextVulkan'});
+      expect(s.rendererMode, RendererMode.gpuNextVulkan);
+      final bad = await store({'rendererMode': 'metal'});
+      expect(bad.rendererMode, RendererMode.standard);
+    });
+
+    test('windows hdr options: d3d11 default, vulkan swaps api/context', () {
+      expect(windowsHdrAttachOptions(RendererMode.gpuNext), isNull);
+      final vk = windowsHdrAttachOptions(RendererMode.gpuNextVulkan)!;
+      expect(vk, contains(('vo', 'gpu-next')));
+      expect(vk, contains(('gpu-api', 'vulkan')));
+      expect(vk, contains(('gpu-context', 'winvk')));
+      expect(vk.where((o) => o.$1 == 'gpu-api').length, 1);
+    });
+
+    test('chip shows actual renderer and exposes fallback', () {
+      expect(
+          rendererChipLabel(
+              requested: RendererMode.standard,
+              currentVo: 'gpu',
+              gpuApi: 'opengl'),
+          isNull);
+      expect(
+          rendererChipLabel(
+              requested: RendererMode.gpuNextVulkan,
+              currentVo: 'gpu-next',
+              gpuApi: 'vulkan'),
+          'gpu-next · vulkan');
+      expect(
+          rendererChipLabel(
+              requested: RendererMode.gpuNext,
+              currentVo: 'gpu',
+              gpuApi: 'opengl'),
+          'gpu（gpu-next 未啟用）');
+      expect(
+          rendererChipLabel(
+              requested: RendererMode.gpuNext, currentVo: '', gpuApi: ''),
+          isNull);
+    });
+
+    test('renderer is libmpv-only in settings', () {
+      expect(isSettingSupportedByEngine('rendererMode', PlaybackEngine.native),
+          isFalse);
+      expect(isSettingSupportedByEngine('rendererMode', PlaybackEngine.libmpv),
+          isTrue);
+    });
+  });
 }
