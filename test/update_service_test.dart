@@ -36,4 +36,51 @@ void main() {
     expect(UpdateService.isNewer('0.1.0', '0.2.0-preview.50', 50), isFalse);
     expect(UpdateService.isNewer('0.1.0-preview.99', '0.2.0', 60), isFalse);
   });
+
+  // Preview N restarts at 1 per base version; same-core ranking is by
+  // publish (build) order, never by N alone.
+  group('per-version preview numbering', () {
+    final t0 = DateTime.utc(2026, 12, 20, 4);
+    final t1 = DateTime.utc(2026, 12, 20, 6);
+    test('preview.1 built after installed stable is an update', () {
+      expect(
+          UpdateService.isNewer('0.1.1-preview.1', '0.1.1', 40,
+              remotePublished: t1, currentPublished: t0),
+          isTrue);
+    });
+    test('preview.2 built after legacy preview.38 is an update', () {
+      expect(
+          UpdateService.isNewer('0.1.1-preview.2', '0.1.1-preview.38', 38,
+              remotePublished: t1, currentPublished: t0),
+          isTrue);
+    });
+    test('same-core stable published before installed preview is not', () {
+      expect(
+          UpdateService.isNewer('0.1.1', '0.1.1-preview.2', 45,
+              remotePublished: t0, currentPublished: t1),
+          isFalse);
+    });
+    test('same-core stable published after installed preview is', () {
+      expect(
+          UpdateService.isNewer('0.1.2', '0.1.2-preview.1', 50,
+              remotePublished: t1, currentPublished: t0),
+          isTrue);
+    });
+    test('own release is not an update', () {
+      expect(
+          UpdateService.isNewer('0.1.2-preview.1', '0.1.2-preview.1', 50,
+              remotePublished: t0, currentPublished: t0),
+          isFalse);
+    });
+    test('higher core preview.1 over lower stable, lower core never', () {
+      expect(
+          UpdateService.isNewer('0.1.2-preview.1', '0.1.1', 40,
+              remotePublished: t1, currentPublished: t0),
+          isTrue);
+      expect(
+          UpdateService.isNewer('0.1.1-preview.9', '0.1.2', 60,
+              remotePublished: t1, currentPublished: t0),
+          isFalse);
+    });
+  });
 }

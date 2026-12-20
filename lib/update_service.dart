@@ -75,8 +75,11 @@ class UpdateService {
       if (channel == UpdateChannel.stable && isPreview) continue;
 
       final tag = (rel['tag_name'] as String? ?? '').replaceFirst('v', '');
-      if (!isNewer(tag, info.version, currentBuild)) continue;
       final published = publishedOf(rel);
+      if (!isNewer(tag, info.version, currentBuild,
+          remotePublished: published, currentPublished: currentPublished)) {
+        continue;
+      }
       if (currentPublished != null &&
           published != null &&
           !published.isAfter(currentPublished)) {
@@ -219,17 +222,31 @@ del "%~f0"
 
   /// Whether [remoteTag] is newer than the installed build.
   ///
-  /// Same core version: a stable release outranks its previews
-  /// (0.1.0 > 0.1.0-preview.35), so preview users are offered the
-  /// formal release. A preview outranks an installed stable only when
-  /// it was built after it (preview N is the CI run number, same
-  /// scale as [currentBuild]).
+  /// Core version decides first. Same core: build order decides, i.e.
+  /// publish time when both are known — preview N restarts at 1 for
+  /// every base version (0.1.2-preview.1), so N alone cannot rank a
+  /// preview against an installed stable or a legacy preview.38.
+  /// A same-core stable published after the installed preview is an
+  /// update (0.1.0 over 0.1.0-preview.35); one published before it is
+  /// a downgrade and is never offered.
+  ///
+  /// Without publish times (installed release not in the fetched
+  /// list) fall back to the legacy ranking: stable outranks its
+  /// previews, and preview N compares on the old CI run-number scale.
   static bool isNewer(
-      String remoteTag, String currentVersion, int currentBuild) {
+    String remoteTag,
+    String currentVersion,
+    int currentBuild, {
+    DateTime? remotePublished,
+    DateTime? currentPublished,
+  }) {
     final remote = _parseVersion(remoteTag);
     final current = _parseVersion(currentVersion);
     final cmp = _compare(remote, current);
     if (cmp != 0) return cmp > 0;
+    if (remotePublished != null && currentPublished != null) {
+      return remotePublished.isAfter(currentPublished);
+    }
     final remotePreview = _previewBuild(remoteTag);
     final currentPreview = _previewBuild(currentVersion);
     if (remotePreview == null) return currentPreview != null;

@@ -20,8 +20,10 @@
    預覽版只是走 prerelease 通道，簽章跟正式版同一把。
    debug 簽章只給本機 `flutter run` 開發用，裝了 debug 版的裝置
    要先移除才能裝正式/預覽版。
-3. **versionCode 單調遞增**：CI 用 run number 當 build number，
-   預覽版 tag 也帶同一個數字（`preview.N`），更新檢查靠它判斷新舊。
+3. **versionCode 單調遞增**：CI 用 run number 當內部 build number。
+   預覽版編號 `preview.N` 每個正式版號重新從 1 數（該版號已有的
+   預覽 tag 數量 +1，dispatch 可手動指定），與 build number 脫鉤；
+   更新檢查同核心時靠發布時間（建置順序）判斷新舊，不靠 N。
 
 ## 打包產物
 

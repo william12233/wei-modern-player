@@ -3,6 +3,11 @@ name: Build & Release
 # Channels
 #   stable : tag vX.Y.Z            -> formal GitHub Release
 #   preview: tag vX.Y.Z-preview.N  -> GitHub prerelease
+# Preview N restarts at 1 for every base version (0.1.2-preview.1,
+# 0.1.2-preview.2, ...): it is the count of existing preview tags for
+# that base version + 1, NOT the CI run number. The internal
+# build_number (Android versionCode) stays the monotonic run number,
+# so overlay updates always move forward regardless of preview N.
 # Both channels are signed with the SAME formal keystore / installer AppId,
 # so any build can overlay-update any other. Debug signing is local-only.
 #
@@ -27,9 +32,18 @@ on:
         description: "Base version, e.g. 0.1.0"
         type: string
         default: "0.1.0"
+      preview_number:
+        description: "Preview N override (blank = auto: existing previews of this version + 1)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
+
+# Serialize builds so two preview dispatches cannot compute the same N.
+concurrency:
+  group: build-release
+  cancel-in-progress: false
 
 jobs:
   meta:
@@ -40,6 +54,10 @@ jobs:
       prerelease: ${{ steps.v.outputs.prerelease }}
       tag: ${{ steps.v.outputs.tag }}
     steps:
+      # Tags only, to count existing previews of the base version.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: v
         run: |
           BUILD=${{ github.run_number }}
@@ -47,7 +65,33 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
             VERSION="${TAG#v}"
           elif [ "${{ inputs.channel }}" = "preview" ]; then
-            VERSION="${{ inputs.version }}-preview.${BUILD}"
+            BASE="${{ inputs.version }}"
+            OVERRIDE="${{ inputs.preview_number }}"
+            if [ -n "$OVERRIDE" ]; then
+              case "$OVERRIDE" in
+                *[!0-9]*)
+                  echo "::error::preview_number must be a positive integer"
+                  exit 1 ;;
+              esac
+              N="$OVERRIDE"
+              if git rev-parse "refs/tags/v${BASE}-preview.${N}" >/dev/null 2>&1; then
+                echo "::error::tag v${BASE}-preview.${N} already exists"
+                exit 1
+              fi
+            else
+              # N = how many previews this base version already has + 1.
+              # Count, not max: legacy 0.1.1-preview.38 counts as one
+              # existing preview, so the next 0.1.1 preview is .2 and a
+              # fresh base version starts at .1. Skip taken numbers.
+              ESCAPED=$(printf '%s' "$BASE" | sed 's/\./\\./g')
+              COUNT=$(git tag -l "v${BASE}-preview.*" \
+                | grep -Ec "^v${ESCAPED}-preview\.[0-9]+$" || true)
+              N=$((COUNT + 1))
+              while git rev-parse "refs/tags/v${BASE}-preview.${N}" >/dev/null 2>&1; do
+                N=$((N + 1))
+              done
+            fi
+            VERSION="${BASE}-preview.${N}"
             TAG="v${VERSION}"
           else
             VERSION="${{ inputs.version }}"
