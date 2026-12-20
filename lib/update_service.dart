@@ -53,7 +53,22 @@ class UpdateService {
     final releases =
         (jsonDecode(res.body) as List).cast<Map<String, dynamic>>();
 
+    // Publish time of the installed build's own release, when it is in
+    // the list. Build order follows publish order (versionCode is the
+    // monotonic CI run number), so a same-core stable published *before*
+    // the installed preview is an older build even though semver ranks
+    // a release above its prereleases; never offer it as a downgrade.
+    DateTime? publishedOf(Map<String, dynamic> rel) =>
+        DateTime.tryParse(rel['published_at'] as String? ?? '') ??
+        DateTime.tryParse(rel['created_at'] as String? ?? '');
+    DateTime? currentPublished;
+    for (final rel in releases) {
+      final tag = (rel['tag_name'] as String? ?? '').replaceFirst('v', '');
+      if (tag == info.version) currentPublished = publishedOf(rel);
+    }
+
     UpdateInfo? best;
+    DateTime? bestPublished;
     for (final rel in releases) {
       if (rel['draft'] == true) continue;
       final isPreview = rel['prerelease'] == true;
@@ -61,8 +76,19 @@ class UpdateService {
 
       final tag = (rel['tag_name'] as String? ?? '').replaceFirst('v', '');
       if (!isNewer(tag, info.version, currentBuild)) continue;
+      final published = publishedOf(rel);
+      if (currentPublished != null &&
+          published != null &&
+          !published.isAfter(currentPublished)) {
+        continue;
+      }
+      // Among eligible candidates the latest published is the newest
+      // build; this orders same-core stable vs preview by build order
+      // instead of semver prerelease ranking.
       if (best != null &&
-          !isNewer(tag, best.version, _previewBuild(best.version))) {
+          published != null &&
+          bestPublished != null &&
+          !published.isAfter(bestPublished)) {
         continue;
       }
 
@@ -76,6 +102,7 @@ class UpdateService {
         downloadUrl: asset['browser_download_url'] as String,
         fileName: asset['name'] as String,
       );
+      bestPublished = published;
     }
     return best;
   }
@@ -185,21 +212,29 @@ del "%~f0"
     return null;
   }
 
-  static int _previewBuild(String tag) {
+  static int? _previewBuild(String tag) {
     final m = RegExp(r'preview\.(\d+)').firstMatch(tag);
-    return m == null ? 0 : int.parse(m.group(1)!);
+    return m == null ? null : int.parse(m.group(1)!);
   }
 
   /// Whether [remoteTag] is newer than the installed build.
+  ///
+  /// Same core version: a stable release outranks its previews
+  /// (0.1.0 > 0.1.0-preview.35), so preview users are offered the
+  /// formal release. A preview outranks an installed stable only when
+  /// it was built after it (preview N is the CI run number, same
+  /// scale as [currentBuild]).
   static bool isNewer(
       String remoteTag, String currentVersion, int currentBuild) {
     final remote = _parseVersion(remoteTag);
     final current = _parseVersion(currentVersion);
     final cmp = _compare(remote, current);
     if (cmp != 0) return cmp > 0;
-    final m = RegExp(r'preview\.(\d+)').firstMatch(remoteTag);
-    if (m == null) return false;
-    return int.parse(m.group(1)!) > currentBuild;
+    final remotePreview = _previewBuild(remoteTag);
+    final currentPreview = _previewBuild(currentVersion);
+    if (remotePreview == null) return currentPreview != null;
+    if (currentPreview == null) return remotePreview > currentBuild;
+    return remotePreview > currentPreview;
   }
 
   static List<int> _parseVersion(String v) {
