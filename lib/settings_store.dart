@@ -19,7 +19,8 @@ enum PlaybackEngine { libmpv, native }
 
 /// Display name of the native engine on each platform.
 String nativeEngineLabel({required bool isAndroid, required bool isWindows}) {
-  // Plain language only; the internal player name is not shown.
+  if (isAndroid) return 'ExoPlayer（系統）';
+  if (isWindows) return 'Media Foundation（系統）';
   return '系統播放器';
 }
 

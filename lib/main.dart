@@ -2665,7 +2665,7 @@ class _SettingsPageState extends State<SettingsPage> {
           title: '播放引擎',
           value: s.playbackEngine.name,
           options: [
-            ('libmpv', 'WMP 核心'),
+            ('libmpv', 'libmpv'),
             (
               'native',
               nativeEngineLabel(
@@ -2675,10 +2675,10 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
           onChanged: (v) =>
               s.playbackEngine = PlaybackEngine.values.byName(v),
-          what: '決定影片由哪個播放核心播放。WMP 核心是內建的播放核心，'
+          what: '決定影片由哪個播放核心播放。libmpv是內建的播放核心，'
               '功能最完整；系統播放器是裝置內建的播放器。'
               '切換後要離開播放器、重新進入才會生效，播放中不會即時切換。',
-          diff: 'WMP 核心：格式支援最廣（mkv、各種字幕與音軌都行），'
+          diff: 'libmpv：格式支援最廣（mkv、各種字幕與音軌都行），'
               '縮放演算法、HDR 映射、去色帶、補幀、字幕大小與延遲等'
               '本頁與字幕頁的設定都能用。'
               '系統播放器：解碼走系統硬解，'
@@ -2687,9 +2687,9 @@ class _SettingsPageState extends State<SettingsPage> {
               '去色帶、補幀、字幕／音軌切換、字幕延遲、截圖、A-B 循環與章節，'
               '相關設定會標示「系統播放器不支援」。'
               '倍速、音量、續播、佇列與自動下一部兩邊都能用。',
-          who: '一般保持 WMP 核心就好。想試系統播放器的解碼表現、'
-              '或 WMP 核心在某支影片有問題時，再切系統播放器試試；'
-              '系統播放器播不出來的格式切回 WMP 核心即可。',
+          who: '一般保持 libmpv就好。想試系統播放器的解碼表現、'
+              '或 libmpv在某支影片有問題時，再切系統播放器試試；'
+              '系統播放器播不出來的格式切回 libmpv即可。',
           perf: '兩邊都用硬解時效能接近。系統播放器少了畫面處理，'
               '理論上更省電，但畫質調整也完全交給系統；'
               '實際差異要看裝置與影片格式。',
