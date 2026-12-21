@@ -216,8 +216,13 @@ open class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "finish" -> {
-                        // Player-only mode: remove the whole player
-                        // task so Android returns to the source app.
+                        // Player-only mode: stop the media session /
+                        // foreground service first (a stale service
+                        // kept the process and notification alive
+                        // across rapid external reopens), then
+                        // remove the whole player task so Android
+                        // returns to the source app.
+                        stopMediaSession()
                         finishAndRemoveTask()
                         result.success(null)
                     }
@@ -372,6 +377,10 @@ open class MainActivity : FlutterActivity() {
             try { unregisterReceiver(mediaReceiver) } catch (_: Exception) {}
             receiverRegistered = false
         }
+        // Dart dispose is not guaranteed to run before the activity
+        // is destroyed; never leave the foreground service or its
+        // notification behind for the next external open.
+        stopMediaSession()
         mediaSession?.release()
         mediaSession = null
         abandonAudioFocus()
@@ -526,6 +535,15 @@ open class MainActivity : FlutterActivity() {
                 val safeName = (name ?: "media")
                     .replace(Regex("[^A-Za-z0-9._\\-\\u4e00-\\u9fff]"), "_")
                 val dir = File(cacheDir, "incoming").apply { mkdirs() }
+                // Cache copies are a fallback, not storage: drop
+                // stale ones so repeated external opens cannot grow
+                // the cache without bound.
+                val staleBefore = System.currentTimeMillis() - 86_400_000L
+                dir.listFiles()?.forEach { f ->
+                    if (f.name != safeName && f.lastModified() < staleBefore) {
+                        try { f.delete() } catch (_: Exception) {}
+                    }
+                }
                 val dest = File(dir, safeName)
                 if (dest.exists() && size != null && dest.length() == size) {
                     mainHandler.post {
@@ -734,6 +752,7 @@ open class MainActivity : FlutterActivity() {
 
     private fun stopMediaSession() {
         foregroundServiceStarted = false
+        PlaybackService.pendingNotification = null
         try { stopService(Intent(this, PlaybackService::class.java)) }
         catch (_: Exception) {}
         getSystemService(NotificationManager::class.java).cancel(1001)

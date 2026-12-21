@@ -177,6 +177,14 @@ abstract class PlayerEngine {
 
   Widget buildVideo({required BoxFit fit});
   void dispose();
+
+  /// Awaited teardown for player-only exit: the activity must not
+  /// finish (and a rapid reopen must not create the next engine)
+  /// until native resources — libmpv handle, MediaCodec, the
+  /// detached fd:// descriptor — are actually released. Fire-and-
+  /// forget dispose raced the next PlayerActivity and crashed on
+  /// rapid external reopen.
+  Future<void> disposeAsync() async => dispose();
 }
 
 PlayerEngine createPlayerEngine(PlaybackEngine kind,
@@ -342,24 +350,31 @@ class LibmpvEngine extends PlayerEngine {
     return Video(controller: _controller!, fit: fit, controls: NoVideoControls);
   }
 
+  bool _disposeStarted = false;
+
   @override
-  void dispose() {
+  Future<void> disposeAsync() async {
+    if (_disposeStarted) return;
+    _disposeStarted = true;
     for (final sub in _subs) {
       sub.cancel();
     }
     final hdr = _hdrController;
     if (hdr != null) {
       // Detach before disposing the player (package contract).
-      unawaited(() async {
-        try {
-          await hdr.detach().timeout(const Duration(seconds: 7));
-        } catch (_) {}
-        await player.dispose();
-      }());
-    } else {
-      player.dispose();
+      try {
+        await hdr.detach().timeout(const Duration(seconds: 7));
+      } catch (_) {}
     }
+    try {
+      // Bounded: a hung native teardown must not trap the user in
+      // the player, but the normal path waits for real release.
+      await player.dispose().timeout(const Duration(seconds: 3));
+    } catch (_) {}
   }
+
+  @override
+  void dispose() => unawaited(disposeAsync());
 }
 
 /// Platform-native player via video_player
@@ -523,17 +538,23 @@ class NativeEngine extends PlayerEngine {
   }
 
   @override
-  void dispose() {
+  Future<void> disposeAsync() async {
+    if (_disposed) return;
     _disposed = true;
     final c = _controller;
     _controller = null;
     if (c != null) {
       c.removeListener(_onValue);
-      c.dispose();
+      try {
+        await c.dispose().timeout(const Duration(seconds: 3));
+      } catch (_) {}
     }
     _playing.close();
     _position.close();
     _completed.close();
     _errors.close();
   }
+
+  @override
+  void dispose() => unawaited(disposeAsync());
 }

@@ -95,6 +95,16 @@ class _SeekEngine extends _HangingOpenEngine {
       const SizedBox.expand(key: Key('fakeVideo'));
 }
 
+/// Engine recording teardown order for player-only exit.
+class _ExitOrderEngine extends _CropEngine {
+  _ExitOrderEngine(this.events);
+  final List<String> events;
+  @override
+  Future<void> disposeAsync() async {
+    events.add('disposeAsync');
+  }
+}
+
 void main() {
   group('black-screen watchdog', () {
     test('black screen with no duration surfaces a diagnostic', () {
@@ -574,5 +584,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     PortraitCropDiag.reset();
+  });
+
+  // Regression (0.1.2-preview.2): external open -> back -> rapid
+  // reopen crashed. Player-only exit finished the activity before
+  // native teardown; engine disposal must complete BEFORE onExit
+  // (which finishes the task) runs.
+  testWidgets('player-only exit disposes engine before onExit',
+      (tester) async {
+    final events = <String>[];
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: _ExitOrderEngine(events),
+        onExit: () async => events.add('onExit'),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(events, ['disposeAsync', 'onExit']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
   });
 }

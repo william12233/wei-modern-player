@@ -63,7 +63,7 @@ class PlayerPage extends StatefulWidget {
 
   /// When embedded as the cold-start page (direct-to-player), back
   /// goes to the library through this instead of popping a route.
-  final VoidCallback? onExit;
+  final Future<void> Function()? onExit;
 
   /// Test seam for the UI self-check: a fake engine renders the
   /// overlay with canned state, no real video. Null in production.
@@ -868,15 +868,29 @@ class _PlayerPageState extends State<PlayerPage>
     }
   }
 
+  bool _exiting = false;
+
   /// Back/close. Player-only mode (opened from another app) exits
   /// cleanly back to the source; library mode pops to the library.
-  void _exitPlayer() {
+  ///
+  /// Player-only exit tears down BEFORE finishing the activity:
+  /// stop the media session/foreground service and await engine
+  /// disposal (libmpv handle, MediaCodec, detached fd). Finishing
+  /// first left native teardown racing the next external open —
+  /// reopening quickly crashed, and repeated crashes made the
+  /// system suggest clearing cache.
+  Future<void> _exitPlayer() async {
+    if (_exiting) return;
+    _exiting = true;
     if (widget.settings.boolOf('rememberPos', true)) {
       widget.settings
           .saveResume(_resumeKey, _snap.position, duration: _snap.duration);
     }
     if (widget.onExit != null) {
-      widget.onExit!();
+      _sessionTimer?.cancel();
+      await OpenCoordinator.instance.stopMediaSession();
+      await _engine.disposeAsync();
+      await widget.onExit!();
     } else {
       Navigator.of(context).maybePop();
     }
