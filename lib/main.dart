@@ -14,6 +14,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'crop_page.dart';
 import 'duplicate_page.dart';
 import 'file_delete.dart';
 import 'open_coordinator.dart';
@@ -1551,6 +1552,21 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
+  /// Windows black-bar crop: the open folder when inside one,
+  /// otherwise pick a folder first.
+  Future<void> _cropBars() async {
+    if (_openFolder != null) {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => CropBarsPage(
+          settings: widget.settings,
+          folderPath: _openFolder!.path,
+        ),
+      ));
+    } else {
+      await pickFolderAndCropBars(context, widget.settings);
+    }
+  }
+
   Future<void> _folderActions(_FolderEntry f) async {
     final roots = widget.settings.stringOf('libraryRoots', '').split('\n')
       ..removeWhere((e) => e.isEmpty);
@@ -1579,6 +1595,13 @@ class _LibraryPageState extends State<LibraryPage> {
               subtitle: const Text('用畫面指紋找重複與長短版'),
               onTap: () => Navigator.pop(context, 'duplicates'),
             ),
+          if (Platform.isWindows)
+            ListTile(
+              leading: const Icon(Icons.crop, size: 20),
+              title: const Text('去黑邊轉直立', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('批次偵測左右黑邊，輸出直立影片到裁切結果'),
+              onTap: () => Navigator.pop(context, 'crop'),
+            ),
           if (isCustomRoot)
             ListTile(
               leading: const Icon(Icons.folder_off_outlined, size: 20),
@@ -1597,6 +1620,13 @@ class _LibraryPageState extends State<LibraryPage> {
           settings: widget.settings,
           folderPath: f.dir.path,
           onDeleted: () => _scan(),
+        ),
+      ));
+    } else if (action == 'crop') {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => CropBarsPage(
+          settings: widget.settings,
+          folderPath: f.dir.path,
         ),
       ));
     } else if (action == 'remove') {
@@ -1746,6 +1776,10 @@ class _LibraryPageState extends State<LibraryPage> {
                   IconButton(
                       icon: const Icon(Icons.file_copy_outlined, size: 20),
                       onPressed: _checkDuplicates),
+                if (Platform.isWindows)
+                  IconButton(
+                      icon: const Icon(Icons.crop, size: 20),
+                      onPressed: _cropBars),
                 settingsButton(context, widget.settings),
               ],
             ),
@@ -3200,6 +3234,21 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: const Text('選資料夾，用畫面指紋找重複與長短版；掃描過的會記住'),
               trailing: const Icon(Icons.file_copy_outlined, size: 20),
               onTap: () => pickFolderAndCheckDuplicates(context, s),
+            ),
+          ),
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              title: const Text('去黑邊轉直立',
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3)),
+              subtitle: const Text('選資料夾，批次偵測左右黑邊並輸出直立影片'),
+              trailing: const Icon(Icons.crop, size: 20),
+              onTap: () => pickFolderAndCropBars(context, s),
             ),
           ),
           Card(

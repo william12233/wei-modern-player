@@ -26,6 +26,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wei_modern_player/crop_export.dart';
+import 'package:wei_modern_player/crop_page.dart';
 import 'package:wei_modern_player/duplicate_check.dart';
 import 'package:wei_modern_player/duplicate_page.dart';
 import 'package:wei_modern_player/main.dart';
@@ -660,6 +662,53 @@ void main() {
     expect(find.text('刪除選取'), findsOneWidget);
     _sweep(tester, 'duplicate-check');
     await _capture(tester, '13-duplicate-check', key);
+  });
+
+  testWidgets('crop bars page', (tester) async {
+    final settings = await _settings();
+    CropItem item(String name, CropDecision decision) => CropItem(
+          path: '${_root.path}/Movies/$name',
+          name: name,
+          size: 500 * 1024 * 1024,
+          durationSec: 240,
+          width: 1280,
+          height: 720,
+          decision: decision,
+        );
+    final key = await _pumpPage(
+      tester,
+      CropBarsPage(
+        settings: settings,
+        folderPath: '${_root.path}/Movies',
+        debugItems: [
+          item(
+              'pillarbox.mp4',
+              const CropDecision(
+                  left: 0.34,
+                  right: 0.34,
+                  kind: CropKind.auto,
+                  note: '多時間點偵測一致，建議裁切',
+                  selected: true)),
+          item(
+              'uncertain.mp4',
+              const CropDecision(
+                  left: 0.2,
+                  right: 0.38,
+                  kind: CropKind.review,
+                  note: '偵測到黑邊，但一致性不足，請預覽確認')),
+          item('landscape.mp4',
+              const CropDecision(note: '沒有找到穩定的左右純黑邊')),
+        ],
+      ),
+      realIo: true,
+    );
+    await _settleIo(tester);
+    expect(find.text('去黑邊轉直立'), findsOneWidget);
+    expect(find.text('建議裁切（1）'), findsOneWidget);
+    expect(find.text('需確認（1）'), findsOneWidget);
+    expect(find.text('輸出勾選影片'), findsOneWidget);
+    _sweep(tester, 'crop-bars');
+    await _capture(tester, '14-crop-bars', key);
   });
 
   testWidgets('player page overlay', (tester) async {

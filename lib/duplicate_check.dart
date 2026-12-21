@@ -925,7 +925,8 @@ class FingerprintScanOutcome {
 /// path is never touched.
 class FingerprintScanner {
   Future<({Player player, NativePlayer platform, double duration})?> _open(
-      String path, bool Function() isCancelled) async {
+      String path, bool Function() isCancelled,
+      {int scaleSize = 160}) async {
     Player? player;
     try {
       player = Player(
@@ -974,8 +975,8 @@ class FingerprintScanner {
       // Downscale in the filter chain so screenshots are small even
       // for 4K sources. If the filter cannot run, full-size
       // screenshots still work (decoded with a target size below).
-      await opt(
-          'vf', 'lavfi=[scale=160:160:force_original_aspect_ratio=decrease]');
+      await opt('vf',
+          'lavfi=[scale=$scaleSize:$scaleSize:force_original_aspect_ratio=decrease]');
       return (player: player, platform: platform, duration: duration);
     } catch (_) {
       try {
@@ -1089,14 +1090,75 @@ class FingerprintScanner {
     }
   }
 
+  /// Extract frames at fractions of the duration (0..1), at a
+  /// larger scale than fingerprinting, for black-bar detection and
+  /// preview. Returns the video's duration/dimensions with the
+  /// frames (index-aligned, null where extraction failed).
+  Future<
+      ({
+        double duration,
+        int width,
+        int height,
+        List<({Uint8List jpeg, int width, int height, Uint8List rgba})?> frames
+      })?> extractFramesAtFractions(
+    String path,
+    List<double> fractions, {
+    required bool Function() isCancelled,
+    int scaleSize = 384,
+  }) async {
+    final opened = await _open(path, isCancelled, scaleSize: scaleSize);
+    if (opened == null) return null;
+    try {
+      var width = opened.player.state.videoParams.dw ?? 0;
+      var height = opened.player.state.videoParams.dh ?? 0;
+      if (width <= 0 || height <= 0) {
+        for (final track in opened.player.state.tracks.video) {
+          if ((track.h ?? 0) > 0) {
+            width = track.w ?? width;
+            height = track.h!;
+            break;
+          }
+        }
+      }
+      final frames =
+          <({Uint8List jpeg, int width, int height, Uint8List rgba})?>[];
+      for (final fraction in fractions) {
+        final t = fraction * opened.duration;
+        if (isCancelled() || t < 0 || t >= opened.duration - 0.2) {
+          frames.add(null);
+          continue;
+        }
+        frames
+            .add(await _frameAt(opened.player, opened.platform, t, scaleSize));
+      }
+      return (
+        duration: opened.duration,
+        width: width,
+        height: height,
+        frames: frames
+      );
+    } finally {
+      try {
+        await opened.player.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+  }
+
   Future<FrameSample?> _sampleAt(
       Player player, NativePlayer platform, double t) async {
+    final frame = await _frameAt(player, platform, t, 160);
+    if (frame == null) return null;
+    return frameSampleFromRgba(t, frame.width, frame.height, frame.rgba);
+  }
+
+  Future<({Uint8List jpeg, int width, int height, Uint8List rgba})?> _frameAt(
+      Player player, NativePlayer platform, double t, int scaleSize) async {
     try {
       await player
           .seek(Duration(milliseconds: (t * 1000).round()))
           .timeout(const Duration(seconds: 3));
       // Wait until the seek actually landed before screenshotting,
-      // otherwise the previous frame gets hashed at this time.
+      // otherwise the previous frame gets measured at this time.
       for (var i = 0; i < 40; i++) {
         String seeking = 'yes';
         double pos = -1;
@@ -1127,18 +1189,18 @@ class FingerprintScanner {
       }
       if (bytes == null || bytes.isEmpty) return null;
       final codec = await ui.instantiateImageCodec(bytes,
-          targetWidth: 160, targetHeight: 160);
+          targetWidth: scaleSize, targetHeight: scaleSize);
       try {
         final frame = await codec.getNextFrame();
         try {
           final data =
               await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
           if (data == null) return null;
-          return frameSampleFromRgba(
-            t,
-            frame.image.width,
-            frame.image.height,
-            data.buffer.asUint8List(),
+          return (
+            jpeg: bytes,
+            width: frame.image.width,
+            height: frame.image.height,
+            rgba: data.buffer.asUint8List(),
           );
         } finally {
           frame.image.dispose();
