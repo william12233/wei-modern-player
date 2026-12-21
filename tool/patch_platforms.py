@@ -119,6 +119,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -247,6 +248,9 @@ open class MainActivity : FlutterActivity() {
                             deleteMediaFile(path, result)
                         }
                     }
+                    "externalStorageRoot" -> result.success(
+                        Environment.getExternalStorageDirectory()
+                            ?.absolutePath)
                     "getSystemVolume" -> result.success(systemVolumeMap())
                     "setSystemVolume" -> {
                         val percent =
@@ -1120,6 +1124,7 @@ def verify() -> None:
                       "fd://", "MediaSession", "PlaybackService",
                       "PlayerActivity", "finishAndRemoveTask",
                       "getSystemVolume", "setSystemVolume", "STREAM_MUSIC",
+                      "externalStorageRoot",
                       "open class MainActivity"):
             assert token in kt, f"MainActivity patch failed: {token}"
     main_cpp = ROOT / "windows/runner/main.cpp"

@@ -26,6 +26,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wei_modern_player/duplicate_check.dart';
+import 'package:wei_modern_player/duplicate_page.dart';
 import 'package:wei_modern_player/main.dart';
 import 'package:wei_modern_player/player_engine.dart';
 import 'package:wei_modern_player/player_page.dart';
@@ -592,6 +594,72 @@ void main() {
     expect(find.text('全部刪除'), findsOneWidget);
     _sweep(tester, 'history');
     await _capture(tester, '04-history', key);
+  });
+
+  testWidgets('duplicate check page', (tester) async {
+    final settings = await _settings();
+    VideoFingerprint fake(String path, double duration, int extra) {
+      return VideoFingerprint(
+        path: path,
+        name: path.split('/').last,
+        size: 800 * 1024 * 1024,
+        mtimeMs: 1,
+        durationSec: duration,
+        width: 1920,
+        height: 1080,
+        lastSeenMs: 1766000000000,
+        firstSeenMs: 1766000000000,
+        quickHash: '',
+        samples: [
+          for (var i = 0; i < 30 + extra; i++)
+            FrameSample(
+              t: (i + 1) * 4,
+              hash: (i * 2654435761 % 0xffffffff)
+                  .toRadixString(16)
+                  .padLeft(32, 'a'),
+              color: '123456789abc',
+            ),
+        ],
+      );
+    }
+
+    final shorter = fake(_allVideos[0], 240, 0);
+    final longer = fake(_allVideos[1], 320, 20);
+    final current = fake(_allVideos[2], 240, 0);
+    final old = fake('/old/Downloads/previously scanned.mp4', 240, 0);
+    final groups = groupDuplicates([shorter, longer]);
+    expect(groups, hasLength(1));
+    final historyMatch = matchFingerprints(current, old);
+    expect(historyMatch, isNotNull);
+    final key = await _pumpPage(
+      tester,
+      DuplicateCheckPage(
+        settings: settings,
+        folderPath: '${_root.path}/Movies',
+        debugGroups: groups,
+        debugHistoryMatches: [
+          HistoryDuplicate(
+            current: current,
+            history: old,
+            match: historyMatch!,
+            historyExists: false,
+          ),
+        ],
+        debugFailures: const [
+          (name: 'broken.mkv', error: '讀不到影片時長'),
+        ],
+      ),
+      realIo: true,
+    );
+    await _settleIo(tester);
+    expect(find.text('檢查重複影片'), findsOneWidget);
+    expect(find.text('同一資料夾重複'), findsOneWidget);
+    expect(find.text('曾經掃描過'), findsOneWidget);
+    expect(find.text('建議保留'), findsOneWidget);
+    expect(find.text('短版'), findsWidgets);
+    expect(find.text('刪除選取'), findsOneWidget);
+    _sweep(tester, 'duplicate-check');
+    await _capture(tester, '13-duplicate-check', key);
   });
 
   testWidgets('player page overlay', (tester) async {

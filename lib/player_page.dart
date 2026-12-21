@@ -2394,7 +2394,8 @@ class _PlayerPageState extends State<PlayerPage>
       final bytes = await _player?.screenshot(format: 'image/png');
       if (bytes == null) return;
       final dir = Platform.isAndroid
-          ? Directory('/storage/emulated/0/Pictures')
+          ? Directory(
+              '${await OpenCoordinator.instance.androidStorageRoot()}/Pictures')
           : await getDownloadsDirectory() ??
               await getApplicationDocumentsDirectory();
       if (!dir.existsSync()) dir.createSync(recursive: true);

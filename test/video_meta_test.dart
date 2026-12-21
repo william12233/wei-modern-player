@@ -263,6 +263,11 @@ void thumbTests() {
       expect(folderLocationLabel('/storage/emulated/0/Download'),
           '內部儲存空間');
       expect(folderLocationLabel('/storage/emulated/0/DCIM/Camera'), 'DCIM');
+      // Samsung Secure Folder profile root has a non-zero user id.
+      expect(folderLocationLabel('/storage/emulated/150/Download'),
+          '內部儲存空間');
+      expect(folderLocationLabel('/storage/emulated/150/DCIM/Camera'),
+          'DCIM');
       expect(folderLocationLabel(r'C:\Users\me\Videos\Movies'), 'Videos');
       expect(folderLocationLabel('/Download'), '');
     });

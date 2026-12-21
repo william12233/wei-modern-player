@@ -79,6 +79,30 @@ class OpenCoordinator {
     }
   }
 
+  String? _androidStorageRoot;
+
+  /// Primary shared-storage root for the Android user/profile this
+  /// copy of WMP runs in. The primary user is /storage/emulated/0,
+  /// but Samsung Secure Folder (a managed profile) has its own
+  /// root such as /storage/emulated/150. Hardcoding /0 there scans
+  /// the primary user's storage, which the profile cannot read —
+  /// the library spun forever. Ask Android instead.
+  Future<String> androidStorageRoot() async {
+    if (_androidStorageRoot != null) return _androidStorageRoot!;
+    var root = '/storage/emulated/0';
+    if (Platform.isAndroid) {
+      try {
+        final native = await _channel
+            .invokeMethod<String>('externalStorageRoot')
+            .timeout(const Duration(seconds: 3));
+        if (native != null && native.isNotEmpty) root = native;
+      } catch (_) {
+        // Older build without the native method: keep the fallback.
+      }
+    }
+    return _androidStorageRoot = root;
+  }
+
   /// Cold-start intent items (Android), [] for a normal launch.
   Future<List<OpenItem>> initialAndroidItems() async {
     if (!Platform.isAndroid) return const [];

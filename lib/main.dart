@@ -14,6 +14,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'duplicate_page.dart';
 import 'file_delete.dart';
 import 'open_coordinator.dart';
 import 'open_request.dart';
@@ -474,8 +475,11 @@ String folderLocationLabel(String dirPath) {
       .toList();
   if (parts.length < 2) return '';
   final parent = parts[parts.length - 2];
-  // Android internal storage root: /storage/emulated/0/<folder>
-  if (parent == '0' && parts.contains('emulated')) return '內部儲存空間';
+  // Android internal storage root: /storage/emulated/<userId>/<folder>
+  // (0 for the primary user, another id inside Secure Folder).
+  if (int.tryParse(parent) != null && parts.contains('emulated')) {
+    return '內部儲存空間';
+  }
   return parent;
 }
 
@@ -1307,6 +1311,8 @@ class LibraryPage extends StatefulWidget {
 class _LibraryPageState extends State<LibraryPage> {
   List<_FolderEntry> _folders = [];
   bool _scanning = true;
+  String? _scanError;
+  int _scanGeneration = 0;
   bool _searching = false;
   String _query = '';
   Directory? _openFolder;
@@ -1340,50 +1346,98 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _scan() async {
-    if (mounted) setState(() => _scanning = true);
-    // Folder mode is the default: ask for media permission, then scan
-    // the phone's folders automatically. No manual adding needed.
-    // Cold-start direct-to-player must not compete with scanning.
-    while (PlayerActivity.isActive) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (!mounted) return;
-    }
-    if (Platform.isAndroid) {
-      await [Permission.videos, Permission.audio, Permission.storage]
-          .request();
-    }
-    final roots = <String>[
-      if (Platform.isAndroid) '/storage/emulated/0',
-      if (Platform.isWindows) '${Platform.environment['USERPROFILE']}\\Videos',
-      ...widget.settings.stringOf('libraryRoots', '').split('\n')
-        ..removeWhere((e) => e.isEmpty),
-    ];
-    final entries = <_FolderEntry>[];
-    for (final root in roots.toSet()) {
-      await _scanDir(Directory(root), 0, entries);
-    }
-    // Custom roots may overlap the auto-scanned root; dedupe by path.
-    final seen = <String>{};
-    entries.retainWhere((e) => seen.add(e.dir.path));
-    MetaProbe.ensureLoaded(widget.settings);
-    _sizes
-      ..clear()
-      ..addEntries(entries.expand((e) => e.sizes.entries));
-    _modified.clear();
-    for (final e in entries) {
-      for (final v in e.videos) {
-        try {
-          _modified[v.path] = v.statSync().modified;
-        } catch (_) {}
-      }
-    }
-    _sortEntries(entries);
-    entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
+    final generation = ++_scanGeneration;
     if (mounted) {
       setState(() {
-        _folders = entries;
-        _scanning = false;
+        _scanning = true;
+        _scanError = null;
       });
+    }
+    try {
+      // Folder mode is the default: ask for media permission, then scan
+      // the phone's folders automatically. No manual adding needed.
+      // Cold-start direct-to-player must not compete with scanning.
+      while (PlayerActivity.isActive) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (!mounted || generation != _scanGeneration) return;
+      }
+      String? androidRoot;
+      if (Platform.isAndroid) {
+        // The permission request itself must never hang the library:
+        // in a managed profile (Samsung Secure Folder) the dialog
+        // belongs to that profile and a stuck request used to leave
+        // the spinner running forever.
+        final statuses = await [Permission.videos, Permission.audio]
+            .request()
+            .timeout(const Duration(seconds: 20),
+                onTimeout: () => <Permission, PermissionStatus>{});
+        if (generation != _scanGeneration) return;
+        final mediaDenied = statuses.isNotEmpty &&
+            statuses.values.every((s) =>
+                s.isDenied || s.isPermanentlyDenied || s.isRestricted);
+        // Current profile's storage root (/storage/emulated/0 for
+        // the primary user, /storage/emulated/<id> inside Secure
+        // Folder). Scanning another profile's root is unreadable.
+        androidRoot = await OpenCoordinator.instance.androidStorageRoot();
+        if (mediaDenied) {
+          _scanError = '沒有影片與音訊權限，無法掃描媒體庫。'
+              '請在系統設定允許 WMP 存取影片與音訊後再試。';
+          if (mounted) setState(() => _folders = []);
+          return;
+        }
+      }
+      final customRoots = widget.settings
+          .stringOf('libraryRoots', '')
+          .split('\n')
+        ..removeWhere((e) => e.isEmpty)
+        // A root under another Android profile's emulated storage
+        // is unreadable from here and can stall listing; skip it.
+        ..removeWhere((e) =>
+            androidRoot != null &&
+            e.startsWith('/storage/emulated/') &&
+            !e.startsWith('$androidRoot/') &&
+            e != androidRoot);
+      final roots = <String>[
+        if (androidRoot != null) androidRoot,
+        if (Platform.isWindows)
+          '${Platform.environment['USERPROFILE']}\\Videos',
+        ...customRoots,
+      ];
+      final entries = <_FolderEntry>[];
+      for (final root in roots.toSet()) {
+        if (generation != _scanGeneration) return;
+        await _scanDir(Directory(root), 0, entries);
+      }
+      if (generation != _scanGeneration) return;
+      // Custom roots may overlap the auto-scanned root; dedupe by path.
+      final seen = <String>{};
+      entries.retainWhere((e) => seen.add(e.dir.path));
+      MetaProbe.ensureLoaded(widget.settings);
+      _sizes
+        ..clear()
+        ..addEntries(entries.expand((e) => e.sizes.entries));
+      _modified.clear();
+      for (final e in entries) {
+        for (final v in e.videos) {
+          try {
+            _modified[v.path] = v.statSync().modified;
+          } catch (_) {}
+        }
+      }
+      _sortEntries(entries);
+      entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
+      if (mounted && generation == _scanGeneration) {
+        setState(() => _folders = entries);
+      }
+    } catch (e) {
+      if (generation == _scanGeneration) {
+        _scanError = '掃描失敗：$e';
+      }
+    } finally {
+      // Whatever happened above, the spinner always stops.
+      if (mounted && generation == _scanGeneration) {
+        setState(() => _scanning = false);
+      }
     }
   }
 
@@ -1430,17 +1484,35 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _scanDir(
       Directory dir, int depth, List<_FolderEntry> out) async {
-    if (!dir.existsSync()) return;
+    bool exists;
+    try {
+      exists = await dir
+          .exists()
+          .timeout(const Duration(seconds: 5), onTimeout: () => false);
+    } catch (_) {
+      return;
+    }
+    if (!exists) return;
     final videos = <File>[];
     final sizes = <String, int>{};
     var bytes = 0;
     final subdirs = <Directory>[];
     try {
-      await for (final e in dir.list(recursive: false)) {
+      // A directory listing that stalls (unreadable profile storage,
+      // a wedged FUSE mount) must time out and keep whatever was
+      // found, not spin the library forever.
+      await for (final e in dir
+          .list(recursive: false)
+          .timeout(const Duration(seconds: 10))) {
         if (e is File &&
             _videoExts.contains(e.path.split('.').last.toLowerCase())) {
           videos.add(e);
-          final len = e.lengthSync();
+          var len = 0;
+          try {
+            len = await e
+                .length()
+                .timeout(const Duration(seconds: 3), onTimeout: () => 0);
+          } catch (_) {}
           sizes[e.path] = len;
           bytes += len;
         } else if (e is Directory && depth < 2) {
@@ -1449,13 +1521,105 @@ class _LibraryPageState extends State<LibraryPage> {
         }
       }
     } catch (_) {
-      return;
+      if (depth == 0 && videos.isEmpty && subdirs.isEmpty) {
+        _scanError = '讀不到儲存空間（${dir.path}），'
+            '可能是權限不足或此資料夾無法存取。';
+      }
     }
     if (videos.isNotEmpty) {
       out.add(_FolderEntry(dir, videos, bytes, sizes));
     }
     for (final sub in subdirs) {
       await _scanDir(sub, depth + 1, out);
+    }
+  }
+
+  /// Windows duplicate check: the open folder when inside one,
+  /// otherwise pick a folder first.
+  Future<void> _checkDuplicates() async {
+    if (_openFolder != null) {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => DuplicateCheckPage(
+          settings: widget.settings,
+          folderPath: _openFolder!.path,
+          onDeleted: () => _scan(),
+        ),
+      ));
+    } else {
+      await pickFolderAndCheckDuplicates(context, widget.settings,
+          onDeleted: () => _scan());
+    }
+  }
+
+  Future<void> _folderActions(_FolderEntry f) async {
+    final roots = widget.settings.stringOf('libraryRoots', '').split('\n')
+      ..removeWhere((e) => e.isEmpty);
+    final isCustomRoot = roots.contains(f.dir.path);
+    if (!Platform.isWindows && !isCustomRoot) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(f.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w600)),
+            ),
+          ),
+          if (Platform.isWindows)
+            ListTile(
+              leading: const Icon(Icons.file_copy_outlined, size: 20),
+              title: const Text('檢查重複影片', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('用畫面指紋找重複與長短版'),
+              onTap: () => Navigator.pop(context, 'duplicates'),
+            ),
+          if (isCustomRoot)
+            ListTile(
+              leading: const Icon(Icons.folder_off_outlined, size: 20),
+              title: const Text('移除資料夾', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('只從媒體庫移除，不刪除檔案'),
+              onTap: () => Navigator.pop(context, 'remove'),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'duplicates') {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => DuplicateCheckPage(
+          settings: widget.settings,
+          folderPath: f.dir.path,
+          onDeleted: () => _scan(),
+        ),
+      ));
+    } else if (action == 'remove') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('移除資料夾'),
+          content: Text(f.dir.path),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('移除')),
+          ],
+        ),
+      );
+      if (ok == true) {
+        roots.remove(f.dir.path);
+        widget.settings.setString('libraryRoots', roots.join('\n'));
+        await _scan();
+      }
     }
   }
 
@@ -1578,6 +1742,10 @@ class _LibraryPageState extends State<LibraryPage> {
                 IconButton(
                     icon: const Icon(Icons.link, size: 20),
                     onPressed: _openUrl),
+                if (Platform.isWindows)
+                  IconButton(
+                      icon: const Icon(Icons.file_copy_outlined, size: 20),
+                      onPressed: _checkDuplicates),
                 settingsButton(context, widget.settings),
               ],
             ),
@@ -1610,7 +1778,23 @@ class _LibraryPageState extends State<LibraryPage> {
           child: Center(
               child: _scanning
                   ? const CircularProgressIndicator()
-                  : const Text('尚未找到影片')),
+                  : _scanError != null
+                      ? Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_scanError!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 13)),
+                              const SizedBox(height: 12),
+                              FilledButton(
+                                  onPressed: _scan,
+                                  child: const Text('重新掃描')),
+                            ],
+                          ),
+                        )
+                      : const Text('尚未找到影片')),
         ),
       ]);
     }
@@ -1656,6 +1840,7 @@ class _LibraryPageState extends State<LibraryPage> {
           return InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => setState(() => _openFolder = f.dir),
+            onLongPress: () => _folderActions(f),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1771,33 +1956,7 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             ),
           ),
-          onLongPress: () async {
-            final roots = widget.settings
-                .stringOf('libraryRoots', '')
-                .split('\n')
-              ..removeWhere((e) => e.isEmpty);
-            if (!roots.contains(f.dir.path)) return;
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (_) => AlertDialog(
-                title: const Text('移除資料夾'),
-                content: Text(f.dir.path),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('取消')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('移除')),
-                ],
-              ),
-            );
-            if (ok == true) {
-              roots.remove(f.dir.path);
-              widget.settings.setString('libraryRoots', roots.join('\n'));
-              await _scan();
-            }
-          },
+          onLongPress: () => _folderActions(f),
         );
       },
     );
@@ -3026,6 +3185,21 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: const Text('可攜版用'),
               trailing: const Icon(Icons.link_outlined, size: 20),
               onTap: () => _registerAssociations(),
+            ),
+          ),
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              title: const Text('檢查重複影片',
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3)),
+              subtitle: const Text('選資料夾，用畫面指紋找重複與長短版；掃描過的會記住'),
+              trailing: const Icon(Icons.file_copy_outlined, size: 20),
+              onTap: () => pickFolderAndCheckDuplicates(context, s),
             ),
           ),
           Card(
