@@ -3,9 +3,9 @@ import 'dart:ui' show Offset, Size;
 
 /// Pinch / wheel zoom for the video surface.
 ///
-/// The zoom transform sits OUTSIDE the portrait-crop display
-/// transform (crop first, then zoom), and outside the overlay, so
-/// controls and subtitles never scale. Scale 1 = fit screen.
+/// The zoom transform wraps the video surface only, outside the
+/// overlay, so controls and subtitles never scale. Scale 1 = fit
+/// screen.
 const double zoomMin = 1.0;
 const double zoomMax = 4.0;
 

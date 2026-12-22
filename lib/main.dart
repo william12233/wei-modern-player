@@ -20,7 +20,6 @@ import 'file_delete.dart';
 import 'open_coordinator.dart';
 import 'open_request.dart';
 import 'player_page.dart';
-import 'portrait_crop.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
 
@@ -3064,9 +3063,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 '一直用的路徑；gpu-next 是 mpv 新一代渲染器（libplacebo），'
                 '色彩管理與 HDR 色調映射更完整。切換後要離開播放器、'
                 '重新進入才會生效。',
-            diff: '標準：OpenGL 經 ANGLE 畫進視窗，縮放與去黑邊都支援。'
+            diff: '標準：OpenGL 經 ANGLE 畫進視窗，縮放支援。'
                 'gpu-next（D3D11）：mpv 直接畫在原生視窗，HDR 能保持'
-                '原始範圍；但縮放與自動去黑邊不支援（會明示停用）。'
+                '原始範圍；但縮放不支援（會明示停用）。'
                 'gpu-next + Vulkan：同上，圖形 API 換 Vulkan，'
                 '相容性看顯示卡驅動。啟用失敗會自動改回標準並提示，'
                 '播放頁上方會顯示實際在跑的渲染器。'
@@ -3217,22 +3216,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 '也不會用舊進度續播；既有紀錄保留，可在紀錄頁清除'),
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
-        _explainSwitchRow(
-          title: '直立影片自動去黑邊',
-          unsupported: _unsupported(s, 'autoCropPortrait'),
-          value: s.boolOf('autoCropPortrait', true),
-          onChanged: (v) => s.setBool('autoCropPortrait', v),
-          what: '有些直立影片被做成橫式畫面，左右各有一條黑邊。'
-              '開啟後，播放時會在背景偵測這種影片，'
-              '自動切掉黑邊、轉直立顯示。',
-          diff: '開啟：這類影片直接滿版直立看，不用自己轉手機。'
-              '一般橫式影片、電影上下黑邊不會被動到。'
-              '關閉：照影片原本的橫式畫面播放。'
-              '播放中也可以點右上角解碼器顯示，暫時關閉這一次的去黑邊。',
-          who: '常看直立短片、卻拿到橫式黑邊版本的人適合開啟。',
-          perf: '偵測在背景進行，不影響開始播放；'
-              '同一支影片只偵測一次，之後直接套用。',
-        ),
         if (_isAndroid)
           _switchRow('音量控制系統音量', s.boolOf('systemVolume', true),
               (v) => s.setBool('systemVolume', v))
@@ -3479,7 +3462,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: Text(
                     '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
                     '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}\n'
-                    '${PortraitCropDiag.summary(s.stringOf('portraitCropDiag', ''))}\n'
                     '${s.stringOf('rendererDiag', '渲染器 尚未播放（標準）')}'),
               ),
             ],

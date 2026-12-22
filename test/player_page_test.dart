@@ -7,12 +7,10 @@ import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wei_modern_player/player_engine.dart';
 import 'package:wei_modern_player/player_page.dart';
-import 'package:wei_modern_player/portrait_crop.dart';
 import 'package:wei_modern_player/settings_store.dart';
 
 
-/// Engine whose open() never completes: detection scheduling must
-/// not wait for it (preview.32 diagnostics stayed at attempts 0).
+/// Engine whose open() never completes.
 class _HangingOpenEngine extends PlayerEngine {
   final _snapshot = ValueNotifier(const EngineSnapshot());
   final _bool = StreamController<bool>.broadcast();
@@ -51,11 +49,9 @@ class _HangingOpenEngine extends PlayerEngine {
   void dispose() {}
 }
 
-/// Engine with known snapshot dimensions but no libmpv videoParams
-/// stream (the native-engine shape, and libmpv files whose dw/dh
-/// never arrive): crop display must not depend on videoParams.
-class _CropEngine extends _HangingOpenEngine {
-  _CropEngine()
+/// Engine with known snapshot dimensions and a fake video surface.
+class _FakeEngine extends _HangingOpenEngine {
+  _FakeEngine()
       : _snap = ValueNotifier(const EngineSnapshot(
           playing: true,
           duration: Duration(seconds: 257),
@@ -96,7 +92,7 @@ class _SeekEngine extends _HangingOpenEngine {
 }
 
 /// Engine recording teardown order for player-only exit.
-class _ExitOrderEngine extends _CropEngine {
+class _ExitOrderEngine extends _FakeEngine {
   _ExitOrderEngine(this.events);
   final List<String> events;
   @override
@@ -168,31 +164,17 @@ void main() {
   });
 
   group('preferred orientations', () {
-    test('applied crop holds portrait, fullscreen included', () {
-      for (final fullscreen in [false, true]) {
-        expect(
-          preferredOrientationsFor(
-              cropApplied: true,
-              fullscreen: fullscreen,
-              landscapeVideo: true),
-          [DeviceOrientation.portraitUp],
-        );
-      }
-    });
-    test('plain landscape fullscreen rotates, manual off restores it', () {
+    test('landscape fullscreen rotates, everything else free', () {
       expect(
-        preferredOrientationsFor(
-            cropApplied: false, fullscreen: true, landscapeVideo: true),
+        preferredOrientationsFor(fullscreen: true, landscapeVideo: true),
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
       );
       expect(
-        preferredOrientationsFor(
-            cropApplied: false, fullscreen: false, landscapeVideo: true),
+        preferredOrientationsFor(fullscreen: false, landscapeVideo: true),
         DeviceOrientation.values,
       );
       expect(
-        preferredOrientationsFor(
-            cropApplied: false, fullscreen: true, landscapeVideo: false),
+        preferredOrientationsFor(fullscreen: true, landscapeVideo: false),
         DeviceOrientation.values,
       );
     });
@@ -243,109 +225,6 @@ void main() {
     expect(find.text('test.mp4'), findsWidgets);
   });
 
-  testWidgets('crop attempt counted even if open() never completes',
-      (tester) async {
-    PortraitCropDiag.reset();
-    SharedPreferences.setMockInitialValues({});
-    final settings = await SettingsStore.load();
-    await tester.pumpWidget(MaterialApp(
-      home: PlayerPage(
-        settings: settings,
-        path: '/fake/movie.mp4',
-        title: 'movie.mp4',
-        engineOverride: _HangingOpenEngine(),
-      ),
-    ));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(PortraitCropDiag.attempts, 1);
-    expect(PortraitCropDiag.last, contains('已排程偵測'));
-    // Persisted for About after a process restart.
-    expect(settings.stringOf('portraitCropDiag', ''), isNotEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
-    PortraitCropDiag.reset();
-  });
-
-  // Regression (preview.33): diagnostics said attempts 1 / applied 1
-  // but the picture stayed landscape. The display surface gated the
-  // transform on _canvasW, which only the libmpv videoParams stream
-  // sets; a cached crop (whose canvas was discarded) applied and
-  // counted while the surface silently stayed plain.
-  testWidgets('applied crop renders portrait transform without videoParams',
-      (tester) async {
-    PortraitCropDiag.reset();
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({
-      'portraitCropCacheV3':
-          encodeCropCache({'/fake/movie.mp4': '448,0,384,720,1280,720'}),
-    });
-    final settings = await SettingsStore.load();
-    await tester.pumpWidget(MaterialApp(
-      home: PlayerPage(
-        settings: settings,
-        path: '/fake/movie.mp4',
-        title: 'movie.mp4',
-        engineOverride: _CropEngine(),
-        debugStats: (
-          videoLabel: '1280×720',
-          fps: '30',
-          hwdec: 'mediacodec',
-          bitrate: null,
-          droppedFrames: null,
-          canvasW: 1280,
-          canvasH: 720,
-        ),
-      ),
-    ));
-    // Cached-crop timer (400ms) applies the crop.
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(PortraitCropDiag.applied, 1);
-    final transform = tester.widget<Transform>(
-        find.ancestor(
-            of: find.byKey(const Key('fakeVideo')),
-            matching: find.byType(Transform))
-            .first);
-    // Content rect (448..832 of 1280 canvas, contain-fitted into the
-    // 390-wide viewport) must map to the full viewport width, i.e.
-    // portrait content fills the phone width with bars clipped.
-    const fit = 390 / 1280;
-    final m = transform.transform.storage;
-    double mapX(double x, double y) => m[0] * x + m[4] * y + m[12];
-    final left = mapX(448 * fit, 422);
-    final right = mapX(832 * fit, 422);
-    expect(left, closeTo(0, 1));
-    expect(right, closeTo(390, 1));
-    // Displayed content width ≈ screen width (not a small strip in
-    // the middle), height follows the portrait content ratio.
-    expect(right - left, closeTo(390, 1));
-    double mapY(double x, double y) => m[1] * x + m[5] * y + m[13];
-    const contentTop = (844 - 720 * fit) / 2;
-    final shownH = mapY(195, contentTop + 720 * fit) - mapY(195, contentTop);
-    expect(shownH, closeTo(390 * 720 / 384, 8));
-    expect(shownH, greaterThan(right - left)); // upright, taller than wide
-    // Manual off restores the plain landscape surface, via the
-    // top-right decoder chip (no quality entry on the player).
-    expect(find.byIcon(Icons.image_outlined), findsNothing);
-    await tester.tap(find.byKey(const Key('decoderChip')));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 200));
-    }
-    expect(find.text('解碼'), findsOneWidget);
-    expect(find.text('畫質調整在「設定」裡'), findsOneWidget);
-    await tester.tap(find.byType(Switch).last);
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(
-        find.ancestor(
-            of: find.byKey(const Key('fakeVideo')),
-            matching: find.byType(Transform)),
-        findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
-    PortraitCropDiag.reset();
-  });
-
   // Seek bar: layout row stays the original 12dp (bottom bar height
   // unchanged); only the trigger widens via an overflow layer 12dp
   // above/below. Button row and outside taps must not seek.
@@ -354,7 +233,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'autoCropPortrait': false});
+    SharedPreferences.setMockInitialValues({});
     final settings = await SettingsStore.load();
     final engine = _SeekEngine();
     await tester.pumpWidget(MaterialApp(
@@ -441,7 +320,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'autoCropPortrait': false});
+    SharedPreferences.setMockInitialValues({});
     final settings = await SettingsStore.load();
     final engine = _SeekEngine();
     await tester.pumpWidget(MaterialApp(
@@ -477,7 +356,6 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({
-      'autoCropPortrait': false,
       'showPlayer_speed': false,
       'showPlayer_subtitle': false,
       'showPlayer_time': false,
@@ -497,8 +375,6 @@ void main() {
           hwdec: 'mediacodec',
           bitrate: null,
           droppedFrames: null,
-          canvasW: 1280,
-          canvasH: 720,
         ),
       ),
     ));
@@ -522,7 +398,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'autoCropPortrait': false});
+    SharedPreferences.setMockInitialValues({});
     final settings = await SettingsStore.load();
     await tester.pumpWidget(MaterialApp(
       home: PlayerPage(
@@ -558,32 +434,6 @@ void main() {
     expect(settings.doubleOf('playbackRate', 1), closeTo(1.37, 0.001));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
-  });
-
-  testWidgets('crop not attempted for audio or when setting off',
-      (tester) async {
-    for (final (path, prefs) in [
-      ('/fake/song.mp3', <String, Object>{}),
-      ('/fake/movie.mp4', <String, Object>{'autoCropPortrait': false}),
-    ]) {
-      PortraitCropDiag.reset();
-      SharedPreferences.setMockInitialValues(prefs);
-      final settings = await SettingsStore.load();
-      await tester.pumpWidget(MaterialApp(
-        home: PlayerPage(
-          settings: settings,
-          path: path,
-          title: path,
-          engineOverride: _HangingOpenEngine(),
-        ),
-      ));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(PortraitCropDiag.attempts, 0, reason: path);
-      expect(PortraitCropDiag.last, startsWith('未偵測'), reason: path);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    PortraitCropDiag.reset();
   });
 
   // Regression (0.1.2-preview.2): external open -> back -> rapid

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wei_modern_player/player_engine.dart';
 import 'package:wei_modern_player/player_page.dart';
-import 'package:wei_modern_player/portrait_crop.dart';
 import 'package:wei_modern_player/settings_store.dart';
 import 'package:wei_modern_player/video_zoom.dart';
 
@@ -179,7 +178,7 @@ void main() {
   testWidgets('double-tap centre: no fixed fill jump, resets when zoomed',
       (tester) async {
     final engine =
-        await pumpPlayer(tester, prefs: {'autoCropPortrait': false});
+        await pumpPlayer(tester);
     Future<void> doubleTapAt(Offset at) async {
       await tester.tapAt(at);
       await tester.pump(const Duration(milliseconds: 50));
@@ -253,34 +252,4 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('zoom composes outside portrait crop transform',
-      (tester) async {
-    PortraitCropDiag.reset();
-    await pumpPlayer(tester, prefs: {
-      'portraitCropCacheV3':
-          encodeCropCache({'/fake/movie.mp4': '448,0,384,720,1280,720'}),
-    });
-    await tester.pump(const Duration(milliseconds: 600));
-    // Crop transform only.
-    expect(videoTransforms(tester), hasLength(1));
-    // Pinch adds the outer zoom transform over the crop.
-    final g1 = await tester.createGesture(pointer: 1);
-    final g2 = await tester.createGesture(pointer: 2);
-    await g1.down(const Offset(145, 422));
-    await g2.down(const Offset(245, 422));
-    await g1.moveTo(const Offset(120, 422));
-    await g2.moveTo(const Offset(270, 422));
-    await tester.pump();
-    final ts = videoTransforms(tester);
-    expect(ts, hasLength(2));
-    // Ancestor list is outermost-first: linear zoom 1.5x (distance
-    // 100 -> 150), inner crop scale larger.
-    final scales = ts.map((t) => t.transform.storage[0]).toList();
-    expect(scales, contains(closeTo(1.5, 0.05)));
-    await g1.up();
-    await g2.up();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pumpWidget(const SizedBox.shrink());
-    PortraitCropDiag.reset();
-  });
 }

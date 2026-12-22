@@ -50,7 +50,6 @@ const _helpAllowlist = {
   '零拷貝硬解',
   '去色帶',
   '補幀',
-  '直立影片自動去黑邊',
 };
 
 final _shots = <({String label, ui.Image image})>[];
@@ -185,7 +184,6 @@ Future<void> _makeFakeLibrary() async {
     'recentFiles': recent,
     'resumePositions': ['${recent[0]}|754', '${recent[1]}|1830'],
     'resumeDurations': ['${recent[0]}|5420', '${recent[1]}|3600'],
-    'autoCropPortrait': true,
   };
 }
 
@@ -763,8 +761,6 @@ void main() {
           hwdec: 'mediacodec',
           bitrate: '8.4 Mbps',
           droppedFrames: 0,
-          canvasW: 1920,
-          canvasH: 1080,
         ),
       ),
     );

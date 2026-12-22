@@ -242,8 +242,8 @@ class LibmpvEngine extends PlayerEngine {
   final ValueNotifier<String?> rendererNotice = ValueNotifier(null);
 
   /// True while the Windows gpu-next native surface is the video
-  /// output (display-layer crop/zoom cannot move it; the page
-  /// gates those and says so instead of faking them).
+  /// output (display-layer zoom cannot move it; the page gates
+  /// zoom and says so instead of faking it).
   bool get hdrSurfaceActive => _hdrWindows && !_hdrFailed;
 
   bool get _hdrWindows =>

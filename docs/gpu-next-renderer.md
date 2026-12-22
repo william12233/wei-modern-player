@@ -41,7 +41,7 @@
   診斷資訊記錄要求 vs 實際。
 - 字幕：Flutter overlay（sub-text）照常，疊在原生 surface 上。
   倍速、音軌、seek 照常（同一 Player）。
-- 不支援並明示：Windows gpu-next 模式下縮放與自動去黑邊停用
+- 不支援並明示：Windows gpu-next 模式下縮放停用
   （原生視窗在 Flutter 之後，display-layer transform 移不動它），
   手勢時跳提示。截圖（screenshot）未驗證。
 - 掉幀：下方「掉幀 N」兩管線都是 mpv frame-drop-count +
