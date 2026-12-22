@@ -9,8 +9,7 @@ import 'package:floating/floating.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter/gestures.dart'
-    show PointerScrollEvent;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:window_manager/window_manager.dart';
@@ -190,8 +189,7 @@ List<DeviceOrientation> preferredOrientationsFor({
   return DeviceOrientation.values;
 }
 
-class _PlayerPageState extends State<PlayerPage>
-    with WidgetsBindingObserver {
+class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// Engine is chosen once at page entry; changing it in settings
   /// applies on the next entry (stated in the settings help).
   /// Default libmpv keeps the exact previous behaviour.
@@ -202,8 +200,7 @@ class _PlayerPageState extends State<PlayerPage>
   /// Windows gpu-next native surface: display-layer crop/zoom
   /// cannot move it, so those stand down (stated in settings help
   /// and the fallback notice) instead of pretending to work.
-  bool get _hdrSurface =>
-      _engine is LibmpvEngine && _engine.hdrSurfaceActive;
+  bool get _hdrSurface => _engine is LibmpvEngine && _engine.hdrSurfaceActive;
   bool get _native => _engine.kind == PlaybackEngine.native;
 
   /// libmpv player for advanced features; null on the native engine,
@@ -219,6 +216,7 @@ class _PlayerPageState extends State<PlayerPage>
   bool _locked = false;
   late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
   bool _fullscreen = false;
+  bool _windowMaximized = false;
   String? _error;
   String? _videoLabel;
   int _canvasW = 0;
@@ -282,6 +280,7 @@ class _PlayerPageState extends State<PlayerPage>
   bool _cropDismissed = false;
   int _cropGen = 0;
   String? _cropAttemptedKey;
+  DateTime? _cropScheduledAt;
   bool _cropAppliedCounted = false;
 
   /// System-volume mode (Android, default on): volume controls set
@@ -350,6 +349,16 @@ class _PlayerPageState extends State<PlayerPage>
     }
     PlayerActivity.enter();
     WidgetsBinding.instance.addObserver(this);
+    if (Platform.isWindows) {
+      // No opaque native caption bar over the video: the player
+      // draws its own translucent top bar (drag area + window
+      // buttons) that auto-hides with the controls. Native resize
+      // borders stay (hidden style keeps them).
+      unawaited(windowManager.setTitleBarStyle(TitleBarStyle.hidden));
+      unawaited(windowManager.isMaximized().then((v) {
+        if (mounted) setState(() => _windowMaximized = v);
+      }).catchError((_) {}));
+    }
     // Hot open request (Android onNewIntent / Windows single-instance
     // forwarding): swap to the new file in this player instead of
     // stacking a second player page. Mode is preserved: a
@@ -659,8 +668,7 @@ class _PlayerPageState extends State<PlayerPage>
 
   // No engine gate: detection reads thumbnail frames and the crop
   // is a display-layer transform, so the system player works too.
-  bool get _autoCropEnabled =>
-      widget.settings.boolOf('autoCropPortrait', true);
+  bool get _autoCropEnabled => widget.settings.boolOf('autoCropPortrait', true);
 
   /// Canvas for the display transform: the one the crop was
   /// measured in first, then videoParams, then the engine snapshot.
@@ -687,8 +695,8 @@ class _PlayerPageState extends State<PlayerPage>
   void _scheduleCropDetection({bool knownVideo = false}) {
     if (_hdrSurface) return; // native surface: crop cannot apply
     final identity = _resumeKey;
-    final cache = decodeCropCache(
-        widget.settings.stringOf('portraitCropCacheV3', ''));
+    final cache =
+        decodeCropCache(widget.settings.stringOf('portraitCropCacheV3', ''));
     final cached = cropFromCache(cache, identity);
     final trigger = decideCropTrigger(
       enabled: _autoCropEnabled,
@@ -702,15 +710,15 @@ class _PlayerPageState extends State<PlayerPage>
       // leaving "尚未偵測" forever.
       if (_cropAttemptedKey != 'skip:$identity') {
         _cropAttemptedKey = 'skip:$identity';
-        PortraitCropDiag.last = trigger == CropTrigger.disabled
-            ? '未偵測（開關關閉）'
-            : '未偵測（音訊）';
+        PortraitCropDiag.last =
+            trigger == CropTrigger.disabled ? '未偵測（開關關閉）' : '未偵測（音訊）';
         _persistCropDiag();
       }
       return;
     }
     if (_cropAttemptedKey == identity) return; // already scheduled
     _cropAttemptedKey = identity;
+    _cropScheduledAt = DateTime.now();
     _cropTimer?.cancel();
     _crop = null;
     _cropCanvasW = 0;
@@ -743,8 +751,7 @@ class _PlayerPageState extends State<PlayerPage>
     }
     // Grab frames from the identity when it is a content:// URI:
     // the playable source may be an fd:// the retriever cannot open.
-    final source =
-        identity.startsWith('content://') ? identity : _currentPath;
+    final source = identity.startsWith('content://') ? identity : _currentPath;
     _cropTimer = Timer(const Duration(milliseconds: 1500), () async {
       if (!mounted || gen != _cropGen) return;
       // Canvas size comes from the videoParams stream; give it a
@@ -755,8 +762,7 @@ class _PlayerPageState extends State<PlayerPage>
         await Future<void>.delayed(const Duration(milliseconds: 200));
         if (!mounted || gen != _cropGen) return;
       }
-      PortraitCropDiag.last =
-          '偵測中（畫布 ${_canvasW}x$_canvasH）';
+      PortraitCropDiag.last = '偵測中（畫布 ${_canvasW}x$_canvasH）';
       _persistCropDiag();
       final result = await detectPortraitCrop(source,
           canvasW: _canvasW > 0 ? _canvasW : (_snap.videoWidth ?? 0),
@@ -765,10 +771,10 @@ class _PlayerPageState extends State<PlayerPage>
       if (!mounted || gen != _cropGen) return;
       _persistCropDiag();
       if (result.definitive) {
-        final updated = decodeCropCache(
-            widget.settings.stringOf('portraitCropCacheV3', ''))
-          ..[identity] =
-              cropCacheValue(result.rect, result.canvasW, result.canvasH);
+        final updated =
+            decodeCropCache(widget.settings.stringOf('portraitCropCacheV3', ''))
+              ..[identity] =
+                  cropCacheValue(result.rect, result.canvasW, result.canvasH);
         widget.settings
             .setStringSilent('portraitCropCacheV3', encodeCropCache(updated));
       }
@@ -776,7 +782,20 @@ class _PlayerPageState extends State<PlayerPage>
         _crop = result.rect;
         _cropCanvasW = result.canvasW;
         _cropCanvasH = result.canvasH;
-        _applyCrop(hint: true);
+        final elapsed = _cropScheduledAt == null
+            ? Duration.zero
+            : DateTime.now().difference(_cropScheduledAt!);
+        if (shouldAutoApplyCrop(elapsedSinceOpen: elapsed)) {
+          _applyCrop(hint: true);
+        } else {
+          // Detection finished mid-playback: transforming now is
+          // the sudden black-bars jump. The result is cached, so
+          // the next open applies it at the start; the manual
+          // toggle can still turn it on for this viewing.
+          PortraitCropDiag.last =
+              '去黑邊偵測完成較晚（${elapsed.inSeconds}s），不中途套用，下次開啟自動套用';
+          _persistCropDiag();
+        }
       }
     });
   }
@@ -803,6 +822,18 @@ class _PlayerPageState extends State<PlayerPage>
       // render; say so in diagnostics instead (preview.33 showed
       // applied 1 over a plain landscape picture).
       PortraitCropDiag.last = '去黑邊套用失敗：畫布尺寸未知';
+      _persistCropDiag();
+      return;
+    }
+    final actualW = _canvasW > 0 ? _canvasW : (_snap.videoWidth ?? 0);
+    final actualH = _canvasH > 0 ? _canvasH : (_snap.videoHeight ?? 0);
+    if (!cropCanvasMatches(
+        cropCanvasW: canvas.w,
+        cropCanvasH: canvas.h,
+        actualW: actualW,
+        actualH: actualH)) {
+      PortraitCropDiag.last =
+          '去黑邊未套用：量測畫布 ${canvas.w}x${canvas.h} 與實際 ${actualW}x$actualH 比例不符';
       _persistCropDiag();
       return;
     }
@@ -1118,7 +1149,6 @@ class _PlayerPageState extends State<PlayerPage>
     });
   }
 
-
   Rect? _globalRect(GlobalKey key) {
     final box = key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
@@ -1135,13 +1165,15 @@ class _PlayerPageState extends State<PlayerPage>
   // on a control button. Coordinate-based, so no layout change.
   void _onSeekPointerDown(PointerDownEvent e) {
     if (!_overlayVisible || _locked || _pinching) return;
-    if (_seekPointerId != null) return;
+    if (_seekPointerId != null) {
+      return;
+    }
     final dur = _snap.duration;
     if (dur.inMilliseconds == 0) return;
     final rect = _globalRect(_seekBarKey);
     if (rect == null) return;
-    final zone = Rect.fromLTRB(
-        rect.left, rect.top - 12, rect.right, rect.bottom + 12);
+    final zone =
+        Rect.fromLTRB(rect.left, rect.top - 12, rect.right, rect.bottom + 12);
     if (!zone.contains(e.position)) return;
     for (final key in _buttonKeys.values) {
       final b = _globalRect(key);
@@ -1170,8 +1202,7 @@ class _PlayerPageState extends State<PlayerPage>
   void _onSeekPointerEnd(PointerEvent e, {bool cancel = false}) {
     if (e.pointer != _seekPointerId) return;
     _seekPointerId = null;
-    _seekSuppressUntil =
-        DateTime.now().add(const Duration(milliseconds: 350));
+    _seekSuppressUntil = DateTime.now().add(const Duration(milliseconds: 350));
     final v = _scrubRatio;
     if (!cancel &&
         !_pinching &&
@@ -1189,9 +1220,9 @@ class _PlayerPageState extends State<PlayerPage>
   void _toggleOverlay() {
     if (_overlayVisible) {
       _sessionTimer?.cancel();
-    _pipTimer?.cancel();
-    _watchdogTimer?.cancel();
-    _hideTimer?.cancel();
+      _pipTimer?.cancel();
+      _watchdogTimer?.cancel();
+      _hideTimer?.cancel();
       setState(() => _overlayVisible = false);
     } else {
       _wake();
@@ -1312,6 +1343,11 @@ class _PlayerPageState extends State<PlayerPage>
     if (_fullscreen && Platform.isWindows) {
       windowManager.setFullScreen(false);
     }
+    if (Platform.isWindows && widget.onExit == null) {
+      // Back to the library: bring the normal caption bar back.
+      // Player-only mode closes the window, so no restore flash.
+      unawaited(windowManager.setTitleBarStyle(TitleBarStyle.normal));
+    }
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -1342,351 +1378,359 @@ class _PlayerPageState extends State<PlayerPage>
         if (!didPop) _exitPlayer();
       },
       child: DropTarget(
-      enable: Platform.isWindows,
-      onDragDone: (details) async {
-        if (!Platform.isWindows) return;
-        final media = <OpenItem>[];
-        for (final f in details.files) {
-          final ext = extensionOf(f.path);
-          if (isSubtitleExtension(ext)) {
-            await _player?.setSubtitleTrack(SubtitleTrack.uri(f.path));
-            if (mounted) {
-              setState(() => _gestureHint = '已載入字幕');
-              Future.delayed(const Duration(milliseconds: 1200), () {
-                if (mounted) setState(() => _gestureHint = null);
-              });
+        enable: Platform.isWindows,
+        onDragDone: (details) async {
+          if (!Platform.isWindows) return;
+          final media = <OpenItem>[];
+          for (final f in details.files) {
+            final ext = extensionOf(f.path);
+            if (isSubtitleExtension(ext)) {
+              await _player?.setSubtitleTrack(SubtitleTrack.uri(f.path));
+              if (mounted) {
+                setState(() => _gestureHint = '已載入字幕');
+                Future.delayed(const Duration(milliseconds: 1200), () {
+                  if (mounted) setState(() => _gestureHint = null);
+                });
+              }
+            } else if (isMediaExtension(ext)) {
+              media
+                  .add(OpenItem(source: f.path, title: titleForSource(f.path)));
             }
-          } else if (isMediaExtension(ext)) {
-            media.add(OpenItem(source: f.path, title: titleForSource(f.path)));
           }
-        }
-        if (media.isNotEmpty && mounted) {
-          setState(() => _items = media);
-          _openAt(0, resume: true);
-        }
-        _wake();
-      },
-      child: Focus(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: _onKey,
-      child: Scaffold(
-        // Windows gpu-next draws behind the Flutter window: the
-        // scaffold must stay transparent or it occludes the video.
-        backgroundColor: _hdrSurface ? Colors.transparent : Colors.black,
-        body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: Listener(
-                  onPointerDown: (e) {
-                    _onSeekPointerDown(e);
-                    _onZoomPointerDown(e);
-                  },
-                  onPointerMove: (e) {
-                    _onSeekPointerMove(e);
-                    _onZoomPointerMove(e);
-                  },
-                  onPointerUp: (e) {
-                    _onSeekPointerEnd(e);
-                    _onZoomPointerEnd(e);
-                  },
-                  onPointerCancel: (e) {
-                    _onSeekPointerEnd(e, cancel: true);
-                    _onZoomPointerEnd(e);
-                  },
-                  onPointerSignal: (event) {
-                    if (event is PointerScrollEvent && Platform.isWindows) {
-                      // Ctrl+wheel zooms around the cursor; plain
-                      // wheel keeps controlling volume.
-                      if (HardwareKeyboard.instance.isControlPressed) {
-                        if (_locked) return;
-                        final old = _zoomScale;
-                        final next = wheelZoomScale(
-                            scale: old, scrollDeltaY: event.scrollDelta.dy);
-                        setState(() {
-                          _zoomOffset = clampZoomOffset(
-                            offset: zoomOffsetAround(
-                                offset: _zoomOffset,
-                                oldScale: old,
-                                newScale: next,
-                                focal: event.localPosition),
-                            scale: next,
-                            viewport: _surfaceSize,
-                          );
-                          _zoomScale = next;
-                          if (_zoomScale == 1) _zoomOffset = Offset.zero;
-                        });
-                        _showZoomHint();
-                        _wake();
-                        return;
-                      }
-                      final vol = (_displayVolume - event.scrollDelta.dy.sign * 5)
-                          .clamp(0, 100)
-                          .toDouble();
-                      _setVolumeUnified(vol);
-                      setState(() => _gestureHint = '音量 ${vol.round()}%');
-                      Future.delayed(const Duration(milliseconds: 800), () {
-                        if (mounted) setState(() => _gestureHint = null);
-                      });
-                      _wake();
-                    }
-                  },
-                  child: MouseRegion(
-                    onHover: (_) => _wake(),
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _locked
-                          ? () => setState(() => _gestureHint = '已鎖定，點鎖頭解鎖')
-                          : s.boolOf('gTap', true)
-                              ? () {
-                                  if (_seekSuppressed) return;
-                                  _toggleOverlay();
-                                }
-                              : null,
-                      onSecondaryTapDown: Platform.isWindows
-                          ? (d) => _showContextMenu(d.globalPosition)
-                          : null,
-                      onDoubleTapDown: s.boolOf('gDouble', true)
-                          ? (d) {
-                              if (_locked || _pinching || _seekPointerId != null) return;
-                              final pos = _snap.position;
-                              if (d.localPosition.dx < width * 0.4) {
-                                _engine.seek(pos - const Duration(seconds: 10));
-                              } else if (d.localPosition.dx > width * 0.6) {
-                                _engine.seek(pos + const Duration(seconds: 10));
-                              } else {
-                                // Centre: reset zoom to 1 if zoomed,
-                                // otherwise nothing (no fixed fill
-                                // jump); sides keep +-10s seek.
-                                _resetZoom();
-                              }
-                              _wake();
+          if (media.isNotEmpty && mounted) {
+            setState(() => _items = media);
+            _openAt(0, resume: true);
+          }
+          _wake();
+        },
+        child: Focus(
+          focusNode: _focusNode,
+          autofocus: true,
+          onKeyEvent: _onKey,
+          child: Scaffold(
+            // Windows gpu-next draws behind the Flutter window: the
+            // scaffold must stay transparent or it occludes the video.
+            backgroundColor: _hdrSurface ? Colors.transparent : Colors.black,
+            // Video fills the whole window: no reserved strips above
+            // or below (the info text overlays the video instead).
+            // Remaining black is only the video's own aspect ratio.
+            // No SafeArea: its insets (status bar / nav / cutout)
+            // left black bands on three sides on Android too.
+            // Overlay bars pad themselves by viewPadding instead.
+            body: Listener(
+              onPointerDown: (e) {
+                _onSeekPointerDown(e);
+                _onZoomPointerDown(e);
+              },
+              onPointerMove: (e) {
+                _onSeekPointerMove(e);
+                _onZoomPointerMove(e);
+              },
+              onPointerUp: (e) {
+                _onSeekPointerEnd(e);
+                _onZoomPointerEnd(e);
+              },
+              onPointerCancel: (e) {
+                _onSeekPointerEnd(e, cancel: true);
+                _onZoomPointerEnd(e);
+              },
+              onPointerSignal: (event) {
+                if (event is PointerScrollEvent && Platform.isWindows) {
+                  // Ctrl+wheel zooms around the cursor; plain
+                  // wheel keeps controlling volume.
+                  if (HardwareKeyboard.instance.isControlPressed) {
+                    if (_locked) return;
+                    final old = _zoomScale;
+                    final next = wheelZoomScale(
+                        scale: old, scrollDeltaY: event.scrollDelta.dy);
+                    setState(() {
+                      _zoomOffset = clampZoomOffset(
+                        offset: zoomOffsetAround(
+                            offset: _zoomOffset,
+                            oldScale: old,
+                            newScale: next,
+                            focal: event.localPosition),
+                        scale: next,
+                        viewport: _surfaceSize,
+                      );
+                      _zoomScale = next;
+                      if (_zoomScale == 1) _zoomOffset = Offset.zero;
+                    });
+                    _showZoomHint();
+                    _wake();
+                    return;
+                  }
+                  final vol = (_displayVolume - event.scrollDelta.dy.sign * 5)
+                      .clamp(0, 100)
+                      .toDouble();
+                  _setVolumeUnified(vol);
+                  setState(() => _gestureHint = '音量 ${vol.round()}%');
+                  Future.delayed(const Duration(milliseconds: 800), () {
+                    if (mounted) setState(() => _gestureHint = null);
+                  });
+                  _wake();
+                }
+              },
+              child: MouseRegion(
+                onHover: (_) => _wake(),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _locked
+                      ? () => setState(() => _gestureHint = '已鎖定，點鎖頭解鎖')
+                      : s.boolOf('gTap', true)
+                          ? () {
+                              if (_seekSuppressed) return;
+                              _toggleOverlay();
                             }
                           : null,
-                      onHorizontalDragStart:
-                          Platform.isAndroid && s.boolOf('gSeek', true)
-                              ? (d) {
-                                  if (_pinching || _zoomActive || _seekPointerId != null) return;
-                                  _dragStartX = d.localPosition.dx;
-                                  _dragStartPos = _snap.position;
-                                }
-                              : null,
-                      onHorizontalDragUpdate:
-                          Platform.isAndroid && s.boolOf('gSeek', true)
-                              ? (d) {
-                                  if (_pinching || _zoomActive || _seekPointerId != null) return;
-                                  final deltaSec =
-                                      (d.localPosition.dx - _dragStartX) /
-                                          width *
-                                          120;
-                                  final target = _dragStartPos +
-                                      Duration(seconds: deltaSec.round());
-                                  setState(() => _gestureSeekTarget =
-                                      target.isNegative
-                                          ? Duration.zero
-                                          : target);
-                                }
-                              : null,
-                      onHorizontalDragEnd: Platform.isAndroid &&
-                              s.boolOf('gSeek', true)
+                  onSecondaryTapDown: Platform.isWindows
+                      ? (d) => _showContextMenu(d.globalPosition)
+                      : null,
+                  onDoubleTapDown: s.boolOf('gDouble', true)
+                      ? (d) {
+                          if (_locked || _pinching || _seekPointerId != null) {
+                            return;
+                          }
+                          final pos = _snap.position;
+                          if (d.localPosition.dx < width * 0.4) {
+                            _engine.seek(pos - const Duration(seconds: 10));
+                          } else if (d.localPosition.dx > width * 0.6) {
+                            _engine.seek(pos + const Duration(seconds: 10));
+                          } else {
+                            // Centre: reset zoom to 1 if zoomed,
+                            // otherwise nothing (no fixed fill
+                            // jump); sides keep +-10s seek.
+                            _resetZoom();
+                          }
+                          _wake();
+                        }
+                      : null,
+                  onHorizontalDragStart:
+                      Platform.isAndroid && s.boolOf('gSeek', true)
+                          ? (d) {
+                              if (_pinching ||
+                                  _zoomActive ||
+                                  _seekPointerId != null) {
+                                return;
+                              }
+                              _dragStartX = d.localPosition.dx;
+                              _dragStartPos = _snap.position;
+                            }
+                          : null,
+                  onHorizontalDragUpdate: Platform.isAndroid &&
+                          s.boolOf('gSeek', true)
+                      ? (d) {
+                          if (_pinching ||
+                              _zoomActive ||
+                              _seekPointerId != null) {
+                            return;
+                          }
+                          final deltaSec =
+                              (d.localPosition.dx - _dragStartX) / width * 120;
+                          final target = _dragStartPos +
+                              Duration(seconds: deltaSec.round());
+                          setState(() => _gestureSeekTarget =
+                              target.isNegative ? Duration.zero : target);
+                        }
+                      : null,
+                  onHorizontalDragEnd:
+                      Platform.isAndroid && s.boolOf('gSeek', true)
                           ? (_) {
-                              if (_pinching || _zoomActive || _seekPointerId != null) return;
+                              if (_pinching ||
+                                  _zoomActive ||
+                                  _seekPointerId != null) {
+                                return;
+                              }
                               final target = _gestureSeekTarget;
                               if (target != null) _engine.seek(target);
                               setState(() => _gestureSeekTarget = null);
                               _wake();
                             }
                           : null,
-                      onVerticalDragUpdate: Platform.isAndroid &&
-                              s.boolOf('gVolume', true)
-                          ? (d) async {
-                              if (_pinching || _zoomActive || _seekPointerId != null) return;
-                              final dy = -d.delta.dy / 200;
-                              if (d.localPosition.dx < width / 2) {
-                                _brightness =
-                                    (_brightness + dy).clamp(0.05, 1.0);
-                                try {
-                                  await ScreenBrightness()
-                                      .setApplicationScreenBrightness(
-                                          _brightness);
-                                } catch (_) {}
-                                if (mounted) {
-                                  setState(() => _gestureHint =
-                                      '亮度 ${(_brightness * 100).round()}%');
-                                }
-                              } else {
-                                final vol = (_displayVolume + dy * 100)
-                                    .clamp(0, 100)
-                                    .toDouble();
-                                _setVolumeUnified(vol);
-                                setState(
-                                    () => _gestureHint = '音量 ${vol.round()}%');
+                  onVerticalDragUpdate: Platform.isAndroid &&
+                          s.boolOf('gVolume', true)
+                      ? (d) async {
+                          if (_pinching ||
+                              _zoomActive ||
+                              _seekPointerId != null) {
+                            return;
+                          }
+                          final dy = -d.delta.dy / 200;
+                          if (d.localPosition.dx < width / 2) {
+                            _brightness = (_brightness + dy).clamp(0.05, 1.0);
+                            try {
+                              await ScreenBrightness()
+                                  .setApplicationScreenBrightness(_brightness);
+                            } catch (_) {}
+                            if (mounted) {
+                              setState(() => _gestureHint =
+                                  '亮度 ${(_brightness * 100).round()}%');
+                            }
+                          } else {
+                            final vol = (_displayVolume + dy * 100)
+                                .clamp(0, 100)
+                                .toDouble();
+                            _setVolumeUnified(vol);
+                            setState(() => _gestureHint = '音量 ${vol.round()}%');
+                          }
+                        }
+                      : null,
+                  onVerticalDragEnd: (_) => setState(() => _gestureHint = null),
+                  onLongPressStart:
+                      Platform.isAndroid && s.boolOf('gLongPress', true)
+                          ? (_) {
+                              if (_pinching ||
+                                  _zoomActive ||
+                                  _seekPointerId != null) {
+                                return;
                               }
+                              _longPressSpeed = true;
+                              _engine.setRate(2.0);
+                              setState(() => _gestureHint = '2.0×');
                             }
                           : null,
-                      onVerticalDragEnd: (_) =>
-                          setState(() => _gestureHint = null),
-                      onLongPressStart:
-                          Platform.isAndroid && s.boolOf('gLongPress', true)
-                              ? (_) {
-                                  if (_pinching || _zoomActive || _seekPointerId != null) return;
-                                  _longPressSpeed = true;
-                                  _engine.setRate(2.0);
-                                  setState(() => _gestureHint = '2.0×');
-                                }
-                              : null,
-                      onLongPressEnd: (_) {
-                        if (_longPressSpeed) {
-                          _longPressSpeed = false;
-                          _engine.setRate(_rate);
-                          setState(() => _gestureHint = null);
-                        }
-                      },
-                      child: Stack(
-                        key: _surfaceKey,
-                        fit: StackFit.expand,
-                        children: [
-                          _videoSurface(),
-                          if (_current.isAudio && _error == null)
-                            Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.music_note_outlined,
-                                      size: 64, color: Colors.white38),
-                                  const SizedBox(height: 12),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 32),
-                                    child: Text(_currentTitle,
-                                        textAlign: TextAlign.center,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 14)),
-                                  ),
-                                ],
+                  onLongPressEnd: (_) {
+                    if (_longPressSpeed) {
+                      _longPressSpeed = false;
+                      _engine.setRate(_rate);
+                      setState(() => _gestureHint = null);
+                    }
+                  },
+                  child: Stack(
+                    key: _surfaceKey,
+                    fit: StackFit.expand,
+                    children: [
+                      _videoSurface(),
+                      if (_current.isAudio && _error == null)
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.music_note_outlined,
+                                  size: 64, color: Colors.white38),
+                              const SizedBox(height: 12),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 32),
+                                child: Text(_currentTitle,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white70, fontSize: 14)),
                               ),
-                            ),
-                          if (_preparingCopy)
-                            Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  CircularProgressIndicator(
-                                      value: _copyRatio,
-                                      color: Colors.white70),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                      _copyRatio == null
-                                          ? '正在複製檔案…'
-                                          : '正在複製檔案 ${(_copyRatio! * 100).round()}%',
-                                      style: const TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 13)),
-                                ],
-                              ),
-                            ),
-                          if (_error != null)
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Column(
+                            ],
+                          ),
+                        ),
+                      if (_preparingCopy)
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircularProgressIndicator(
+                                  value: _copyRatio, color: Colors.white70),
+                              const SizedBox(height: 12),
+                              Text(
+                                  _copyRatio == null
+                                      ? '正在複製檔案…'
+                                      : '正在複製檔案 ${(_copyRatio! * 100).round()}%',
+                                  style: const TextStyle(
+                                      color: Colors.white70, fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                      if (_error != null)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('播放失敗',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 6),
+                                Text('$_error',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white54, fontSize: 11.5)),
+                                const SizedBox(height: 14),
+                                Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Text('播放失敗',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w600)),
-                                    const SizedBox(height: 6),
-                                    Text('$_error',
-                                        textAlign: TextAlign.center,
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            color: Colors.white54,
-                                            fontSize: 11.5)),
-                                    const SizedBox(height: 14),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        FilledButton(
-                                          onPressed: () =>
-                                              _openAt(_index, resume: true),
-                                          child: const Text('重試'),
-                                        ),
-                                        if (classifySource(_resumeKey) ==
-                                            OpenSourceKind.contentUri) ...[
-                                          const SizedBox(width: 10),
-                                          FilledButton(
-                                            onPressed: _retryViaCopy,
-                                            child: const Text('複製檔案後播放'),
-                                          ),
-                                        ],
-                                      ],
+                                    FilledButton(
+                                      onPressed: () =>
+                                          _openAt(_index, resume: true),
+                                      child: const Text('重試'),
                                     ),
+                                    if (classifySource(_resumeKey) ==
+                                        OpenSourceKind.contentUri) ...[
+                                      const SizedBox(width: 10),
+                                      FilledButton(
+                                        onPressed: _retryViaCopy,
+                                        child: const Text('複製檔案後播放'),
+                                      ),
+                                    ],
                                   ],
                                 ),
-                              ),
+                              ],
                             ),
-                          ValueListenableBuilder<EngineSnapshot>(
-                            valueListenable: _engine.snapshot,
-                            builder: (_, snap, __) => snap.buffering
-                                ? const Center(
-                                    child: CircularProgressIndicator(
-                                        color: Colors.white70))
-                                : const SizedBox.shrink(),
                           ),
-                          if (_gestureHint != null)
-                            Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: Colors.black54,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(_gestureHint!,
-                                    style: const TextStyle(
-                                        color: Colors.white, fontSize: 14)),
-                              ),
-                            ),
-                          _scrubCenter(),
-                          if (!_locked) ...[
-                            _topBar(),
-                            _bottomBar(narrow),
-                          ] else
-                            Positioned(
-                              left: 16,
-                              bottom: 16,
-                              child: _bareIcon(Icons.lock_outline,
-                                  label: '解鎖',
-                                  onTap: () => setState(() {
-                                        _locked = false;
-                                        _gestureHint = null;
-                                        _wake();
-                                      })),
-                            ),
-                        ],
+                        ),
+                      ValueListenableBuilder<EngineSnapshot>(
+                        valueListenable: _engine.snapshot,
+                        builder: (_, snap, __) => snap.buffering
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                    color: Colors.white70))
+                            : const SizedBox.shrink(),
                       ),
-                    ),
+                      if (_gestureHint != null)
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(_gestureHint!,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 14)),
+                          ),
+                        ),
+                      _scrubCenter(),
+                      if (!_locked) ...[
+                        _topBar(),
+                        _bottomBar(narrow),
+                        _infoOverlay(narrow),
+                      ] else
+                        Positioned(
+                          left: 16,
+                          bottom: 16,
+                          child: _bareIcon(Icons.lock_outline,
+                              label: '解鎖',
+                              onTap: () => setState(() {
+                                    _locked = false;
+                                    _gestureHint = null;
+                                    _wake();
+                                  })),
+                        ),
+                    ],
                   ),
                 ),
               ),
-              if (!_fullscreen) _infoRow(context),
-            ],
+            ),
           ),
         ),
       ),
-      ),
-      ),
     );
   }
-
 
   // --- Zoom -----------------------------------------------------
   // Division of labour (user-approved): one finger keeps seek /
@@ -1922,7 +1966,9 @@ class _PlayerPageState extends State<PlayerPage>
         child: IgnorePointer(
           ignoring: !_overlayVisible,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+            key: const Key('topBar'),
+            padding: EdgeInsets.fromLTRB(
+                12, 10 + MediaQuery.viewPaddingOf(context).top, 12, 24),
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
@@ -1933,20 +1979,37 @@ class _PlayerPageState extends State<PlayerPage>
             child: Row(
               children: [
                 _bareIcon(Icons.arrow_back_ios_new,
-                    label: '返回',
-                    size: 18,
-                    onTap: _exitPlayer),
+                    label: '返回', size: 18, onTap: _exitPlayer),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    _currentTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600),
-                  ),
+                  child: Platform.isWindows
+                      // Translucent caption: drag to move, double-tap
+                      // to maximize/restore (DragToMoveArea), fused
+                      // into the auto-hiding top bar.
+                      ? DragToMoveArea(
+                          child: Container(
+                            alignment: Alignment.centerLeft,
+                            height: 32,
+                            child: Text(
+                              _currentTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        )
+                      : Text(
+                          _currentTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600),
+                        ),
                 ),
                 if (showDecoder &&
                     _hwdecCurrent != null &&
@@ -1979,9 +2042,59 @@ class _PlayerPageState extends State<PlayerPage>
                         '${nativeEngineLabel(isAndroid: Platform.isAndroid, isWindows: Platform.isWindows)}'
                         '${snap.videoWidth != null && snap.videoHeight != null ? ' · ${snap.videoWidth}×${snap.videoHeight}' : ''}'),
                   ),
+                if (Platform.isWindows && !_fullscreen) ...[
+                  const SizedBox(width: 10),
+                  _windowButton(
+                      Icons.remove, '縮小視窗', () => windowManager.minimize()),
+                  _windowButton(
+                      _windowMaximized
+                          ? Icons.filter_none_outlined
+                          : Icons.crop_square_outlined,
+                      _windowMaximized ? '還原視窗' : '最大化視窗',
+                      _toggleWindowMaximized),
+                  _windowButton(Icons.close, '關閉視窗', _exitPlayer, danger: true),
+                ],
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleWindowMaximized() async {
+    if (await windowManager.isMaximized()) {
+      await windowManager.unmaximize();
+      if (mounted) setState(() => _windowMaximized = false);
+    } else {
+      await windowManager.maximize();
+      if (mounted) setState(() => _windowMaximized = true);
+    }
+    _wake();
+  }
+
+  /// Translucent window caption button fused into the top bar.
+  Widget _windowButton(IconData icon, String label, VoidCallback onTap,
+      {bool danger = false}) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        key: Key('windowBtn-$label'),
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: danger
+            ? const Color(0xCCE81123)
+            : Colors.white.withValues(alpha: 0.14),
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 15, color: Colors.white),
         ),
       ),
     );
@@ -1995,19 +2108,16 @@ class _PlayerPageState extends State<PlayerPage>
         _bareIcon(Icons.audiotrack_outlined,
             label: '音軌', onTap: () => _showTrackMenu(subtitle: false)),
       if (_show(PlayerDisplayItem.queue) && _hasQueue)
-        _bareIcon(Icons.playlist_play,
-            label: '播放佇列', onTap: _showQueueMenu),
+        _bareIcon(Icons.playlist_play, label: '播放佇列', onTap: _showQueueMenu),
       if (_show(PlayerDisplayItem.chapter) && !_native)
         _bareIcon(Icons.bookmark_outline,
             label: '下一章節', onTap: () => _skipChapter(1)),
       if (_show(PlayerDisplayItem.abLoop) && !_native)
         _bareIcon(Icons.repeat, label: 'A-B 循環', onTap: _toggleAbLoop),
       if (_show(PlayerDisplayItem.screenshot) && !_native)
-        _bareIcon(Icons.photo_camera_outlined,
-            label: '截圖', onTap: _screenshot),
+        _bareIcon(Icons.photo_camera_outlined, label: '截圖', onTap: _screenshot),
       if (_show(PlayerDisplayItem.sleep))
-        _bareIcon(Icons.bedtime_outlined,
-            label: '睡眠定時', onTap: _showSleepMenu),
+        _bareIcon(Icons.bedtime_outlined, label: '睡眠定時', onTap: _showSleepMenu),
       if (_show(PlayerDisplayItem.lock))
         _bareIcon(Icons.lock_outline, label: '鎖定控制', onTap: () {
           setState(() {
@@ -2029,20 +2139,15 @@ class _PlayerPageState extends State<PlayerPage>
       if (_show(PlayerDisplayItem.pip) && Platform.isAndroid)
         _bareIcon(Icons.picture_in_picture_alt_outlined,
             label: '子母畫面', onTap: _togglePip),
-      _bareIcon(
-          _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-          label: _fullscreen ? '離開全螢幕' : '全螢幕',
-          onTap: _toggleFullscreen),
+      _bareIcon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+          label: _fullscreen ? '離開全螢幕' : '全螢幕', onTap: _toggleFullscreen),
     ];
     final transport = <Widget>[
       _bareIcon(Icons.skip_previous,
-          label: '上一部',
-          size: 21,
-          enabled: _index > 0,
-          onTap: () {
-            if (_index > 0) _openAt(_index - 1, resume: true);
-            _wake();
-          }),
+          label: '上一部', size: 21, enabled: _index > 0, onTap: () {
+        if (_index > 0) _openAt(_index - 1, resume: true);
+        _wake();
+      }),
       if (!narrow && _show(PlayerDisplayItem.skip10))
         _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
           _engine.seek(_snap.position - const Duration(seconds: 10));
@@ -2068,18 +2173,17 @@ class _PlayerPageState extends State<PlayerPage>
       _bareIcon(Icons.skip_next,
           label: '下一部',
           size: 21,
-          enabled: _index + 1 < _items.length,
-          onTap: () {
-            if (_index + 1 < _items.length) {
-              _openAt(_index + 1, resume: true);
-            }
-            _wake();
-          }),
+          enabled: _index + 1 < _items.length, onTap: () {
+        if (_index + 1 < _items.length) {
+          _openAt(_index + 1, resume: true);
+        }
+        _wake();
+      }),
     ];
     return Positioned(
       left: narrow ? 8 : 12,
       right: narrow ? 8 : 12,
-      bottom: narrow ? 8 : 12,
+      bottom: (narrow ? 8 : 12) + MediaQuery.viewPaddingOf(context).bottom,
       child: AnimatedSlide(
         offset: _overlayVisible ? Offset.zero : const Offset(0, 0.25),
         duration: const Duration(milliseconds: 220),
@@ -2094,7 +2198,8 @@ class _PlayerPageState extends State<PlayerPage>
               decoration: BoxDecoration(
                 color: const Color(0xD90E1116),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.7),
+                border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14), width: 0.7),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -2147,13 +2252,17 @@ class _PlayerPageState extends State<PlayerPage>
             _toggleMute();
             _wake();
           }),
+          // Longer track, pulled up against the speaker icon: the
+          // old 62dp box with default overlay padding left a short
+          // track floating far from the glyph (2026-12-23).
           SizedBox(
-            width: 62,
+            key: const Key('volumeSlider'),
+            width: 118,
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 3,
-                thumbShape:
-                    const RoundSliderThumbShape(enabledThumbRadius: 5),
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 8),
               ),
               child: Slider(
                 value: vol.clamp(0, 100),
@@ -2196,65 +2305,61 @@ class _PlayerPageState extends State<PlayerPage>
               slider: true,
               label: '播放進度',
               value: '${(shown * 100).round()}%',
-              increasedValue:
-                  '${((shown + 0.05).clamp(0, 1) * 100).round()}%',
-              decreasedValue:
-                  '${((shown - 0.05).clamp(0, 1) * 100).round()}%',
-              onIncrease: () =>
-                  _engine.seek(dur * (shown + 0.05).clamp(0, 1)),
-              onDecrease: () =>
-                  _engine.seek(dur * (shown - 0.05).clamp(0, 1)),
+              increasedValue: '${((shown + 0.05).clamp(0, 1) * 100).round()}%',
+              decreasedValue: '${((shown - 0.05).clamp(0, 1) * 100).round()}%',
+              onIncrease: () => _engine.seek(dur * (shown + 0.05).clamp(0, 1)),
+              onDecrease: () => _engine.seek(dur * (shown - 0.05).clamp(0, 1)),
               child: SizedBox(
                 key: _seekBarKey,
                 height: 12,
                 child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Positioned(
-                        left: 6,
-                        right: 6,
-                        child: Container(
-                          key: const Key('seekTrack'),
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: Colors.white12,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                          child: Stack(children: [
-                            FractionallySizedBox(
-                              widthFactor: bufferRatio,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white24,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned(
+                      left: 6,
+                      right: 6,
+                      child: Container(
+                        key: const Key('seekTrack'),
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.white12,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                        child: Stack(children: [
+                          FractionallySizedBox(
+                            widthFactor: bufferRatio,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white24,
+                                borderRadius: BorderRadius.circular(2),
                               ),
                             ),
-                            FractionallySizedBox(
-                              widthFactor: shown,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
+                          ),
+                          FractionallySizedBox(
+                            widthFactor: shown,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(2),
                               ),
                             ),
-                          ]),
-                        ),
-                      ),
-                      Positioned(
-                        left: 6 + shown * (width - 12) - 6,
-                        child: Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(6),
                           ),
+                        ]),
+                      ),
+                    ),
+                    Positioned(
+                      left: 6 + shown * (width - 12) - 6,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
+                ),
               ),
             );
           }),
@@ -2343,23 +2448,30 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
-  Widget _infoRow(BuildContext context) {
+  /// Bitrate + dropped frames, overlaid on the video above the
+  /// bottom bar (it used to reserve a strip under the video,
+  /// which read as a black frame around the picture). Fades with
+  /// the rest of the overlay; nothing known -> nothing shown.
+  Widget _infoOverlay(bool narrow) {
     if (!_show(PlayerDisplayItem.info)) return const SizedBox.shrink();
-    // Bitrate + dropped frames only, right-aligned. Title and
-    // decoder live in the top bar; fps moved up beside the quality
-    // chip. Nothing known yet -> no row at all, no blank strip.
     final text = bottomInfoText(_bitrate, _droppedFrames);
     if (text == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Text(
-          text,
-          maxLines: 1,
-          style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 11),
+    return Positioned(
+      right: narrow ? 16 : 20,
+      bottom: narrow ? 86 : 94,
+      child: AnimatedOpacity(
+        opacity: _overlayVisible ? 1 : 0,
+        duration: const Duration(milliseconds: 220),
+        child: IgnorePointer(
+          child: Text(
+            key: const Key('infoOverlay'),
+            text,
+            maxLines: 1,
+            style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                shadows: [Shadow(color: Colors.black87, blurRadius: 6)]),
+          ),
         ),
       ),
     );
@@ -2528,10 +2640,8 @@ class _PlayerPageState extends State<PlayerPage>
         ],
         if (_crop != null)
           PopupMenuItem(
-              value: 'crop',
-              child: Text(_cropApplied ? '取消去黑邊' : '直立去黑邊')),
-        if (_hasQueue)
-          const PopupMenuItem(value: 'queue', child: Text('播放佇列')),
+              value: 'crop', child: Text(_cropApplied ? '取消去黑邊' : '直立去黑邊')),
+        if (_hasQueue) const PopupMenuItem(value: 'queue', child: Text('播放佇列')),
         PopupMenuItem(value: 'fit', child: Text('畫面比例')),
         PopupMenuItem(value: 'sleep', child: Text('睡眠定時')),
         if (Platform.isAndroid)
@@ -2736,8 +2846,8 @@ class _PlayerPageState extends State<PlayerPage>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text('解碼',
-                    style: TextStyle(
-                        fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    style:
+                        TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 10),
                 SegmentedButton<String>(
                   showSelectedIcon: false,
@@ -2759,8 +2869,8 @@ class _PlayerPageState extends State<PlayerPage>
                     contentPadding: EdgeInsets.zero,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(9)),
-                    title: const Text('零拷貝硬解',
-                        style: TextStyle(fontSize: 13.5)),
+                    title:
+                        const Text('零拷貝硬解', style: TextStyle(fontSize: 13.5)),
                     value: s.boolOf('zeroCopyHwdec', true),
                     onChanged: (v) {
                       s.setBool('zeroCopyHwdec', v);
@@ -2774,8 +2884,8 @@ class _PlayerPageState extends State<PlayerPage>
                     contentPadding: EdgeInsets.zero,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(9)),
-                    title: const Text('直立去黑邊',
-                        style: TextStyle(fontSize: 13.5)),
+                    title:
+                        const Text('直立去黑邊', style: TextStyle(fontSize: 13.5)),
                     value: _cropApplied,
                     onChanged: (_) {
                       _toggleCrop();
@@ -2820,7 +2930,8 @@ class _SpeedSlider extends StatelessWidget {
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
       double xFor(double v) =>
-          _inset + (v - speedMin) / (speedMax - speedMin) * (width - _inset * 2);
+          _inset +
+          (v - speedMin) / (speedMax - speedMin) * (width - _inset * 2);
       return Semantics(
         slider: true,
         label: '播放倍速',
@@ -2973,8 +3084,7 @@ class _GaugePainter extends CustomPainter {
       false,
       linePaint,
     );
-    final angle =
-        ((rate - 1) * 55).clamp(-78.0, 78.0) * math.pi / 180;
+    final angle = ((rate - 1) * 55).clamp(-78.0, 78.0) * math.pi / 180;
     final len = radius * 0.66;
     canvas.drawLine(
       center,

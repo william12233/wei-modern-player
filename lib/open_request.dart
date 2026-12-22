@@ -12,16 +12,62 @@ library;
 /// Video extensions WMP registers / accepts. libmpv plays far more
 /// than this; these are the ones worth claiming as a default player.
 const List<String> videoExtensions = [
-  'mp4', 'mkv', 'avi', 'mov', 'webm', 'ts', 'm2ts', 'mts', 'wmv', 'flv',
-  'mpg', 'mpeg', 'm4v', '3gp', '3g2', 'rmvb', 'rm', 'vob', 'ogv', 'f4v',
-  'asf', 'divx', 'm2v', 'mp2', 'mpv', 'qt', 'amv', 'mxf',
+  'mp4',
+  'mkv',
+  'avi',
+  'mov',
+  'webm',
+  'ts',
+  'm2ts',
+  'mts',
+  'wmv',
+  'flv',
+  'mpg',
+  'mpeg',
+  'm4v',
+  '3gp',
+  '3g2',
+  'rmvb',
+  'rm',
+  'vob',
+  'ogv',
+  'f4v',
+  'asf',
+  'divx',
+  'm2v',
+  'mp2',
+  'mpv',
+  'qt',
+  'amv',
+  'mxf',
 ];
 
 /// Audio extensions (audio-only playback is a main-player basic).
 const List<String> audioExtensions = [
-  'mp3', 'flac', 'wav', 'aac', 'ogg', 'oga', 'opus', 'm4a', 'wma', 'ape',
-  'aif', 'aiff', 'mid', 'midi', 'mka', 'ac3', 'dts', 'eac3', 'mp2a', 'ra',
-  'wv', 'tta', 'dsf', 'dff',
+  'mp3',
+  'flac',
+  'wav',
+  'aac',
+  'ogg',
+  'oga',
+  'opus',
+  'm4a',
+  'wma',
+  'ape',
+  'aif',
+  'aiff',
+  'mid',
+  'midi',
+  'mka',
+  'ac3',
+  'dts',
+  'eac3',
+  'mp2a',
+  'ra',
+  'wv',
+  'tta',
+  'dsf',
+  'dff',
 ];
 
 const List<String> mediaExtensions = [...videoExtensions, ...audioExtensions];
@@ -47,7 +93,14 @@ const List<String> audioMimeTypes = [
 
 /// Subtitle sidecar extensions (drag-drop / picker, not association).
 const List<String> subtitleExtensions = [
-  'srt', 'ass', 'ssa', 'vtt', 'sub', 'smi', 'sbv', 'ttml',
+  'srt',
+  'ass',
+  'ssa',
+  'vtt',
+  'sub',
+  'smi',
+  'sbv',
+  'ttml',
 ];
 
 enum OpenSourceKind { file, contentUri, network, unknown }
@@ -239,10 +292,10 @@ List<OpenItem> parseCommandLineArgs(
 /// chat messages). Only http(s); trailing punctuation trimmed.
 List<String> extractUrlsFromText(String text) {
   final urls = <String>[];
-  for (final match
-      in RegExp(r'https?://[^\s<>"' "'" r']+').allMatches(text)) {
+  for (final match in RegExp(r'https?://[^\s<>"' "'" r']+').allMatches(text)) {
     var url = match.group(0)!;
-    while (url.isNotEmpty && '.,;:!?)]}\u3002\uff0c'.contains(url[url.length - 1])) {
+    while (url.isNotEmpty &&
+        '.,;:!?)]}\u3002\uff0c'.contains(url[url.length - 1])) {
       url = url.substring(0, url.length - 1);
     }
     if (url.length > 8 && !urls.contains(url)) urls.add(url);
@@ -273,8 +326,7 @@ List<OpenItem> parseIntentMap(Map<Object?, Object?>? raw) {
     int? size;
     if (names is Map) name = names[uri] as String?;
     if (sizes is Map) size = (sizes[uri] as num?)?.toInt();
-    final source =
-        uri.startsWith('file://') ? fileUriToPath(uri) : uri;
+    final source = uri.startsWith('file://') ? fileUriToPath(uri) : uri;
     items.add(OpenItem(
       source: source,
       title: (name != null && name.isNotEmpty) ? name : titleForSource(uri),
@@ -301,55 +353,97 @@ List<OpenItem> parseIntentMap(Map<Object?, Object?>? raw) {
   return items;
 }
 
-/// Registry commands (HKCU, no admin needed) that register WMP's
-/// ProgIds, OpenWithProgids and Capabilities so Windows Settings >
-/// Default apps can offer WMP for every media extension. The Inno
-/// Setup installer writes the same keys under HKA; the portable
-/// build uses these from Settings. Pure: returns argv lists for
-/// reg.exe so the exact keys are unit-testable.
-List<List<String>> windowsAssociationRegCommands(String exePath) {
-  List<String> add(String key, String? valueName, String data) => [
-        'add', key,
-        if (valueName == null) ...['/ve'] else ...['/v', valueName],
-        '/t', 'REG_SZ', '/d', data, '/f',
-      ];
-  final commands = <List<String>>[];
+/// One registry value WMP writes for Windows file associations.
+typedef WindowsRegEntry = ({String key, String? valueName, String data});
+
+/// Every registry value that makes WMP appear in Explorer's
+/// "Open with" list and in Settings > Default apps, for both the
+/// installer (HKA in installer/wmp.iss) and the portable build
+/// (HKCU, no admin). OpenWithProgids alone was not enough: the
+/// portable build never showed up under "More apps" and the user
+/// had to browse to the exe by hand. The full set Windows looks
+/// at is ProgId + FriendlyAppName, Capabilities +
+/// RegisteredApplications, and Applications\<exe> with
+/// SupportedTypes / OpenWithList. Pure and unit-tested.
+List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
+  final exeName = exePath.split(RegExp(r'[\\/]')).last;
+  final entries = <WindowsRegEntry>[];
+  void add(String key, String? valueName, String data) =>
+      entries.add((key: key, valueName: valueName, data: data));
   for (final (progId, label) in [
     ('WMP.Video', 'WMP 影片'),
     ('WMP.Audio', 'WMP 音訊'),
   ]) {
-    commands.add(add(r'HKCU\Software\Classes\' + progId, null, label));
-    commands.add(add(
-        r'HKCU\Software\Classes\' + progId + r'\DefaultIcon',
-        null,
-        '"$exePath",0'));
-    commands.add(add(
-        r'HKCU\Software\Classes\' + progId + r'\shell\open\command',
-        null,
-        '"$exePath" "%1"'));
+    final base = r'HKCU\Software\Classes\' + progId;
+    add(base, null, label);
+    add(base + r'\DefaultIcon', null, '"$exePath",0');
+    add(base + r'\shell\open', 'FriendlyAppName', 'WMP');
+    add(base + r'\shell\open\command', null, '"$exePath" "%1"');
   }
-  commands.add(add(r'HKCU\Software\WMP\Capabilities', 'ApplicationName', 'WMP'));
-  commands.add(add(r'HKCU\Software\WMP\Capabilities',
-      'ApplicationDescription', 'Wei Modern Player 影音播放器'));
-  for (final ext in videoExtensions) {
-    commands.add(add(
-        r'HKCU\Software\Classes\.' + ext + r'\OpenWithProgids',
-        'WMP.Video', ''));
-    commands.add(add(
-        r'HKCU\Software\WMP\Capabilities\FileAssociations',
-        '.$ext', 'WMP.Video'));
+  add(r'HKCU\Software\WMP\Capabilities', 'ApplicationName', 'WMP');
+  add(r'HKCU\Software\WMP\Capabilities', 'ApplicationDescription',
+      'Wei Modern Player 影音播放器');
+  add(r'HKCU\Software\WMP\Capabilities', 'ApplicationIcon', '"$exePath",0');
+  // Applications\<exe> is what Explorer's Open-with picker lists
+  // by name; without it WMP only appears via "choose another app"
+  // and browsing to the folder.
+  final appBase = r'HKCU\Software\Classes\Applications\' + exeName;
+  add(appBase, 'FriendlyAppName', 'WMP');
+  add(appBase + r'\DefaultIcon', null, '"$exePath",0');
+  add(appBase + r'\shell\open', 'FriendlyAppName', 'WMP');
+  add(appBase + r'\shell\open\command', null, '"$exePath" "%1"');
+  for (final (exts, progId) in [
+    (videoExtensions, 'WMP.Video'),
+    (audioExtensions, 'WMP.Audio'),
+  ]) {
+    for (final ext in exts) {
+      add(r'HKCU\Software\Classes\.' + ext + r'\OpenWithProgids', progId, '');
+      add(r'HKCU\Software\Classes\.' + ext + r'\OpenWithList\' + exeName, null,
+          '');
+      add(r'HKCU\Software\WMP\Capabilities\FileAssociations', '.$ext', progId);
+      add(appBase + r'\SupportedTypes', '.$ext', '');
+    }
   }
-  for (final ext in audioExtensions) {
-    commands.add(add(
-        r'HKCU\Software\Classes\.' + ext + r'\OpenWithProgids',
-        'WMP.Audio', ''));
-    commands.add(add(
-        r'HKCU\Software\WMP\Capabilities\FileAssociations',
-        '.$ext', 'WMP.Audio'));
+  add(r'HKCU\Software\RegisteredApplications', 'WMP',
+      r'Software\WMP\Capabilities');
+  return entries;
+}
+
+/// reg.exe argv lists for [windowsAssociationEntries] (kept for
+/// tests and as a fallback path).
+List<List<String>> windowsAssociationRegCommands(String exePath) => [
+      for (final e in windowsAssociationEntries(exePath))
+        [
+          'add',
+          e.key,
+          if (e.valueName == null) ...['/ve'] else ...['/v', e.valueName!],
+          '/t',
+          'REG_SZ',
+          '/d',
+          e.data,
+          '/f',
+        ],
+    ];
+
+/// A .reg file importing every association entry in one reg.exe
+/// call (hundreds of values; spawning reg.exe per value was slow
+/// enough to notice). HKCU keys become HKEY_CURRENT_USER.
+String windowsAssociationRegFile(String exePath) {
+  String esc(String v) => v.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+  final byKey = <String, List<WindowsRegEntry>>{};
+  for (final e in windowsAssociationEntries(exePath)) {
+    byKey.putIfAbsent(e.key, () => []).add(e);
   }
-  commands.add(add(r'HKCU\Software\RegisteredApplications', 'WMP',
-      r'Software\WMP\Capabilities'));
-  return commands;
+  final b = StringBuffer('Windows Registry Editor Version 5.00\r\n');
+  for (final entry in byKey.entries) {
+    final key = entry.key.replaceFirst('HKCU', 'HKEY_CURRENT_USER');
+    b.write('\r\n[$key]\r\n');
+    for (final e in entry.value) {
+      final name = e.valueName == null ? '@' : '"${esc(e.valueName!)}"';
+      b.write('$name="${esc(e.data)}"\r\n');
+    }
+  }
+  return b.toString();
 }
 
 /// How the app presents itself for an open request.

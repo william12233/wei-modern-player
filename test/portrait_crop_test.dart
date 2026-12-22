@@ -5,6 +5,36 @@ import 'package:wei_modern_player/open_coordinator.dart';
 import 'package:wei_modern_player/portrait_crop.dart';
 
 void main() {
+  group('crop auto-apply stability (2026-12-23 sudden black bars)', () {
+    test('early detection auto-applies, late detection does not jump', () {
+      expect(
+          shouldAutoApplyCrop(elapsedSinceOpen: const Duration(seconds: 2)),
+          isTrue);
+      expect(
+          shouldAutoApplyCrop(elapsedSinceOpen: const Duration(seconds: 6)),
+          isTrue);
+      expect(
+          shouldAutoApplyCrop(elapsedSinceOpen: const Duration(seconds: 20)),
+          isFalse);
+    });
+    test('canvas aspect mismatch refuses apply, unknown actual passes', () {
+      expect(
+          cropCanvasMatches(
+              cropCanvasW: 1920, cropCanvasH: 1080,
+              actualW: 1920, actualH: 1080),
+          isTrue);
+      expect(
+          cropCanvasMatches(
+              cropCanvasW: 1920, cropCanvasH: 1080,
+              actualW: 1080, actualH: 1920),
+          isFalse);
+      expect(
+          cropCanvasMatches(
+              cropCanvasW: 1920, cropCanvasH: 1080, actualW: 0, actualH: 0),
+          isTrue);
+    });
+  });
+
   group('judgePortraitCrop', () {
     test('portrait content baked into 16:9 canvas triggers', () {
       // 608x1080 content centred in 1920x1080.

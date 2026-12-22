@@ -132,6 +132,56 @@ void main() {
       }
     });
 
+    test('open-with registration is complete (not just ProgIds)', () {
+      // Regression 2026-12-23: right-click > Open with > More apps
+      // never offered WMP (portable, D:\WMP-...); user had to
+      // browse to the exe. Explorer needs FriendlyAppName +
+      // Applications\<exe> SupportedTypes/OpenWithList too.
+      final entries =
+          windowsAssociationEntries(r'D:\WMP\wei_modern_player.exe');
+      bool has(String keyPart, String? name, [String? data]) =>
+          entries.any((e) =>
+              e.key.contains(keyPart) &&
+              e.valueName == name &&
+              (data == null || e.data == data));
+      expect(has(r'Classes\WMP.Video\shell\open', 'FriendlyAppName', 'WMP'),
+          isTrue);
+      expect(has(r'Capabilities', 'ApplicationIcon'), isTrue);
+      expect(
+          has(r'Classes\Applications\wei_modern_player.exe',
+              'FriendlyAppName', 'WMP'),
+          isTrue);
+      expect(
+          has(r'Applications\wei_modern_player.exe\shell\open\command', null,
+              r'"D:\WMP\wei_modern_player.exe" "%1"'),
+          isTrue);
+      for (final ext in mediaExtensions) {
+        expect(
+            has(r'Applications\wei_modern_player.exe\SupportedTypes',
+                '.$ext'),
+            isTrue,
+            reason: 'SupportedTypes missing .$ext');
+        expect(has('.$ext\\OpenWithList\\wei_modern_player.exe', null),
+            isTrue,
+            reason: 'OpenWithList missing .$ext');
+      }
+      final reg = windowsAssociationRegFile(r'D:\WMP\wei_modern_player.exe');
+      expect(reg, startsWith('Windows Registry Editor Version 5.00'));
+      expect(reg, contains(r'[HKEY_CURRENT_USER\Software\Classes\WMP.Video]'));
+      expect(reg, contains(r'@="\"D:\\WMP\\wei_modern_player.exe\" \"%1\""'));
+      expect(reg, contains('"FriendlyAppName"="WMP"'));
+      final iss = File('installer/wmp.iss').readAsStringSync();
+      for (final token in [
+        'FriendlyAppName',
+        r'Classes\Applications\{#MyAppExeName}',
+        'SupportedTypes',
+        'OpenWithList',
+        'ApplicationIcon',
+      ]) {
+        expect(iss, contains(token), reason: 'installer missing $token');
+      }
+    });
+
     test('portable reg commands cover every extension', () {
       final cmds = windowsAssociationRegCommands(r'C:\WMP\wei_modern_player.exe');
       final joined = cmds.map((c) => c.join(' ')).join('\n');

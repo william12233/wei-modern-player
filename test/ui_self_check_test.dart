@@ -372,10 +372,10 @@ ThemeData _testTheme() {
 }
 
 Future<GlobalKey> _pumpPage(WidgetTester tester, Widget home,
-    {bool realIo = false}) async {
+    {bool realIo = false, Size? size}) async {
   debugDefaultTargetPlatformOverride = TargetPlatform.android;
   addTearDown(() => debugDefaultTargetPlatformOverride = null);
-  tester.view.physicalSize = _phone;
+  tester.view.physicalSize = size ?? _phone;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final key = GlobalKey();
@@ -711,6 +711,38 @@ void main() {
     await _capture(tester, '14-crop-bars', key);
   });
 
+  testWidgets('player wide: volume slider long and close to icon',
+      (tester) async {
+    final settings = await _settings();
+    await _pumpPage(
+      tester,
+      PlayerPage(
+        settings: settings,
+        path: '/fake/Sample Movie.mp4',
+        title: 'Sample Movie.mp4',
+        engineOverride: _FakeEngine(),
+      ),
+      size: const Size(1280, 720),
+    );
+    final slider = tester.getRect(find.byKey(const Key('volumeSlider')));
+    final icon = tester.getRect(find.byIcon(Icons.volume_up));
+    expect(slider.width, greaterThanOrEqualTo(110),
+        reason: 'volume track must not be the old short 62dp');
+    expect(slider.left - icon.right, lessThanOrEqualTo(14),
+        reason: 'volume track must sit close to the speaker icon');
+    expect(slider.center.dy, closeTo(icon.center.dy, 2));
+    // Edge-to-edge both platforms (2026-12-23 three-side black):
+    // with system insets present the video area still starts at
+    // the window edge; only overlay bars pad by viewPadding.
+    tester.view.viewPadding =
+        const FakeViewPadding(top: 24, bottom: 16, left: 30, right: 30);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getRect(find.byKey(const Key('topBar'))).top, 0);
+    expect(tester.getRect(find.byKey(const Key('topBar'))).left, 0);
+    expect(tester.getRect(find.byKey(const Key('bottomBar'))).bottom,
+        closeTo(720 - 12 - 16, 1));
+  });
+
   testWidgets('player page overlay', (tester) async {
     final settings = await _settings();
     final key = await _pumpPage(
@@ -738,6 +770,15 @@ void main() {
     );
     expect(find.text('1920×1080 · 30fps'), findsOneWidget);
     expect(find.text('8.4 Mbps · 掉幀 0'), findsOneWidget);
+    // Video fills the window (2026-12-23): bitrate/dropped info
+    // overlays the picture above the bottom bar instead of
+    // reserving a black strip under the video.
+    final infoRect = tester.getRect(find.byKey(const Key('infoOverlay')));
+    final barRect = tester.getRect(find.byKey(const Key('bottomBar')));
+    expect(infoRect.bottom, lessThanOrEqualTo(barRect.top + 1),
+        reason: 'info must overlay above the bottom bar, not below video');
+    expect(barRect.bottom, greaterThan(844 - 24),
+        reason: 'bottom bar sits at the window edge, no reserved strip');
     // No quality entry on the player; decoder chip is the entry.
     expect(find.byIcon(Icons.image_outlined), findsNothing);
     expect(find.byKey(const Key('decoderChip')), findsOneWidget);

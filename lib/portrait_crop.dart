@@ -563,6 +563,34 @@ Future<({List<({int w, int h, Uint8List rgba})> frames, int attempted})>
   return (frames: frames, attempted: times.length);
 }
 
+/// Auto-apply window: detection that finishes long after playback
+/// started must not suddenly transform the picture mid-playback
+/// (2026-12-23: black bars appeared out of nowhere while watching).
+/// Late results are cached and applied at the start of the next
+/// open instead; the manual toggle stays available meanwhile.
+const Duration cropAutoApplyWindow = Duration(seconds: 6);
+
+bool shouldAutoApplyCrop({required Duration elapsedSinceOpen}) =>
+    elapsedSinceOpen <= cropAutoApplyWindow;
+
+/// A crop measured against a canvas whose aspect no longer matches
+/// the actual video canvas (stale cache / wrong probe) would shrink
+/// the picture inside black bars instead of removing them. Refuse
+/// to apply when both aspects are known and differ by >3%.
+bool cropCanvasMatches({
+  required int cropCanvasW,
+  required int cropCanvasH,
+  required int actualW,
+  required int actualH,
+}) {
+  if (cropCanvasW <= 0 || cropCanvasH <= 0 || actualW <= 0 || actualH <= 0) {
+    return true; // unknown actual: keep previous behaviour
+  }
+  final a = cropCanvasW / cropCanvasH;
+  final b = actualW / actualH;
+  return (a - b).abs() / b <= 0.03;
+}
+
 /// Display-layer crop transform.
 ///
 /// Why not mpv's video-crop alone: media_kit renders into a texture

@@ -46,8 +46,8 @@ Future<void> main(List<String> args) async {
   // exits to the source app. Icon launch has no items -> library.
   var initialItems = const <OpenItem>[];
   if (Platform.isWindows) {
-    initialItems = parseCommandLineArgs(args,
-        exists: (path) => File(path).existsSync());
+    initialItems =
+        parseCommandLineArgs(args, exists: (path) => File(path).existsSync());
     if (settings.boolOf('singleInstance', true) &&
         await SingleInstance.forwardIfRunning(initialItems)) {
       // Handed to the running instance (library session plays it and
@@ -56,6 +56,12 @@ Future<void> main(List<String> args) async {
       exit(0);
     }
     await windowManager.ensureInitialized();
+    // Portable build has no installer to register file
+    // associations, and requiring a manual Settings tap meant
+    // Explorer's Open-with list never offered WMP. Register
+    // automatically (HKCU, no admin) whenever the exe path
+    // changes; never blocks startup or playback.
+    unawaited(autoRegisterPortableAssociations(settings));
     await Future.wait([
       windowManager.setTitle('WMP'),
       windowManager.setMinimumSize(const Size(720, 480)),
@@ -73,6 +79,37 @@ Future<void> main(List<String> args) async {
       await windowManager.focus();
       OpenCoordinator.instance.emitExternal(items);
     });
+  }
+}
+
+/// Writes the full Windows association registry set (ProgIds,
+/// Capabilities, Applications\<exe>) for this exe via one
+/// reg.exe import. Returns true on success.
+Future<bool> registerWindowsAssociations() async {
+  try {
+    final regFile = File('${Directory.systemTemp.path}\\wmp-associations.reg');
+    await regFile
+        .writeAsString(windowsAssociationRegFile(Platform.resolvedExecutable));
+    final result = await Process.run('reg.exe', ['import', regFile.path]);
+    if (result.exitCode != 0) return false;
+    // Ask Explorer to refresh association icons/lists.
+    unawaited(Process.run('ie4uinit.exe', ['-show'])
+        .catchError((_) => ProcessResult(0, 0, '', '')));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Portable-only: register associations once per exe location so
+/// Open-with offers WMP without a manual Settings tap, and moving
+/// the portable folder re-points the registration at the new path.
+Future<void> autoRegisterPortableAssociations(SettingsStore settings) async {
+  if (!UpdateService.isPortable) return;
+  final exe = Platform.resolvedExecutable;
+  if (settings.stringOf('assocRegisteredExe', '') == exe) return;
+  if (await registerWindowsAssociations()) {
+    settings.setString('assocRegisteredExe', exe);
   }
 }
 
@@ -182,230 +219,222 @@ class WmpApp extends StatelessWidget {
       ),
     );
   }
-
 }
 
 /// App theme (both settled palettes). Top-level so the UI
 /// self-check can render pages with the real theme.
 ThemeData wmpTheme(AppTheme t) {
-    final scheme = switch (t) {
-      // 石墨柔和 (default)
-      AppTheme.graphite => const ColorScheme.dark(
-          primary: Color(0xFFD7E3EE),
-          onPrimary: Color(0xFF14181D),
-          primaryContainer: Color(0xFF46627E),
-          onPrimaryContainer: Color(0xFFFFFFFF),
-          secondary: Color(0xFF9FB0BE),
-          secondaryContainer: Color(0xFF3A4654),
-          onSecondaryContainer: Color(0xFFE8ECEF),
-          surface: Color(0xFF0C0F13),
-          onSurface: Color(0xFFEDF0F3),
-          onSurfaceVariant: Color(0xFFB4C0CC),
-          surfaceContainerLowest: Color(0xFF080A0D),
-          surfaceContainerLow: Color(0xFF141920),
-          surfaceContainer: Color(0xFF1D242E),
-          surfaceContainerHigh: Color(0xFF28313D),
-          surfaceContainerHighest: Color(0xFF333E4B),
-          outline: Color(0xFF6B7A89),
-          outlineVariant: Color(0xFF3D4856),
-        ),
-      // 影院黑金
-      AppTheme.blackGold => const ColorScheme.dark(
-          primary: Color(0xFFD8B36A),
-          onPrimary: Color(0xFF1A1408),
-          primaryContainer: Color(0xFF7A5E26),
-          onPrimaryContainer: Color(0xFFFFFFFF),
-          secondary: Color(0xFFC9A85C),
-          secondaryContainer: Color(0xFF55431F),
-          onSecondaryContainer: Color(0xFFF2EDE3),
-          surface: Color(0xFF0B0A08),
-          onSurface: Color(0xFFF3EEE2),
-          onSurfaceVariant: Color(0xFFC6B995),
-          surfaceContainerLowest: Color(0xFF080706),
-          surfaceContainerLow: Color(0xFF171410),
-          surfaceContainer: Color(0xFF211C14),
-          surfaceContainerHigh: Color(0xFF2E2719),
-          surfaceContainerHighest: Color(0xFF3D3420),
-          outline: Color(0xFF8A7648),
-          outlineVariant: Color(0xFF4A3F27),
-        ),
-    };
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: scheme.surface,
-      fontFamilyFallback: const ['Noto Sans TC', 'Microsoft JhengHei'],
-      textTheme: TextTheme(
-        titleLarge: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.2,
-            color: scheme.onSurface),
-        titleMedium: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurface),
-        bodyMedium: TextStyle(fontSize: 13, color: scheme.onSurface),
-        bodySmall:
-            TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-        labelLarge: TextStyle(fontSize: 13, color: scheme.onSurface),
+  final scheme = switch (t) {
+    // 石墨柔和 (default)
+    AppTheme.graphite => const ColorScheme.dark(
+        primary: Color(0xFFD7E3EE),
+        onPrimary: Color(0xFF14181D),
+        primaryContainer: Color(0xFF46627E),
+        onPrimaryContainer: Color(0xFFFFFFFF),
+        secondary: Color(0xFF9FB0BE),
+        secondaryContainer: Color(0xFF3A4654),
+        onSecondaryContainer: Color(0xFFE8ECEF),
+        surface: Color(0xFF0C0F13),
+        onSurface: Color(0xFFEDF0F3),
+        onSurfaceVariant: Color(0xFFB4C0CC),
+        surfaceContainerLowest: Color(0xFF080A0D),
+        surfaceContainerLow: Color(0xFF141920),
+        surfaceContainer: Color(0xFF1D242E),
+        surfaceContainerHigh: Color(0xFF28313D),
+        surfaceContainerHighest: Color(0xFF333E4B),
+        outline: Color(0xFF6B7A89),
+        outlineVariant: Color(0xFF3D4856),
       ),
-      cardTheme: CardThemeData(
-        color: scheme.surfaceContainer,
-        elevation: 0,
-        clipBehavior: Clip.antiAlias,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: scheme.outlineVariant, width: 0.7),
-        ),
+    // 影院黑金
+    AppTheme.blackGold => const ColorScheme.dark(
+        primary: Color(0xFFD8B36A),
+        onPrimary: Color(0xFF1A1408),
+        primaryContainer: Color(0xFF7A5E26),
+        onPrimaryContainer: Color(0xFFFFFFFF),
+        secondary: Color(0xFFC9A85C),
+        secondaryContainer: Color(0xFF55431F),
+        onSecondaryContainer: Color(0xFFF2EDE3),
+        surface: Color(0xFF0B0A08),
+        onSurface: Color(0xFFF3EEE2),
+        onSurfaceVariant: Color(0xFFC6B995),
+        surfaceContainerLowest: Color(0xFF080706),
+        surfaceContainerLow: Color(0xFF171410),
+        surfaceContainer: Color(0xFF211C14),
+        surfaceContainerHigh: Color(0xFF2E2719),
+        surfaceContainerHighest: Color(0xFF3D3420),
+        outline: Color(0xFF8A7648),
+        outlineVariant: Color(0xFF4A3F27),
       ),
-      iconTheme: IconThemeData(color: scheme.onSurface, size: 20),
-      iconButtonTheme: IconButtonThemeData(
-        style: ButtonStyle(
-          foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
-          visualDensity: VisualDensity.compact,
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: ButtonStyle(
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-          ),
-          textStyle: const WidgetStatePropertyAll(
-              TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: ButtonStyle(
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-          ),
-          textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 13)),
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: scheme.surfaceContainerHighest,
-        selectedColor: scheme.primaryContainer,
-        checkmarkColor: scheme.onPrimaryContainer,
+  };
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: scheme.surface,
+    fontFamilyFallback: const ['Noto Sans TC', 'Microsoft JhengHei'],
+    textTheme: TextTheme(
+      titleLarge: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+          color: scheme.onSurface),
+      titleMedium: TextStyle(
+          fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface),
+      bodyMedium: TextStyle(fontSize: 13, color: scheme.onSurface),
+      bodySmall: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+      labelLarge: TextStyle(fontSize: 13, color: scheme.onSurface),
+    ),
+    cardTheme: CardThemeData(
+      color: scheme.surfaceContainer,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: scheme.outlineVariant, width: 0.7),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        labelStyle: TextStyle(fontSize: 12, color: scheme.onSurface),
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
       ),
-      popupMenuTheme: PopupMenuThemeData(
-        color: scheme.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: scheme.outlineVariant, width: 0.7),
-        ),
-        textStyle: TextStyle(fontSize: 13, color: scheme.onSurface),
-      ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.primary,
-        linearTrackColor: scheme.surfaceContainerHighest,
-      ),
-      // Big title aligns with section titles below (12 padding + 4),
-      // same position on every page.
-      appBarTheme: AppBarTheme(
-        titleSpacing: 16,
-        leadingWidth: 48,
-        centerTitle: false,
-        backgroundColor: scheme.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        titleTextStyle: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.2,
-            color: scheme.onSurface),
-        iconTheme: IconThemeData(color: scheme.onSurface, size: 20),
-        actionsIconTheme:
-            IconThemeData(color: scheme.onSurface, size: 20),
-      ),
-      // Rounded rectangles everywhere, never pills/capsules.
-      segmentedButtonTheme: SegmentedButtonThemeData(
-        style: ButtonStyle(
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-          ),
-          backgroundColor: WidgetStateProperty.resolveWith((states) =>
-              states.contains(WidgetState.selected)
-                  ? scheme.primaryContainer
-                  : scheme.surfaceContainerHighest),
-          foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
-          side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
-          visualDensity: VisualDensity.compact,
-          textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 13)),
-        ),
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        height: 60,
-        backgroundColor: scheme.surfaceContainerLow,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: scheme.primaryContainer,
-        indicatorShape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-      ),
-      navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: scheme.surfaceContainerLow,
-        indicatorColor: scheme.primaryContainer,
-        indicatorShape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-      ),
-      sliderTheme: SliderThemeData(
-        activeTrackColor: scheme.primary,
-        thumbColor: scheme.primary,
-        inactiveTrackColor: scheme.surfaceContainerHighest,
-      ),
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected)
-                ? scheme.onPrimary
-                : scheme.onSurfaceVariant),
-        trackColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected)
-                ? scheme.primary
-                : scheme.surfaceContainerHighest),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerHigh,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: scheme.outlineVariant, width: 0.7),
-        ),
-        titleTextStyle: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: scheme.onSurface),
-        contentTextStyle:
-            TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-      ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
-      ),
-      dividerTheme: DividerThemeData(color: scheme.outlineVariant),
-      listTileTheme: ListTileThemeData(
-        dense: true,
+    ),
+    iconTheme: IconThemeData(color: scheme.onSurface, size: 20),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
         visualDensity: VisualDensity.compact,
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14)),
       ),
-      // No tooltips anywhere in the app.
-      tooltipTheme: const TooltipThemeData(
-        triggerMode: TooltipTriggerMode.manual,
-        showDuration: Duration.zero,
-        waitDuration: Duration(days: 365),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+        textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
       ),
-    );
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 13)),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: scheme.surfaceContainerHighest,
+      selectedColor: scheme.primaryContainer,
+      checkmarkColor: scheme.onPrimaryContainer,
+      side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      labelStyle: TextStyle(fontSize: 12, color: scheme.onSurface),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+      ),
+      textStyle: TextStyle(fontSize: 13, color: scheme.onSurface),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: scheme.primary,
+      linearTrackColor: scheme.surfaceContainerHighest,
+    ),
+    // Big title aligns with section titles below (12 padding + 4),
+    // same position on every page.
+    appBarTheme: AppBarTheme(
+      titleSpacing: 16,
+      leadingWidth: 48,
+      centerTitle: false,
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleTextStyle: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+          color: scheme.onSurface),
+      iconTheme: IconThemeData(color: scheme.onSurface, size: 20),
+      actionsIconTheme: IconThemeData(color: scheme.onSurface, size: 20),
+    ),
+    // Rounded rectangles everywhere, never pills/capsules.
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerHighest),
+        foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
+        side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
+        visualDensity: VisualDensity.compact,
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 13)),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 60,
+      backgroundColor: scheme.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: scheme.primaryContainer,
+      indicatorShape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: scheme.surfaceContainerLow,
+      indicatorColor: scheme.primaryContainer,
+      indicatorShape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: scheme.primary,
+      thumbColor: scheme.primary,
+      inactiveTrackColor: scheme.surfaceContainerHighest,
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? scheme.onPrimary
+              : scheme.onSurfaceVariant),
+      trackColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.surfaceContainerHighest),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: scheme.outlineVariant, width: 0.7),
+      ),
+      titleTextStyle: TextStyle(
+          fontSize: 16, fontWeight: FontWeight.w700, color: scheme.onSurface),
+      contentTextStyle: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+    ),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+    listTileTheme: ListTileThemeData(
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    // No tooltips anywhere in the app.
+    tooltipTheme: const TooltipThemeData(
+      triggerMode: TooltipTriggerMode.manual,
+      showDuration: Duration.zero,
+      waitDuration: Duration(days: 365),
+    ),
+  );
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.settings, this.initialItems = const []});
+  const HomeShell(
+      {super.key, required this.settings, this.initialItems = const []});
 
   final SettingsStore settings;
 
@@ -470,10 +499,8 @@ int unwatchedBadgeCount(List<String> paths, Set<String> watched) {
 /// reads like a debug dump). The full path stays in the long-press
 /// remove dialog, where it is the thing being confirmed.
 String folderLocationLabel(String dirPath) {
-  final parts = dirPath
-      .split(RegExp(r'[/\\]'))
-      .where((e) => e.isNotEmpty)
-      .toList();
+  final parts =
+      dirPath.split(RegExp(r'[/\\]')).where((e) => e.isNotEmpty).toList();
   if (parts.length < 2) return '';
   final parent = parts[parts.length - 2];
   // Android internal storage root: /storage/emulated/<userId>/<folder>
@@ -494,7 +521,10 @@ String folderLocationLabel(String dirPath) {
 /// next candidate file. Diagnostics are visible in Settings > About.
 class VideoThumb extends StatefulWidget {
   const VideoThumb(
-      {super.key, required this.path, this.fallbackPaths = const [], this.radius = 10});
+      {super.key,
+      required this.path,
+      this.fallbackPaths = const [],
+      this.radius = 10});
   final String path;
   final List<String> fallbackPaths;
   final double radius;
@@ -696,8 +726,7 @@ class _VideoThumbState extends State<VideoThumb> {
             File(file),
             fit: BoxFit.cover,
             cacheWidth: 640,
-            errorBuilder: (_, __, ___) =>
-                placeholder(Icons.movie_outlined),
+            errorBuilder: (_, __, ___) => placeholder(Icons.movie_outlined),
           ),
         );
       },
@@ -872,7 +901,6 @@ class _FolderEntry {
   String get name => dir.path.split(Platform.pathSeparator).last;
 }
 
-
 /// Real per-file metadata (duration / resolution / fps), probed with a
 /// paused media_kit player and cached in SharedPreferences keyed by
 /// path+mtime+size. Failures show nothing; values are never invented.
@@ -936,8 +964,7 @@ String? resolutionFpsLabel(VideoMeta? meta,
     {required bool showResolution, required bool showFramerate}) {
   final res =
       (showResolution && meta?.height != null) ? '${meta!.height}p' : null;
-  final fps =
-      (showFramerate && meta?.fps != null) ? meta!.fps!.round() : null;
+  final fps = (showFramerate && meta?.fps != null) ? meta!.fps!.round() : null;
   if (res != null && fps != null) return '$res@$fps';
   if (res != null) return res;
   if (fps != null) return '${fps}fps';
@@ -1133,8 +1160,14 @@ class MetaProbe {
     props['count'] = await get('track-list/count');
     final count = int.tryParse(props['count']!) ?? 0;
     for (var i = 0; i < count && i < 16; i++) {
-      for (final field
-          in ['type', 'image', 'demux-w', 'demux-h', 'demux-fps', 'demux-rotate']) {
+      for (final field in [
+        'type',
+        'image',
+        'demux-w',
+        'demux-h',
+        'demux-fps',
+        'demux-rotate'
+      ]) {
         props['$i/$field'] = await get('track-list/$i/$field');
       }
     }
@@ -1150,7 +1183,6 @@ class MetaProbe {
     }
     return tracks.firstOrNull;
   }
-
 
   static Future<double?> _fpsProperty(
       NativePlayer platform, String name) async {
@@ -1176,8 +1208,7 @@ class MetaProbe {
   static Future<VideoMeta?> _probe(SettingsStore settings, String path) async {
     try {
       final stat = await File(path).stat();
-      final key =
-          '$path|${stat.modified.millisecondsSinceEpoch}|${stat.size}';
+      final key = '$path|${stat.modified.millisecondsSinceEpoch}|${stat.size}';
       final hit = _cache[key];
       if (hit != null) return hit;
       await _acquire();
@@ -1211,8 +1242,7 @@ class MetaProbe {
             // probe player never fights playback for the decoder.
             // Not a failure — retry shortly after returning.
             if (suspended && i > 1) {
-              _retryAt[path] =
-                  DateTime.now().add(const Duration(seconds: 15));
+              _retryAt[path] = DateTime.now().add(const Duration(seconds: 15));
               return null;
             }
             if (platform is NativePlayer && !isAudio) {
@@ -1237,8 +1267,7 @@ class MetaProbe {
           if (platform is NativePlayer) {
             containerFps = await _fpsProperty(platform, 'container-fps');
             if (containerFps == null) {
-              estimatedFps =
-                  await _fpsProperty(platform, 'estimated-vf-fps');
+              estimatedFps = await _fpsProperty(platform, 'estimated-vf-fps');
             }
             directW = int.tryParse(await platform
                 .getProperty('dwidth')
@@ -1285,8 +1314,7 @@ class MetaProbe {
           } else {
             diagPartial++;
             if (!isAudio) {
-              _retryAt[path] =
-                  DateTime.now().add(const Duration(minutes: 2));
+              _retryAt[path] = DateTime.now().add(const Duration(minutes: 2));
             }
           }
           // Partial results are shown for this session but never
@@ -1345,6 +1373,7 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     return null;
   }
+
   final Map<String, int> _sizes = {};
   final Map<String, DateTime> _modified = {};
   final Map<String, bool> _subtitleCache = {};
@@ -1401,8 +1430,8 @@ class _LibraryPageState extends State<LibraryPage> {
                 onTimeout: () => <Permission, PermissionStatus>{});
         if (generation != _scanGeneration) return;
         final mediaDenied = statuses.isNotEmpty &&
-            statuses.values.every((s) =>
-                s.isDenied || s.isPermanentlyDenied || s.isRestricted);
+            statuses.values.every(
+                (s) => s.isDenied || s.isPermanentlyDenied || s.isRestricted);
         // Current profile's storage root (/storage/emulated/0 for
         // the primary user, /storage/emulated/<id> inside Secure
         // Folder). Scanning another profile's root is unreadable.
@@ -1461,12 +1490,13 @@ class _LibraryPageState extends State<LibraryPage> {
           // a file); only leave when it truly has no media left or is
           // gone, never swap in another folder's list.
           if (_openFolder != null &&
-              !entries.any((e) => sameFolderPath(e.dir.path, _openFolder!.path))) {
+              !entries
+                  .any((e) => sameFolderPath(e.dir.path, _openFolder!.path))) {
             _openFolder = null;
           }
           if (_forwardFolder != null &&
-              !entries
-                  .any((e) => sameFolderPath(e.dir.path, _forwardFolder!.path))) {
+              !entries.any(
+                  (e) => sameFolderPath(e.dir.path, _forwardFolder!.path))) {
             _forwardFolder = null;
           }
         });
@@ -1503,7 +1533,8 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     final c = switch (mode) {
       'size' => (_sizes[a.path] ?? 0).compareTo(_sizes[b.path] ?? 0),
-      'date' => (_modified[a.path] ?? DateTime(0)).compareTo(_modified[b.path] ?? DateTime(0)),
+      'date' => (_modified[a.path] ?? DateTime(0))
+          .compareTo(_modified[b.path] ?? DateTime(0)),
       _ => a.path
           .split(Platform.pathSeparator)
           .last
@@ -1543,9 +1574,8 @@ class _LibraryPageState extends State<LibraryPage> {
       // A directory listing that stalls (unreadable profile storage,
       // a wedged FUSE mount) must time out and keep whatever was
       // found, not spin the library forever.
-      await for (final e in dir
-          .list(recursive: false)
-          .timeout(const Duration(seconds: 10))) {
+      await for (final e
+          in dir.list(recursive: false).timeout(const Duration(seconds: 10))) {
         if (e is File &&
             _videoExts.contains(e.path.split('.').last.toLowerCase())) {
           videos.add(e);
@@ -1861,8 +1891,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                   style: const TextStyle(fontSize: 13)),
                               const SizedBox(height: 12),
                               FilledButton(
-                                  onPressed: _scan,
-                                  child: const Text('重新掃描')),
+                                  onPressed: _scan, child: const Text('重新掃描')),
                             ],
                           ),
                         )
@@ -1892,8 +1921,7 @@ class _LibraryPageState extends State<LibraryPage> {
               style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
-                  color:
-                      Theme.of(context).colorScheme.onPrimaryContainer)),
+                  color: Theme.of(context).colorScheme.onPrimaryContainer)),
         );
     if (_layout == 'grid') {
       return GridView.builder(
@@ -1907,8 +1935,8 @@ class _LibraryPageState extends State<LibraryPage> {
         itemCount: shown.length,
         itemBuilder: (_, i) {
           final f = shown[i];
-          final unseen = unwatchedBadgeCount(
-              [for (final v in f.videos) v.path], watched);
+          final unseen =
+              unwatchedBadgeCount([for (final v in f.videos) v.path], watched);
           return InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => setState(() => _openFolder = f.dir),
@@ -1933,8 +1961,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             )
                           : VideoThumb(
                               path: folderThumbCandidates(
-                                      [for (final v in f.videos) v.path])
-                                  .first,
+                                  [for (final v in f.videos) v.path]).first,
                               fallbackPaths: folderThumbCandidates(
                                       [for (final v in f.videos) v.path])
                                   .skip(1)
@@ -2015,8 +2042,7 @@ class _LibraryPageState extends State<LibraryPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: 11,
-                              color: scheme.onSurfaceVariant)),
+                              fontSize: 11, color: scheme.onSurfaceVariant)),
                       const SizedBox(height: 5),
                       Wrap(spacing: 5, runSpacing: 5, children: [
                         _metaChip('${f.videos.length} 部'),
@@ -2158,8 +2184,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 size: 20, color: Theme.of(context).colorScheme.error),
             title: Text('刪除檔案',
                 style: TextStyle(
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.error)),
+                    fontSize: 14, color: Theme.of(context).colorScheme.error)),
             onTap: () => Navigator.pop(context, 'delete'),
           ),
           const SizedBox(height: 8),
@@ -2197,11 +2222,11 @@ class _LibraryPageState extends State<LibraryPage> {
       widget.settings.removeRecent(v.path);
       await _scan();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('檔案已刪除')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('檔案已刪除')));
     } else if (result.reason != 'cancelled') {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(result.reason ?? '刪除失敗')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.reason ?? '刪除失敗')));
     }
   }
 
@@ -2252,8 +2277,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                 const Spacer()
                               else
                                 const SizedBox(height: 6),
-                              Wrap(
-                                  spacing: 5, runSpacing: 5, children: chips),
+                              Wrap(spacing: 5, runSpacing: 5, children: chips),
                             ],
                           ],
                         ),
@@ -2285,8 +2309,7 @@ class _LibraryPageState extends State<LibraryPage> {
             children: [
               if (_field('fieldThumb', true))
                 AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: _thumbWithBadge(v.path, meta)),
+                    aspectRatio: 16 / 9, child: _thumbWithBadge(v.path, meta)),
               const SizedBox(height: 5),
               Text(name,
                   maxLines: fullName ? 3 : 2,
@@ -2315,8 +2338,8 @@ class _LibraryPageState extends State<LibraryPage> {
                     style: const TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w600)),
               );
-          Widget optionTile(IconData icon, String label, bool selected,
-              VoidCallback onTap) {
+          Widget optionTile(
+              IconData icon, String label, bool selected, VoidCallback onTap) {
             return Expanded(
               child: Column(
                 children: [
@@ -2358,8 +2381,8 @@ class _LibraryPageState extends State<LibraryPage> {
             );
           }
 
-          Widget directionBox(String label, IconData icon, bool selected,
-              VoidCallback onTap) {
+          Widget directionBox(
+              String label, IconData icon, bool selected, VoidCallback onTap) {
             return Expanded(
               child: InkWell(
                 borderRadius: BorderRadius.circular(9),
@@ -2367,9 +2390,8 @@ class _LibraryPageState extends State<LibraryPage> {
                 child: Container(
                   height: 36,
                   decoration: BoxDecoration(
-                    color: selected
-                        ? scheme.primaryContainer
-                        : Colors.transparent,
+                    color:
+                        selected ? scheme.primaryContainer : Colors.transparent,
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -2398,15 +2420,15 @@ class _LibraryPageState extends State<LibraryPage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        optionTile(Icons.text_fields, '名稱',
-                            _sortMode == 'name', () {
+                        optionTile(Icons.text_fields, '名稱', _sortMode == 'name',
+                            () {
                           settings.setString('librarySort', 'name');
                           settings.setBool('librarySortAsc', true);
                           _applySort();
                         }),
                         const SizedBox(width: 8),
-                        optionTile(Icons.schedule, '時長',
-                            _sortMode == 'duration', () {
+                        optionTile(
+                            Icons.schedule, '時長', _sortMode == 'duration', () {
                           settings.setString('librarySort', 'duration');
                           settings.setBool('librarySortAsc', false);
                           _applySort();
@@ -2419,8 +2441,8 @@ class _LibraryPageState extends State<LibraryPage> {
                           _applySort();
                         }),
                         const SizedBox(width: 8),
-                        optionTile(Icons.swap_vert, '大小',
-                            _sortMode == 'size', () {
+                        optionTile(Icons.swap_vert, '大小', _sortMode == 'size',
+                            () {
                           settings.setString('librarySort', 'size');
                           settings.setBool('librarySortAsc', false);
                           _applySort();
@@ -2437,8 +2459,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         borderRadius: BorderRadius.circular(9),
                         child: Row(
                           children: [
-                            directionBox(
-                                _sortMode == 'date' ? '由舊到新' : '升序',
+                            directionBox(_sortMode == 'date' ? '由舊到新' : '升序',
                                 Icons.keyboard_arrow_up, _sortAsc, () {
                               settings.setBool('librarySortAsc', true);
                               _applySort();
@@ -2447,8 +2468,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                 width: 1,
                                 height: 36,
                                 color: scheme.outlineVariant),
-                            directionBox(
-                                _sortMode == 'date' ? '由新到舊' : '降序',
+                            directionBox(_sortMode == 'date' ? '由新到舊' : '降序',
                                 Icons.keyboard_arrow_down, !_sortAsc, () {
                               settings.setBool('librarySortAsc', false);
                               _applySort();
@@ -2495,14 +2515,12 @@ class _LibraryPageState extends State<LibraryPage> {
                                 children: [
                                   optionTile(Icons.view_list_outlined, '列表',
                                       _layout == 'list', () {
-                                    settings.setString(
-                                        'libraryLayout', 'list');
+                                    settings.setString('libraryLayout', 'list');
                                   }),
                                   const SizedBox(width: 8),
                                   optionTile(Icons.grid_view_outlined, '網格',
                                       _layout == 'grid', () {
-                                    settings.setString(
-                                        'libraryLayout', 'grid');
+                                    settings.setString('libraryLayout', 'grid');
                                   }),
                                 ],
                               ),
@@ -2691,9 +2709,8 @@ class HistoryPage extends StatelessWidget {
         onTap: () async {
           // History may hold content:// / stream identities; resolve
           // them again (persisted grant / fd / copy) before playing.
-          final item = await OpenCoordinator.instance.prepare(
-              OpenItem(source: path, title: titleForSource(path),
-                  identity: path));
+          final item = await OpenCoordinator.instance.prepare(OpenItem(
+              source: path, title: titleForSource(path), identity: path));
           if (!context.mounted) return;
           Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => PlayerPage(
@@ -3009,13 +3026,10 @@ class _SettingsPageState extends State<SettingsPage> {
             ('libmpv', 'libmpv'),
             (
               'native',
-              nativeEngineLabel(
-                  isAndroid: _isAndroid,
-                  isWindows: _isWindows)
+              nativeEngineLabel(isAndroid: _isAndroid, isWindows: _isWindows)
             ),
           ],
-          onChanged: (v) =>
-              s.playbackEngine = PlaybackEngine.values.byName(v),
+          onChanged: (v) => s.playbackEngine = PlaybackEngine.values.byName(v),
           what: '決定影片由哪個播放核心播放。libmpv是內建的播放核心，'
               '功能最完整；系統播放器是裝置內建的播放器。'
               '切換後要離開播放器、重新進入才會生效，播放中不會即時切換。',
@@ -3045,8 +3059,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ('gpuNext', 'gpu-next（D3D11）'),
               ('gpuNextVulkan', 'gpu-next + Vulkan'),
             ],
-            onChanged: (v) =>
-                s.rendererMode = RendererMode.values.byName(v),
+            onChanged: (v) => s.rendererMode = RendererMode.values.byName(v),
             what: '決定 libmpv 用哪個渲染器把畫面畫出來。標準是目前'
                 '一直用的路徑；gpu-next 是 mpv 新一代渲染器（libplacebo），'
                 '色彩管理與 HDR 色調映射更完整。切換後要離開播放器、'
@@ -3199,8 +3212,7 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _playback(SettingsStore s) => [
         _switchRow('記住播放進度', s.boolOf('rememberPos', true),
             (v) => s.setBool('rememberPos', v)),
-        _switchRow('記錄播放歷史', s.recordHistory,
-            (v) => s.recordHistory = v,
+        _switchRow('記錄播放歷史', s.recordHistory, (v) => s.recordHistory = v,
             subtitleText: '關閉後不記錄最近播放與續播位置，'
                 '也不會用舊進度續播；既有紀錄保留，可在紀錄頁清除'),
         _switchRow('自動播放下一部', s.boolOf('autoNext', false),
@@ -3228,8 +3240,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _switchRow('音量控制系統音量', false, (_) {},
               subtitleText: 'Windows 維持應用內音量', enabled: false),
         if (_isAndroid) ...[
-          _switchRow('背景播放', s.boolOf('backgroundPlay', true),
-              (v) {
+          _switchRow('背景播放', s.boolOf('backgroundPlay', true), (v) {
             s.setBool('backgroundPlay', v);
             if (v) {
               OpenCoordinator.instance.requestNotificationPermission();
@@ -3244,8 +3255,7 @@ class _SettingsPageState extends State<SettingsPage> {
           }),
           _switchRow('拖放開啟檔案', s.boolOf('dragDrop', true),
               (v) => s.setBool('dragDrop', v)),
-          _switchRow('單一實例',
-              s.boolOf('singleInstance', true),
+          _switchRow('單一實例', s.boolOf('singleInstance', true),
               (v) => s.setBool('singleInstance', v)),
           Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -3253,8 +3263,11 @@ class _SettingsPageState extends State<SettingsPage> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('註冊檔案關聯',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
-              subtitle: const Text('可攜版用'),
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3)),
+              subtitle: const Text('可攜版啟動時自動註冊，點此重新註冊'),
               trailing: const Icon(Icons.link_outlined, size: 20),
               onTap: () => _registerAssociations(),
             ),
@@ -3295,11 +3308,14 @@ class _SettingsPageState extends State<SettingsPage> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('開啟 Windows 預設應用程式設定',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3)),
               subtitle: const Text('把影音格式的預設播放器選成 WMP'),
               trailing: const Icon(Icons.open_in_new_outlined, size: 20),
-              onTap: () => Process.start(
-                  'explorer.exe', ['ms-settings:defaultapps']),
+              onTap: () =>
+                  Process.start('explorer.exe', ['ms-settings:defaultapps']),
             ),
           ),
         ],
@@ -3390,7 +3406,11 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              title: Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+              title: Text(label,
+                  style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3)),
               trailing: Text(key,
                   style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
@@ -3404,8 +3424,7 @@ class _SettingsPageState extends State<SettingsPage> {
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
               title: const Text('WMP — Wei Modern Player'),
-              subtitle: Text(
-                  '版本 ${snap.data?.version ?? '…'}'
+              subtitle: Text('版本 ${snap.data?.version ?? '…'}'
                   '${UpdateService.isPortable ? ' · 可攜式' : ''}'),
             ),
           ),
@@ -3450,10 +3469,10 @@ class _SettingsPageState extends State<SettingsPage> {
         Card(
           margin: const EdgeInsets.only(bottom: 8),
           child: ExpansionTile(
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14)),
-            collapsedShape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            collapsedShape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             title: const Text('診斷資訊'),
             children: [
               ListTile(
@@ -3478,17 +3497,14 @@ class _SettingsPageState extends State<SettingsPage> {
   /// Portable build has no installer to write registry keys, so
   /// register the same ProgIds/Capabilities under HKCU (no admin).
   Future<void> _registerAssociations() async {
-    var failed = 0;
-    for (final cmd
-        in windowsAssociationRegCommands(Platform.resolvedExecutable)) {
-      final result = await Process.run('reg.exe', cmd);
-      if (result.exitCode != 0) failed++;
+    final ok = await registerWindowsAssociations();
+    if (ok) {
+      widget.settings
+          .setString('assocRegisteredExe', Platform.resolvedExecutable);
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(failed == 0
-            ? '已註冊，到「預設應用程式」選 WMP 即可'
-            : '部分註冊失敗（$failed 項）')));
+        content: Text(ok ? '已註冊，右鍵「開啟方式」或「預設應用程式」可選 WMP' : '註冊失敗，請重試')));
   }
 
   Future<void> _checkUpdate(SettingsStore s) async {
@@ -3509,7 +3525,11 @@ class _SettingsPageState extends State<SettingsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+              Text(text,
+                  style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3)),
               const SizedBox(height: 14),
               ValueListenableBuilder<double?>(
                 valueListenable: progress,
@@ -3589,7 +3609,9 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: control),
           ],
@@ -3665,7 +3687,9 @@ class _SettingsPageState extends State<SettingsPage> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+        title: Text(title,
+            style: const TextStyle(
+                fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -3730,8 +3754,8 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _showSettingHelp(String title, String what, String diff,
-      String who, String perf) {
+  Future<void> _showSettingHelp(
+      String title, String what, String diff, String who, String perf) {
     Widget section(String heading, String body) => Padding(
           padding: const EdgeInsets.only(bottom: 14),
           child: Column(

@@ -51,11 +51,16 @@
 ## Windows 實作
 
 - **安裝版**：Inno Setup 註冊 27 個影片 + 23 個音訊副檔名：
-  WMP.Video / WMP.Audio ProgId、OpenWithProgids、
-  `Software\WMP\Capabilities\FileAssociations` +
-  `RegisteredApplications`，Windows 設定「預設應用程式」可選 WMP。
-- **可攜版**：設定 →「註冊檔案關聯」寫同一組鍵到 HKCU（免管理員），
-  「開啟 Windows 預設應用程式設定」直達選預設。
+  WMP.Video / WMP.Audio ProgId（含 FriendlyAppName）、OpenWithProgids、
+  OpenWithList、`Software\WMP\Capabilities\FileAssociations` +
+  `RegisteredApplications`、以及
+  `Software\Classes\Applications\<exe>`（FriendlyAppName、
+  SupportedTypes）。右鍵「開啟方式 → 更多應用」與設定「預設應用
+  程式」都直接出現 WMP，不必自己瀏覽目錄找 exe（2026-12-23 修：
+  先前缺 Applications/FriendlyAppName，可攜版右鍵選不到）。
+- **可攜版**：啟動時自動把同一組鍵寫到 HKCU（免管理員，exe 路徑
+  變更時自動更新註冊），不必先去設定手動點；設定 →「註冊檔案
+  關聯」可重新註冊，「開啟 Windows 預設應用程式設定」直達選預設。
   注意：Windows 不允許程式自己設成預設，最後一步必須使用者在
   系統設定選，這是系統限制不是未實作。
 - **單一實例**：loopback socket + 同使用者 token 檔案轉交參數，
