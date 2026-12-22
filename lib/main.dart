@@ -847,6 +847,22 @@ Widget settingsButton(BuildContext context, SettingsStore settings) {
 /// Video + audio: a main player scans and opens both.
 final _videoExts = mediaExtensions.toSet();
 
+/// Folder identity is the path, never the Directory object: dart:io
+/// Directory has no == override, so after a rescan rebuilds entries
+/// an identity comparison misses and the open folder must not fall
+/// back to some other folder's videos.
+bool sameFolderPath(String a, String b) {
+  String norm(String p) {
+    var s = p.replaceAll('\\', '/');
+    while (s.length > 1 && s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
+    return Platform.isWindows ? s.toLowerCase() : s;
+  }
+
+  return norm(a) == norm(b);
+}
+
 class _FolderEntry {
   const _FolderEntry(this.dir, this.videos, this.totalBytes, this.sizes);
   final Directory dir;
@@ -1318,6 +1334,17 @@ class _LibraryPageState extends State<LibraryPage> {
   String _query = '';
   Directory? _openFolder;
   Directory? _forwardFolder;
+
+  /// The scanned entry for the open folder, matched by path so a
+  /// rescan (delete, pull-refresh) keeps showing the same folder.
+  _FolderEntry? get _openFolderEntry {
+    final open = _openFolder;
+    if (open == null) return null;
+    for (final f in _folders) {
+      if (sameFolderPath(f.dir.path, open.path)) return f;
+    }
+    return null;
+  }
   final Map<String, int> _sizes = {};
   final Map<String, DateTime> _modified = {};
   final Map<String, bool> _subtitleCache = {};
@@ -1428,7 +1455,21 @@ class _LibraryPageState extends State<LibraryPage> {
       _sortEntries(entries);
       entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
       if (mounted && generation == _scanGeneration) {
-        setState(() => _folders = entries);
+        setState(() {
+          _folders = entries;
+          // Stay in the open folder across rescans (e.g. after deleting
+          // a file); only leave when it truly has no media left or is
+          // gone, never swap in another folder's list.
+          if (_openFolder != null &&
+              !entries.any((e) => sameFolderPath(e.dir.path, _openFolder!.path))) {
+            _openFolder = null;
+          }
+          if (_forwardFolder != null &&
+              !entries
+                  .any((e) => sameFolderPath(e.dir.path, _forwardFolder!.path))) {
+            _forwardFolder = null;
+          }
+        });
       }
     } catch (e) {
       if (generation == _scanGeneration) {
@@ -1785,11 +1826,8 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             body: contentCap(RefreshIndicator(
               onRefresh: _scan,
-              child: _openFolder != null && _folders.isNotEmpty
-                  ? _videoCollection(_folders
-                      .firstWhere((f) => f.dir == _openFolder,
-                          orElse: () => _folders.first)
-                      .videos)
+              child: _openFolderEntry != null
+                  ? _videoCollection(_openFolderEntry!.videos)
                   : _viewMode == 'all'
                       ? _videoCollection(
                           [for (final f in _folders) ...f.videos])
