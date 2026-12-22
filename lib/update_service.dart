@@ -173,29 +173,61 @@ class UpdateService {
     final inner = staging.listSync().whereType<Directory>().firstOrNull;
     final source = inner?.path ?? staging.path;
     final exeName = File(Platform.resolvedExecutable).uri.pathSegments.last;
-    String win(String path) => path.replaceAll('/', r'\');
     // Batch updater launched via `start` so it fully detaches from this
     // process (a Dart detached child can die with the parent on
     // Windows). Everything is logged for diagnosis.
     final script = File('${zip.parent.path}/wmp-apply-update.bat');
-    await script.writeAsString('''
-@echo off
-set LOG=%TEMP%\\wmp-update.log
-echo [%date% %time%] waiting for pid $pid >> "%LOG%"
-powershell -NoProfile -Command "Wait-Process -Id $pid -Timeout 30 -ErrorAction SilentlyContinue"
-timeout /t 1 /nobreak >nul
-robocopy "${win(source)}" "${win(exeDir)}" /E /NFL /NDL /NJH /NJS >> "%LOG%" 2>&1
-echo robocopy exit %ERRORLEVEL% >> "%LOG%"
-start "" "${win(exeDir)}\\$exeName"
-del "%~f0"
-''');
-    await Process.start(
-        'cmd', ['/c', 'start', '', '/min', win(script.path)],
+    await script.writeAsString(portableUpdateScript(
+      processId: pid,
+      source: source,
+      exeDir: exeDir,
+      exeName: exeName,
+    ));
+    await Process.start('cmd', portableUpdateLaunchArgs(script.path),
         mode: ProcessStartMode.detached);
     // Give the detached updater a moment to spawn before exiting.
     await Future<void>.delayed(const Duration(milliseconds: 800));
     exit(0);
   }
+
+  /// The portable updater batch script.
+  ///
+  /// The last line must delete the script and exit in one parsed
+  /// line: cmd reads a batch file line by line from disk, so a bare
+  /// `del "%~f0"` as the final line makes cmd look for the next line
+  /// in the now-deleted file, print 「找不到批次檔」, and drop to an
+  /// interactive prompt that leaves the console window open after a
+  /// successful update. `del ... & exit` is parsed whole before it
+  /// runs, so cmd never reads the file again.
+  static String portableUpdateScript({
+    required int processId,
+    required String source,
+    required String exeDir,
+    required String exeName,
+  }) {
+    String win(String path) => path.replaceAll('/', r'\');
+    return '''
+@echo off
+set LOG=%TEMP%\\wmp-update.log
+echo [%date% %time%] waiting for pid $processId >> "%LOG%"
+powershell -NoProfile -Command "Wait-Process -Id $processId -Timeout 30 -ErrorAction SilentlyContinue"
+timeout /t 1 /nobreak >nul
+robocopy "${win(source)}" "${win(exeDir)}" /E /NFL /NDL /NJH /NJS >> "%LOG%" 2>&1
+echo robocopy exit %ERRORLEVEL% >> "%LOG%"
+start "" "${win(exeDir)}\\$exeName"
+echo [%date% %time%] relaunched, done >> "%LOG%"
+del "%~f0" & exit
+''';
+  }
+
+  /// Launch arguments for the portable updater batch script.
+  ///
+  /// `start /b` runs it without creating a new console window (the
+  /// old `/min` only minimized one, which then lingered on screen);
+  /// combined with the script's final `exit`, no window is left
+  /// behind once the update finishes.
+  static List<String> portableUpdateLaunchArgs(String scriptPath) =>
+      ['/c', 'start', '', '/b', scriptPath.replaceAll('/', r'\')];
 
   static Map<String, dynamic>? _pickAsset(List<Map<String, dynamic>> assets) {
     bool match(String name) {

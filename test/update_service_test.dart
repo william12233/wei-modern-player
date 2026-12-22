@@ -16,14 +16,11 @@ void main() {
     expect(UpdateService.isNewer('0.1.0', '0.1.0-preview.35', 35), isTrue);
   });
   test('newer preview build is an update', () {
-    expect(
-        UpdateService.isNewer('0.1.0-preview.36', '0.1.0-preview.35', 35),
+    expect(UpdateService.isNewer('0.1.0-preview.36', '0.1.0-preview.35', 35),
         isTrue);
-    expect(
-        UpdateService.isNewer('0.1.0-preview.35', '0.1.0-preview.35', 35),
+    expect(UpdateService.isNewer('0.1.0-preview.35', '0.1.0-preview.35', 35),
         isFalse);
-    expect(
-        UpdateService.isNewer('0.1.0-preview.34', '0.1.0-preview.35', 35),
+    expect(UpdateService.isNewer('0.1.0-preview.34', '0.1.0-preview.35', 35),
         isFalse);
   });
   test('preview built after stable is an update, older preview is not', () {
@@ -72,15 +69,59 @@ void main() {
               remotePublished: t0, currentPublished: t0),
           isFalse);
     });
-    test('higher core preview.1 over lower stable, lower core never', () {
-      expect(
-          UpdateService.isNewer('0.1.2-preview.1', '0.1.1', 40,
-              remotePublished: t1, currentPublished: t0),
-          isTrue);
-      expect(
-          UpdateService.isNewer('0.1.1-preview.9', '0.1.2', 60,
-              remotePublished: t1, currentPublished: t0),
-          isFalse);
+  });
+
+  // Portable updater: after a successful update a cmd window stayed
+  // open showing 「找不到批次檔」 because the batch script ended with
+  // a bare self-delete and no exit, and was launched minimized
+  // instead of without a window.
+  group('portable updater script', () {
+    final script = UpdateService.portableUpdateScript(
+      processId: 4242,
+      source: r'C:/Temp/wmp-update/WMP-0.1.2',
+      exeDir: r'D:/WMP-0.1.0-preview.19',
+      exeName: 'WMP.exe',
+    );
+
+    test('self-delete and exit are one final parsed line', () {
+      final lines = script.trim().split('\n').map((l) => l.trim()).toList();
+      expect(lines.last, r'del "%~f0" & exit');
+      // No bare self-delete line cmd would try to read past.
+      expect(lines.where((l) => l == r'del "%~f0"'), isEmpty);
     });
+
+    test('waits, copies, relaunches, and keeps the log', () {
+      expect(script, contains(r'set LOG=%TEMP%\wmp-update.log'));
+      expect(script, contains('Wait-Process -Id 4242'));
+      expect(
+          script,
+          contains(r'robocopy "C:\Temp\wmp-update\WMP-0.1.2" '
+              r'"D:\WMP-0.1.0-preview.19"'));
+      expect(script, contains(r'start "" "D:\WMP-0.1.0-preview.19\WMP.exe"'));
+      // Relaunch happens before the script deletes itself.
+      expect(
+          script.indexOf('start ""'), lessThan(script.indexOf(r'del "%~f0"')));
+    });
+
+    test('launches without a console window, not minimized', () {
+      final args = UpdateService.portableUpdateLaunchArgs(
+          r'C:/Temp/wmp-apply-update.bat');
+      expect(args, contains('/b'));
+      expect(args, isNot(contains('/min')));
+      expect(args.last, r'C:\Temp\wmp-apply-update.bat');
+    });
+  });
+
+  test('higher core preview.1 over lower stable, lower core never', () {
+    final t0 = DateTime.utc(2026, 12, 20, 4);
+    final t1 = DateTime.utc(2026, 12, 20, 6);
+    expect(
+        UpdateService.isNewer('0.1.2-preview.1', '0.1.1', 40,
+            remotePublished: t1, currentPublished: t0),
+        isTrue);
+    expect(
+        UpdateService.isNewer('0.1.1-preview.9', '0.1.2', 60,
+            remotePublished: t1, currentPublished: t0),
+        isFalse);
   });
 }
