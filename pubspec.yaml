@@ -23,8 +23,13 @@ dependencies:
   # replaces media_kit_libs_windows_video (both ship libmpv-2.dll;
   # depending on both stops the build). Its libmpv is mpv 0.42 with
   # gpu-next/d3d11, distributed under GPLv3.
-  media_kit_hdr: ^0.1.0
-  media_kit_hdr_libs_windows: ^0.1.0
+  # Vendored (forked) into third_party/ at 0.1.0 so the default
+  # Windows renderer does not depend on a single-maintainer pub
+  # package staying available. See third_party/VENDORED.md.
+  media_kit_hdr:
+    path: third_party/media_kit_hdr
+  media_kit_hdr_libs_windows:
+    path: third_party/media_kit_hdr_libs_windows
   file_picker: ^13.6.3
   shared_preferences: ^2.3.2
   http: ^1.2.2

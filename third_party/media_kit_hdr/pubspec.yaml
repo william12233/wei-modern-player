@@ -1,0 +1,39 @@
+name: media_kit_hdr
+description: HDR video output for media_kit. mpv gpu-next surfaces on macOS, iOS, Windows and Linux (Wayland).
+version: 0.1.0
+repository: https://github.com/getmydia/media_kit_hdr/tree/main/packages/media_kit_hdr
+issue_tracker: https://github.com/getmydia/media_kit_hdr/issues
+topics:
+  - video
+  - hdr
+  - mpv
+  - media-kit
+
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  media_kit: ^1.2.6
+  wakelock_plus: ^1.8.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      macos:
+        pluginClass: MediaKitHdrPlugin
+        sharedDarwinSource: true
+      ios:
+        pluginClass: MediaKitHdrPlugin
+        sharedDarwinSource: true
+      windows:
+        pluginClass: MediaKitHdrPluginCApi
+      linux:
+        pluginClass: MediaKitHdrPlugin

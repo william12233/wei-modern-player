@@ -19,8 +19,9 @@
       Windows 獨顯選擇、背景播放通知）
 - [ ] 錯誤靜默吞掉（空 `catch (_)` 遍布，至少寫 crash log；
       播放失敗給分類錯誤：格式/權限/網路）
-- [ ] 預設渲染器依賴 media_kit_hdr 0.1.0 單人套件
-      （評估 fork 或鎖版本策略；標準模式自動切回已有）
+- [x] 預設渲染器依賴 media_kit_hdr 0.1.0 單人套件
+      （2026-12-23 已 fork 進 `third_party/`，path dependency
+      鎖定 0.1.0，README 註明引用；標準模式自動切回已有）
 
 ## 中：架構與維護
 
@@ -32,7 +33,6 @@
 ## 低：完整度
 
 - [ ] 國際化（中文硬編碼字串抽 l10n）
-- [ ] 無障礙（媒體庫/設定 Semantics、textScaler 測試）
 - [x] README 跟上現況（2026-12-23 完整重寫）
 - [ ] 功能缺口（SMB/WebDAV、線上字幕、雙字幕、投放；
       Android 只出 arm64-v8a）

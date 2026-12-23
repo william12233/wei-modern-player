@@ -432,18 +432,16 @@ packages:
   media_kit_hdr:
     dependency: "direct main"
     description:
-      name: media_kit_hdr
-      sha256: "4babdc1b7f094bfca1ecbe31b7449a9967930bd974af6e3fb88c0d0cacc94dfd"
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/media_kit_hdr"
+      relative: true
+    source: path
     version: "0.1.0"
   media_kit_hdr_libs_windows:
     dependency: "direct main"
     description:
-      name: media_kit_hdr_libs_windows
-      sha256: "7c2c2d42a3ae9340eb0839cd5af7dbdcb4d721b087bc773bd8230dc3f7a78f84"
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/media_kit_hdr_libs_windows"
+      relative: true
+    source: path
     version: "0.1.0"
   media_kit_libs_android_video:
     dependency: "direct main"

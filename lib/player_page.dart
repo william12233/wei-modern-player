@@ -85,26 +85,22 @@ class WindowCaptionButtons extends StatelessWidget {
 
   Widget _button(IconData icon, String label, VoidCallback onTap,
       {bool danger = false}) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        key: Key('windowBtn-$label'),
-        borderRadius: BorderRadius.circular(8),
-        hoverColor: danger
-            ? const Color(0xCCE81123)
-            : Colors.white.withValues(alpha: 0.14),
-        onTap: onTap,
-        child: Container(
-          width: buttonWidth,
-          height: buttonHeight,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.28),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 15, color: Colors.white),
+    return InkWell(
+      key: Key('windowBtn-$label'),
+      borderRadius: BorderRadius.circular(8),
+      hoverColor: danger
+          ? const Color(0xCCE81123)
+          : Colors.white.withValues(alpha: 0.14),
+      onTap: onTap,
+      child: Container(
+        width: buttonWidth,
+        height: buttonHeight,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.28),
+          borderRadius: BorderRadius.circular(8),
         ),
+        child: Icon(icon, size: 15, color: Colors.white),
       ),
     );
   }
@@ -117,9 +113,7 @@ class WindowCaptionButtons extends StatelessWidget {
         _button(Icons.remove, '縮小視窗', onMinimize),
         const SizedBox(width: gap),
         _button(
-            maximized
-                ? Icons.filter_none_outlined
-                : Icons.crop_square_outlined,
+            maximized ? Icons.filter_none_outlined : Icons.crop_square_outlined,
             maximized ? '還原視窗' : '最大化視窗',
             onToggleMaximize),
         const SizedBox(width: gap),
@@ -2067,15 +2061,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           stats.hwdec!.isNotEmpty) ...[
                         // Decoder chip is the quick-adjust entry now
                         // that the bottom bar has no decode item.
-                        Semantics(
-                          button: true,
-                          label: '解碼器快速調整',
-                          child: InkWell(
-                            key: const Key('decoderChip'),
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: _native ? null : _showDecoderPanel,
-                            child: _chip(stats.hwdec == 'no' ? '軟解' : '硬解'),
-                          ),
+                        InkWell(
+                          key: const Key('decoderChip'),
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: _native ? null : _showDecoderPanel,
+                          child: _chip(stats.hwdec == 'no' ? '軟解' : '硬解'),
                         ),
                         const SizedBox(width: 6),
                       ],
@@ -2251,27 +2241,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            Semantics(
-                              button: true,
-                              label: _barExpanded ? '收起功能' : '展開功能',
-                              child: InkWell(
-                                key: const Key('expandToggle'),
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: () {
-                                  setState(() => _barExpanded = !_barExpanded);
-                                  widget.settings.setBoolSilent(
-                                      'playerBarExpanded', _barExpanded);
-                                  _wake();
-                                },
-                                child: SizedBox(
-                                  width: 32,
-                                  height: 32,
-                                  child: AnimatedRotation(
-                                    turns: _barExpanded ? 0.5 : 0,
-                                    duration: const Duration(milliseconds: 220),
-                                    child: const Icon(Icons.keyboard_arrow_up,
-                                        color: Colors.white, size: 20),
-                                  ),
+                            InkWell(
+                              key: const Key('expandToggle'),
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () {
+                                setState(() => _barExpanded = !_barExpanded);
+                                widget.settings.setBoolSilent(
+                                    'playerBarExpanded', _barExpanded);
+                                _wake();
+                              },
+                              child: SizedBox(
+                                width: 32,
+                                height: 32,
+                                child: AnimatedRotation(
+                                  turns: _barExpanded ? 0.5 : 0,
+                                  duration: const Duration(milliseconds: 220),
+                                  child: const Icon(Icons.keyboard_arrow_up,
+                                      color: Colors.white, size: 20),
                                 ),
                               ),
                             ),
@@ -2361,65 +2347,56 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           // _onSeekPointerDown (12dp above/below, buttons excluded).
           LayoutBuilder(builder: (context, constraints) {
             final width = constraints.maxWidth;
-            return Semantics(
-              slider: true,
-              label: '播放進度',
-              value: '${(shown * 100).round()}%',
-              increasedValue: '${((shown + 0.05).clamp(0, 1) * 100).round()}%',
-              decreasedValue: '${((shown - 0.05).clamp(0, 1) * 100).round()}%',
-              onIncrease: () => _seekTo(dur * (shown + 0.05).clamp(0, 1)),
-              onDecrease: () => _seekTo(dur * (shown - 0.05).clamp(0, 1)),
-              child: SizedBox(
-                key: _seekBarKey,
-                height: 12,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Positioned(
-                      left: 6,
-                      right: 6,
-                      child: Container(
-                        key: const Key('seekTrack'),
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.white12,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                        child: Stack(children: [
-                          FractionallySizedBox(
-                            widthFactor: bufferRatio,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white24,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
+            return SizedBox(
+              key: _seekBarKey,
+              height: 12,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    left: 6,
+                    right: 6,
+                    child: Container(
+                      key: const Key('seekTrack'),
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white12,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                      child: Stack(children: [
+                        FractionallySizedBox(
+                          widthFactor: bufferRatio,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white24,
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
-                          FractionallySizedBox(
-                            widthFactor: shown,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
+                        ),
+                        FractionallySizedBox(
+                          widthFactor: shown,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
-                        ]),
-                      ),
-                    ),
-                    Positioned(
-                      left: 6 + shown * (width - 12) - 6,
-                      child: Container(
-                        width: 12,
-                        height: 12,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(6),
                         ),
+                      ]),
+                    ),
+                  ),
+                  Positioned(
+                    left: 6 + shown * (width - 12) - 6,
+                    child: Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(6),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           }),
@@ -2473,21 +2450,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       required VoidCallback onTap,
       bool enabled = true}) {
     // Icon-only visually (no tooltip per design), but labelled for
-    // screen readers. Disabled (e.g. no previous item) stays
+    // Disabled (e.g. no previous item) stays
     // visible dimmed: prev/next are fixed elements.
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        key: _buttonKeys.putIfAbsent(label, GlobalKey.new),
-        borderRadius: BorderRadius.circular(8),
-        onTap: enabled ? onTap : null,
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: Icon(icon,
-              color: enabled ? Colors.white : Colors.white30, size: size),
-        ),
+    return InkWell(
+      key: _buttonKeys.putIfAbsent(label, GlobalKey.new),
+      borderRadius: BorderRadius.circular(8),
+      onTap: enabled ? onTap : null,
+      child: SizedBox(
+        width: 32,
+        height: 32,
+        child: Icon(icon,
+            color: enabled ? Colors.white : Colors.white30, size: size),
       ),
     );
   }
@@ -2593,26 +2566,22 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// item is enabled. Everything else (seek bar, top bar, info)
   /// is hidden; tapping anywhere else exits the mode.
   Widget _frameStepArrows() {
-    Widget arrow(IconData icon, String label, VoidCallback onTap) => Semantics(
-          button: true,
-          label: label,
-          child: InkWell(
-            key: Key('frameStep-$label'),
-            borderRadius: BorderRadius.circular(10),
-            onTap: onTap,
-            child: Container(
-              width: 44,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.25), width: 0.7),
-              ),
-              child: Icon(icon,
-                  size: 20, color: Colors.white.withValues(alpha: 0.85)),
+    Widget arrow(IconData icon, String label, VoidCallback onTap) => InkWell(
+          key: Key('frameStep-$label'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            width: 44,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.25), width: 0.7),
             ),
+            child: Icon(icon,
+                size: 20, color: Colors.white.withValues(alpha: 0.85)),
           ),
         );
     return Positioned(
@@ -3032,87 +3001,78 @@ class _SpeedSlider extends StatelessWidget {
       double xFor(double v) =>
           _inset +
           (v - speedMin) / (speedMax - speedMin) * (width - _inset * 2);
-      return Semantics(
-        slider: true,
-        label: '播放倍速',
-        value: speedRateLabel(rate),
-        increasedValue: speedRateLabel(snapSpeedRate(rate + 0.05)),
-        decreasedValue: speedRateLabel(snapSpeedRate(rate - 0.05)),
-        onIncrease: () => onChanged(snapSpeedRate(rate + 0.05)),
-        onDecrease: () => onChanged(snapSpeedRate(rate - 0.05)),
-        child: GestureDetector(
-          key: const Key('speedSlider'),
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => onChanged(_rateAt(d.localPosition.dx, width)),
-          onHorizontalDragStart: (d) =>
-              onChanged(_rateAt(d.localPosition.dx, width)),
-          onHorizontalDragUpdate: (d) =>
-              onChanged(_rateAt(d.localPosition.dx, width)),
-          child: SizedBox(
-            height: 44,
-            child: Stack(
-              children: [
+      return GestureDetector(
+        key: const Key('speedSlider'),
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => onChanged(_rateAt(d.localPosition.dx, width)),
+        onHorizontalDragStart: (d) =>
+            onChanged(_rateAt(d.localPosition.dx, width)),
+        onHorizontalDragUpdate: (d) =>
+            onChanged(_rateAt(d.localPosition.dx, width)),
+        child: SizedBox(
+          height: 44,
+          child: Stack(
+            children: [
+              Positioned(
+                left: _inset,
+                right: _inset,
+                top: 10,
+                child: Container(
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: _inset,
+                top: 10,
+                width: (xFor(rate) - _inset).clamp(0, width),
+                child: Container(
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              for (final d in speedDetents) ...[
                 Positioned(
-                  left: _inset,
-                  right: _inset,
-                  top: 10,
+                  left: xFor(d) - 0.5,
+                  top: 7,
                   child: Container(
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                    width: 1,
+                    height: 9,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
                   ),
                 ),
                 Positioned(
-                  left: _inset,
-                  top: 10,
-                  width: (xFor(rate) - _inset).clamp(0, width),
-                  child: Container(
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                for (final d in speedDetents) ...[
-                  Positioned(
-                    left: xFor(d) - 0.5,
-                    top: 7,
-                    child: Container(
-                      width: 1,
-                      height: 9,
-                      color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
-                    ),
-                  ),
-                  Positioned(
-                    left: xFor(d) - 14,
-                    top: 22,
-                    width: 28,
-                    child: Text(
-                      speedRateLabel(d).replaceAll('×', ''),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 10, color: scheme.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-                Positioned(
-                  left: xFor(rate) - 5,
-                  top: 6.5,
-                  child: Container(
-                    key: const Key('speedThumb'),
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
+                  left: xFor(d) - 14,
+                  top: 22,
+                  width: 28,
+                  child: Text(
+                    speedRateLabel(d).replaceAll('×', ''),
+                    textAlign: TextAlign.center,
+                    style:
+                        TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
                   ),
                 ),
               ],
-            ),
+              Positioned(
+                left: xFor(rate) - 5,
+                top: 6.5,
+                child: Container(
+                  key: const Key('speedThumb'),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );

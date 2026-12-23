@@ -99,3 +99,8 @@ flutter test
 建置）與其他第三方元件的授權清單、原始碼取得方式見
 `docs/signing-and-licenses.md`，應用內「設定 → 關於 →
 授權與第三方元件」也有同一份清單。
+
+Windows gpu-next 渲染器引用
+[media_kit_hdr](https://github.com/getmydia/media_kit_hdr)
+（MIT 授權，0.1.0），原始碼已 fork 進本專案
+`third_party/` 目錄，說明見 `third_party/VENDORED.md`。
