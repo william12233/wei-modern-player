@@ -56,6 +56,9 @@ Root: HKA; Subkey: "Software\Classes\WMP.Video"; ValueType: string; ValueData: "
 Root: HKA; Subkey: "Software\Classes\WMP.Video\DefaultIcon"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Video\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "WMP"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Video\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
+; Built-in Windows media thumbnail provider for our ProgId, else
+; Explorer shows the WMP app icon instead of a video frame.
+Root: HKA; Subkey: "Software\Classes\WMP.Video\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}"; ValueType: string; ValueData: "{9DBD2C50-62AD-11D0-B806-00C04FD706EC}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Audio"; ValueType: string; ValueData: "WMP 音訊"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Audio\DefaultIcon"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Audio\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "WMP"; Flags: uninsdeletekey

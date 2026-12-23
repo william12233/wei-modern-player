@@ -453,6 +453,20 @@ const List<int> thumbAttemptSeconds = [3, 1, 8, 15];
 /// real frames are far larger. Below this, try another timestamp.
 bool isProbablyBlankThumb(int bytes) => bytes < 6000;
 
+/// Windows thumbnails must come from libmpv frame grabs, never from
+/// fc_native_video_thumbnail: its Windows backend asks the Shell
+/// thumbnail cache (IThumbnailCache), and because WMP is the
+/// registered handler with no thumbnail provider of its own, the
+/// Shell hands back the WMP app icon as the "thumbnail" — every
+/// video row showed the app icon. Pure for tests.
+bool thumbUsesLibmpv({required bool isWindows}) => isWindows;
+
+/// Cache namespace per generation path. v6 on Windows: v5 entries
+/// there are app-icon bitmaps saved as thumbnails and must not be
+/// served again. Android v5 entries are real frames; keep them.
+String thumbCachePrefix({required bool isWindows}) =>
+    isWindows ? 'wmp_thumb_v6' : 'wmp_thumb_v5';
+
 /// Folder representative candidates: first video files in the
 /// folder's current order (audio never represents a folder that has
 /// video), so one unsupported/black first file cannot leave the
@@ -621,17 +635,29 @@ class _VideoThumbState extends State<VideoThumb> {
     final stat = await File(path).stat();
     final key =
         '${path.hashCode.toUnsigned(32).toRadixString(16)}_${stat.modified.millisecondsSinceEpoch}_${stat.size}';
-    // v5: v4 could hold black frames / empty files that were then
-    // served as permanent cache hits.
-    final dest = '${dir.path}/wmp_thumb_v5_$key.jpg';
+    final prefix = thumbCachePrefix(isWindows: Platform.isWindows);
+    final dest = '${dir.path}/${prefix}_$key.jpg';
     final cached = File(dest);
     if (cached.existsSync() && cached.lengthSync() > 0) return dest;
     await _acquire();
     try {
+      if (thumbUsesLibmpv(isWindows: Platform.isWindows)) {
+        final grabbed = await _grabFrameWithLibmpv(path, dest);
+        if (grabbed == null) {
+          VideoThumb.diagFailed++;
+          VideoThumb.lastDiagnostic = '生成失敗（libmpv 抓幀失敗）';
+          _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
+          return null;
+        }
+        VideoThumb.diagOk++;
+        VideoThumb.lastDiagnostic = '成功 ${grabbed ~/ 1024}KB（libmpv）';
+        _retryAt.remove(path);
+        return dest;
+      }
       String? bestFile;
       var bestBytes = 0;
       for (final sec in thumbAttemptSeconds) {
-        final attempt = '${dir.path}/wmp_thumb_v5_${key}_$sec.jpg';
+        final attempt = '${dir.path}/${prefix}_${key}_$sec.jpg';
         bool ok;
         try {
           ok = await FcNativeVideoThumbnail()
@@ -697,6 +723,113 @@ class _VideoThumbState extends State<VideoThumb> {
       return null;
     } finally {
       _release();
+    }
+  }
+
+
+  /// Windows real-frame thumbnail via a throwaway libmpv player
+  /// (same proven pattern as the duplicate fingerprint scanner):
+  /// vo/ao null, copy-back hwdec so frames are in system memory,
+  /// vf downscale to fit 640x360 keeping aspect, seek + screenshot.
+  /// Returns bytes written, or null. Never falls back to the Shell
+  /// icon. Playback is never touched; caller holds the thumb slot
+  /// and has already waited for the player to close.
+  static Future<int?> _grabFrameWithLibmpv(String path, String dest) async {
+    Player? player;
+    try {
+      player = Player(
+        configuration: const PlayerConfiguration(
+          vo: 'null',
+          bufferSize: 8 * 1024 * 1024,
+        ),
+      );
+      final platform = player.platform;
+      if (platform is! NativePlayer) return null;
+      Future<void> opt(String k, String v) async {
+        try {
+          await platform
+              .setProperty(k, v)
+              .timeout(const Duration(milliseconds: 800));
+        } catch (_) {}
+      }
+
+      await opt('ao', 'null');
+      await opt('aid', 'no');
+      await opt('sid', 'no');
+      await opt('sub-visibility', 'no');
+      await opt('hwdec', 'auto-copy');
+      await opt('hr-seek', 'yes');
+      await player
+          .open(Media(path), play: false)
+          .timeout(const Duration(seconds: 10));
+      var duration = 0.0;
+      for (var i = 0; i < 25; i++) {
+        duration = player.state.duration.inMilliseconds / 1000;
+        if (duration > 0) break;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      if (duration <= 0) return null;
+      await opt('vf',
+          'lavfi=[scale=640:360:force_original_aspect_ratio=decrease]');
+      List<int>? best;
+      for (final sec in thumbAttemptSeconds) {
+        if (PlayerActivity.isActive) return null;
+        final t = sec < duration ? sec.toDouble() : duration / 2;
+        try {
+          await player
+              .seek(Duration(milliseconds: (t * 1000).round()))
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {
+          continue;
+        }
+        for (var i = 0; i < 40; i++) {
+          var seeking = 'yes';
+          var pos = -1.0;
+          try {
+            seeking = await platform
+                .getProperty('seeking')
+                .timeout(const Duration(milliseconds: 500));
+            pos = double.tryParse(await platform
+                    .getProperty('time-pos')
+                    .timeout(const Duration(milliseconds: 500))) ??
+                -1;
+          } catch (_) {}
+          if (seeking == 'no' && (pos - t).abs() <= 1.0) break;
+          await Future<void>.delayed(const Duration(milliseconds: 75));
+        }
+        var bytes = await player
+            .screenshot(format: 'image/jpeg')
+            .timeout(const Duration(seconds: 4))
+            .catchError((_) => null);
+        if (bytes == null || bytes.isEmpty) {
+          // Paused seek sometimes has no frame ready until playback
+          // runs briefly (audio is null, nothing is heard).
+          try {
+            await player.play();
+            await Future<void>.delayed(const Duration(milliseconds: 180));
+            await player.pause();
+            bytes = await player
+                .screenshot(format: 'image/jpeg')
+                .timeout(const Duration(seconds: 4));
+          } catch (_) {}
+        }
+        if (bytes == null || bytes.isEmpty) {
+          if (sec == 1) break;
+          continue;
+        }
+        if (best == null || bytes.length > best.length) best = bytes;
+        if (!isProbablyBlankThumb(best.length)) break;
+        if (sec == 1 && duration <= 3) break;
+      }
+      if (best == null || best.isEmpty) return null;
+      await File(dest).writeAsBytes(best, flush: true);
+      return best.length;
+    } catch (_) {
+      return null;
+    } finally {
+      try {
+        await player?.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {}
     }
   }
 

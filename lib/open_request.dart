@@ -379,6 +379,17 @@ List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
     add(base + r'\DefaultIcon', null, '"$exePath",0');
     add(base + r'\shell\open', 'FriendlyAppName', 'WMP');
     add(base + r'\shell\open\command', null, '"$exePath" "%1"');
+    if (progId == 'WMP.Video') {
+      // Point Explorer at Windows' built-in media thumbnail
+      // provider for our ProgId; without a thumbnail handler the
+      // Shell falls back to DefaultIcon, so Explorer (and any
+      // IThumbnailCache consumer) showed the WMP app icon instead
+      // of a video frame. {e357fccd-...} is the IThumbnailProvider
+      // handler slot; {9DBD2C50-...} is the in-box Windows Media
+      // thumbnail/preview provider.
+      add(base + r'\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}', null,
+          '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}');
+    }
   }
   add(r'HKCU\Software\WMP\Capabilities', 'ApplicationName', 'WMP');
   add(r'HKCU\Software\WMP\Capabilities', 'ApplicationDescription',

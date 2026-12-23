@@ -225,6 +225,16 @@ void thumbTests() {
       expect(thumbAttemptSeconds, contains(1));
       expect(thumbAttemptSeconds.last, greaterThan(3));
     });
+    test('windows thumbs use libmpv, not the shell icon cache', () {
+      // Regression 2026-12-23: fc_native on Windows reads the Shell
+      // thumbnail cache; with WMP as handler and no thumbnail
+      // provider, the Shell returned the app icon as the thumbnail.
+      expect(thumbUsesLibmpv(isWindows: true), isTrue);
+      expect(thumbUsesLibmpv(isWindows: false), isFalse);
+      // v5 windows cache holds app-icon bitmaps; must be bypassed.
+      expect(thumbCachePrefix(isWindows: true), 'wmp_thumb_v6');
+      expect(thumbCachePrefix(isWindows: false), 'wmp_thumb_v5');
+    });
     test('blank/black frames detected by compressed size', () {
       expect(isProbablyBlankThumb(3000), isTrue);
       expect(isProbablyBlankThumb(40000), isFalse);

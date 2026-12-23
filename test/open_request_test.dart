@@ -147,6 +147,12 @@ void main() {
       expect(has(r'Classes\WMP.Video\shell\open', 'FriendlyAppName', 'WMP'),
           isTrue);
       expect(has(r'Capabilities', 'ApplicationIcon'), isTrue);
+      // Thumbnail handler: without it Explorer/details view shows
+      // the WMP app icon instead of a video frame.
+      expect(
+          has(r'Classes\WMP.Video\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}',
+              null, '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}'),
+          isTrue);
       expect(
           has(r'Classes\Applications\wei_modern_player.exe',
               'FriendlyAppName', 'WMP'),
@@ -177,6 +183,8 @@ void main() {
         'SupportedTypes',
         'OpenWithList',
         'ApplicationIcon',
+        'ShellEx',
+        '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}',
       ]) {
         expect(iss, contains(token), reason: 'installer missing $token');
       }
