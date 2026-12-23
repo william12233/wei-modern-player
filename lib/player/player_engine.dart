@@ -7,11 +7,11 @@ import 'package:media_kit_hdr/media_kit_hdr.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:video_player/video_player.dart' as vp;
 
-import 'path_diagnostics.dart';
-import 'settings_store.dart';
-import 'video_zoom.dart';
-import 'crash_log.dart';
-import 'l10n.dart';
+import '../path_diagnostics.dart';
+import '../settings_store.dart';
+import '../video_zoom.dart';
+import '../crash_log.dart';
+import '../l10n.dart';
 
 /// Engine bridge: one interface over libmpv (default, full-featured)
 /// and the platform-native player (opt-in).

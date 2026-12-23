@@ -7,8 +7,7 @@ void main() {
     const abc =
         'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
     test('parseChecksums reads sha256sum format', () {
-      final m = parseChecksums(
-          '$abc  WMP-0.1.5-android-arm64.apk\n'
+      final m = parseChecksums('$abc  WMP-0.1.5-android-arm64.apk\n'
           '${'0' * 64} *dist/WMP-0.1.5-setup.exe\n'
           'garbage line\n');
       expect(m['WMP-0.1.5-android-arm64.apk'], abc);

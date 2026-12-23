@@ -74,8 +74,7 @@ void main() {
     expect(s.resumeDurations, isEmpty);
   });
 
-  test('removeRecent clears resume+duration; restore puts it back',
-      () async {
+  test('removeRecent clears resume+duration; restore puts it back', () async {
     final s = await store({
       'recentFiles': ['a.mkv', 'b.mkv', 'c.mkv'],
       'resumePositions': ['b.mkv|42'],

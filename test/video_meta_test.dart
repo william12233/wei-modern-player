@@ -131,8 +131,7 @@ void main() {
     });
   });
 
-  testWidgets('probe result reaches the card chip as 1080p@60',
-      (tester) async {
+  testWidgets('probe result reaches the card chip as 1080p@60', (tester) async {
     // Same path as the video cards: FutureBuilder<VideoMeta?> over the
     // probe future, label from resolutionFpsLabel, rendered by MetaChip.
     final meta = VideoMeta.fromSources(
@@ -204,9 +203,7 @@ void main() {
                 showResolution: true,
                 showFramerate: true,
               );
-              return label == null
-                  ? const Text('only-size')
-                  : MetaChip(label);
+              return label == null ? const Text('only-size') : MetaChip(label);
             },
           ),
         ),
@@ -265,19 +262,15 @@ void thumbTests() {
     });
     test('unwatched badge only from real partial watch history', () {
       expect(unwatchedBadgeCount(['/a/1.mp4', '/a/2.mp4'], {}), 0);
-      expect(
-          unwatchedBadgeCount(['/a/1.mp4', '/a/2.mp4'], {'/a/1.mp4'}), 1);
+      expect(unwatchedBadgeCount(['/a/1.mp4', '/a/2.mp4'], {'/a/1.mp4'}), 1);
       expect(unwatchedBadgeCount(['/a/1.mp4'], {'/a/1.mp4'}), 0);
     });
     test('folder location is short, never the full path', () {
-      expect(folderLocationLabel('/storage/emulated/0/Download'),
-          '內部儲存空間');
+      expect(folderLocationLabel('/storage/emulated/0/Download'), '內部儲存空間');
       expect(folderLocationLabel('/storage/emulated/0/DCIM/Camera'), 'DCIM');
       // Samsung Secure Folder profile root has a non-zero user id.
-      expect(folderLocationLabel('/storage/emulated/150/Download'),
-          '內部儲存空間');
-      expect(folderLocationLabel('/storage/emulated/150/DCIM/Camera'),
-          'DCIM');
+      expect(folderLocationLabel('/storage/emulated/150/Download'), '內部儲存空間');
+      expect(folderLocationLabel('/storage/emulated/150/DCIM/Camera'), 'DCIM');
       expect(folderLocationLabel(r'C:\Users\me\Videos\Movies'), 'Videos');
       expect(folderLocationLabel('/Download'), '');
     });

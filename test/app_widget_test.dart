@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wei_modern_player/main.dart';
-import 'package:wei_modern_player/player_engine.dart';
-import 'package:wei_modern_player/player_page.dart';
+import 'package:wei_modern_player/player/player_engine.dart';
 import 'package:wei_modern_player/settings_store.dart';
 
 /// Fake libmpv engine for the settings->player sequence test.

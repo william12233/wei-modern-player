@@ -7,8 +7,8 @@ import 'dart:ui' as ui;
 
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
-import 'crash_log.dart';
-import 'l10n.dart';
+import '../crash_log.dart';
+import '../l10n.dart';
 
 /// Video-fingerprint duplicate detection (Windows library tool).
 ///

@@ -9,8 +9,8 @@ void main() {
     bool exists(String p) => p.startsWith(r'C:\') || p.startsWith('/home/');
 
     test('single file with spaces, quoted', () {
-      final items = parseCommandLineArgs(
-          [r'"C:\Users\a b\my movie.mkv"'], exists: exists);
+      final items = parseCommandLineArgs([r'"C:\Users\a b\my movie.mkv"'],
+          exists: exists);
       expect(items, hasLength(1));
       expect(items.single.source, r'C:\Users\a b\my movie.mkv');
       expect(items.single.title, 'my movie.mkv');
@@ -18,7 +18,8 @@ void main() {
 
     test('multi-file becomes a queue in order, deduped', () {
       final items = parseCommandLineArgs(
-          [r'C:\v\b.mp4', r'C:\v\a.mp4', r'C:\v\b.mp4'], exists: exists);
+          [r'C:\v\b.mp4', r'C:\v\a.mp4', r'C:\v\b.mp4'],
+          exists: exists);
       expect(items.map((e) => e.title), ['b.mp4', 'a.mp4']);
     });
 
@@ -31,8 +32,7 @@ void main() {
     });
 
     test('unlisted extension still opens when the file exists', () {
-      final items =
-          parseCommandLineArgs([r'C:\v\clip.xyz'], exists: exists);
+      final items = parseCommandLineArgs([r'C:\v\clip.xyz'], exists: exists);
       expect(items, hasLength(1));
     });
   });
@@ -48,8 +48,7 @@ void main() {
       });
       expect(items.single.kind, OpenSourceKind.contentUri);
       expect(items.single.title, '旅行.mp4');
-      expect(items.single.resumeKey,
-          'content://media/external/video/media/42');
+      expect(items.single.resumeKey, 'content://media/external/video/media/42');
       expect(items.single.sizeBytes, 12345);
     });
 
@@ -107,8 +106,10 @@ void main() {
       for (final ext in mediaExtensions) {
         expect(iss, contains('.$ext\\OpenWithProgids'),
             reason: 'installer missing .$ext');
-        expect(iss, contains('FileAssociations"; ValueType: string; '
-            'ValueName: ".$ext"'),
+        expect(
+            iss,
+            contains('FileAssociations"; ValueType: string; '
+                'ValueName: ".$ext"'),
             reason: 'installer capabilities missing .$ext');
       }
       expect(iss, contains('RegisteredApplications'));
@@ -154,8 +155,8 @@ void main() {
               null, '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}'),
           isTrue);
       expect(
-          has(r'Classes\Applications\wei_modern_player.exe',
-              'FriendlyAppName', 'WMP'),
+          has(r'Classes\Applications\wei_modern_player.exe', 'FriendlyAppName',
+              'WMP'),
           isTrue);
       expect(
           has(r'Applications\wei_modern_player.exe\shell\open\command', null,
@@ -163,12 +164,10 @@ void main() {
           isTrue);
       for (final ext in mediaExtensions) {
         expect(
-            has(r'Applications\wei_modern_player.exe\SupportedTypes',
-                '.$ext'),
+            has(r'Applications\wei_modern_player.exe\SupportedTypes', '.$ext'),
             isTrue,
             reason: 'SupportedTypes missing .$ext');
-        expect(has('.$ext\\OpenWithList\\wei_modern_player.exe', null),
-            isTrue,
+        expect(has('.$ext\\OpenWithList\\wei_modern_player.exe', null), isTrue,
             reason: 'OpenWithList missing .$ext');
       }
       final reg = windowsAssociationRegFile(r'D:\WMP\wei_modern_player.exe');
@@ -237,21 +236,20 @@ void main() {
           isTrue,
           reason: 'moved portable folder must re-register');
       expect(
-          shouldRegisterWindowsAssociations(
-              windowsAssociationMarker(exe), exe),
+          shouldRegisterWindowsAssociations(windowsAssociationMarker(exe), exe),
           isFalse);
       // The launch path must start registration before the
       // single-instance forward exits, or opening a video while
       // WMP runs never reaches it.
       final main = File('lib/main.dart').readAsStringSync();
-      expect(
-          main.indexOf('autoRegisterWindowsAssociations(settings)'),
+      expect(main.indexOf('autoRegisterWindowsAssociations(settings)'),
           lessThan(main.indexOf('SingleInstance.forwardIfRunning')));
       expect(main, contains('await associationRegistration'));
     });
 
     test('portable reg commands cover every extension', () {
-      final cmds = windowsAssociationRegCommands(r'C:\WMP\wei_modern_player.exe');
+      final cmds =
+          windowsAssociationRegCommands(r'C:\WMP\wei_modern_player.exe');
       final joined = cmds.map((c) => c.join(' ')).join('\n');
       for (final ext in mediaExtensions) {
         expect(joined, contains('.$ext'));
@@ -313,8 +311,7 @@ void singleInstanceTests() {
     test('round trip preserves items and identity', () {
       const items = [
         OpenItem(source: r'C:\a b\movie.mkv', title: 'movie.mkv'),
-        OpenItem(
-            source: 'https://example.com/live.m3u8', title: 'live.m3u8'),
+        OpenItem(source: 'https://example.com/live.m3u8', title: 'live.m3u8'),
       ];
       final decoded = SingleInstance.decodeMessage(
           SingleInstance.encodeMessage('tok123', items), 'tok123');

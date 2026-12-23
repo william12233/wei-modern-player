@@ -5,12 +5,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'duplicate_check.dart';
-import 'file_delete.dart';
-import 'main.dart' show MetaProbe, VideoThumb, contentCap;
-import 'open_request.dart';
-import 'player_page.dart';
-import 'settings_store.dart';
-import 'l10n.dart';
+import '../file_delete.dart';
+import '../app/navigation.dart' show contentCap;
+import '../library/meta_probe.dart' show MetaProbe;
+import '../library/video_thumb.dart' show VideoThumb;
+import '../open_request.dart';
+import '../player/player_page.dart';
+import '../settings_store.dart';
+import '../l10n.dart';
 
 /// One current file that duplicates a record from an earlier scan.
 class HistoryDuplicate {

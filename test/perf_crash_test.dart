@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wei_modern_player/crash_log.dart';
 import 'package:wei_modern_player/perf_tuning.dart';
-import 'package:wei_modern_player/player_engine.dart';
+import 'package:wei_modern_player/player/player_engine.dart';
 import 'package:wei_modern_player/settings_store.dart';
 
 void main() {

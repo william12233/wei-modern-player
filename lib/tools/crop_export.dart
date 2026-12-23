@@ -4,8 +4,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:media_kit/media_kit.dart';
-import 'crash_log.dart';
-import 'l10n.dart';
+import '../crash_log.dart';
+import '../l10n.dart';
 
 /// Black-bar crop to portrait, ported from Chou's VideoKeeper
 /// （影片管家）: sample 13 frames across the video, measure the pure

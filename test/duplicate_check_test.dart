@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wei_modern_player/duplicate_check.dart';
+import 'package:wei_modern_player/tools/duplicate_check.dart';
 
 /// Synthetic fingerprint: frame i has a distinct hash derived from i,
 /// so two videos built from overlapping frame ranges behave like

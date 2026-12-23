@@ -28,13 +28,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wei_modern_player/crop_export.dart';
-import 'package:wei_modern_player/crop_page.dart';
-import 'package:wei_modern_player/duplicate_check.dart';
-import 'package:wei_modern_player/duplicate_page.dart';
+import 'package:wei_modern_player/tools/crop_export.dart';
+import 'package:wei_modern_player/tools/crop_page.dart';
+import 'package:wei_modern_player/tools/duplicate_check.dart';
+import 'package:wei_modern_player/tools/duplicate_page.dart';
 import 'package:wei_modern_player/main.dart';
-import 'package:wei_modern_player/player_engine.dart';
-import 'package:wei_modern_player/player_page.dart';
+import 'package:wei_modern_player/player/player_engine.dart';
 import 'package:wei_modern_player/settings_store.dart';
 import 'package:wei_modern_player/update_service.dart';
 

@@ -6,11 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'crop_export.dart';
 import 'duplicate_check.dart' show FingerprintScanner;
-import 'main.dart' show MetaProbe, contentCap;
-import 'open_request.dart';
-import 'settings_store.dart';
-import 'crash_log.dart';
-import 'l10n.dart';
+import '../app/navigation.dart' show contentCap;
+import '../library/meta_probe.dart' show MetaProbe;
+import '../open_request.dart';
+import '../settings_store.dart';
+import '../crash_log.dart';
+import '../l10n.dart';
 
 /// One video in the crop list.
 class CropItem {

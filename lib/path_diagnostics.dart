@@ -8,6 +8,9 @@ library;
 
 import 'l10n.dart';
 
+/// Process start -> first frame stopwatch (startup perf diag).
+final startupWatch = Stopwatch()..start();
+
 const diagEngineKey = 'engineDiag';
 const diagZoomKey = 'zoomDiag';
 const diagGpuKey = 'gpuDiag';

@@ -26,7 +26,7 @@
 
 ## 中：架構與維護
 
-- [ ] 拆巨型檔案（`main.dart`、`player_page.dart` 各數千行）
+- [x] 拆巨型檔案（2026-12-24 模組化，見 docs/architecture.md）
 - [x] 平台專案納入版控（2026-12-23 android/ + windows/ 進 repo，
       CI 不再 flutter create 生成；patch 腳本保留為冪等 verify）
 - [x] 設定備份/匯出 JSON（2026-12-24 設定→關於匯出/匯入，

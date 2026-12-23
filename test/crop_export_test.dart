@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wei_modern_player/crop_export.dart';
+import 'package:wei_modern_player/tools/crop_export.dart';
 
 Uint8List frame(int w, int h, {required double barShare, bool dark = false}) {
   final bytes = Uint8List(w * h * 4);
@@ -88,8 +88,7 @@ void main() {
     });
 
     test('crop pixels are even-aligned portrait', () {
-      final crop = cropPixels(
-          CropDecision(left: 0.35, right: 0.35), 1280);
+      final crop = cropPixels(CropDecision(left: 0.35, right: 0.35), 1280);
       expect(crop.x, 448);
       expect(crop.w, 384);
       expect(crop.w % 2, 0);
