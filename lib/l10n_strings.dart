@@ -686,4 +686,19 @@ const Map<String, String> enStrings = {
   '無法開啟系統刪除確認': 'Could not open the system delete confirmation',
   '{0}（{1}）': '{0} ({1})',
   '階層': 'Hierarchy',
+  '匯出設定備份': 'Export settings backup',
+  '匯入設定備份': 'Import settings backup',
+  '只含設定，不含紀錄與檔案路徑': 'Settings only — no history or file paths',
+  '設定備份已匯出': 'Settings backup exported',
+  '匯出失敗，請重試': 'Export failed, please try again',
+  '目前設定會被備份取代，紀錄與播放進度保留。':
+      'Current settings will be replaced by the backup. History and resume positions are kept.',
+  '匯入': 'Import',
+  '設定已匯入，立即生效；播放引擎與渲染器下次進入播放器生效。':
+      'Settings imported and applied. Playback engine and renderer take effect next time you open the player.',
+  '這不是 WMP 設定備份檔': 'This is not a WMP settings backup file',
+  '備份版本太新，請先更新 WMP': 'This backup is from a newer version; update WMP first',
+  '備份內容有誤，未套用': 'The backup contents are invalid; nothing was applied',
+  '讀不到這個檔案': 'Could not read this file',
+  '匯出': 'Export',
 };

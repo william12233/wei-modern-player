@@ -544,5 +544,18 @@
   "s0542": "No system record for this file; cannot delete",
   "s0543": "Could not open the system delete confirmation",
   "s0544": "{0} ({1})",
-  "s0546": "Hierarchy"
+  "s0546": "Hierarchy",
+  "s0547": "Export settings backup",
+  "s0548": "Import settings backup",
+  "s0549": "Settings only — no history or file paths",
+  "s0550": "Settings backup exported",
+  "s0551": "Export failed, please try again",
+  "s0552": "Current settings will be replaced by the backup. History and resume positions are kept.",
+  "s0553": "Import",
+  "s0554": "Settings imported and applied. Playback engine and renderer take effect next time you open the player.",
+  "s0555": "This is not a WMP settings backup file",
+  "s0556": "This backup is from a newer version; update WMP first",
+  "s0557": "The backup contents are invalid; nothing was applied",
+  "s0558": "Could not read this file",
+  "s0559": "Export"
 }

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/gestures.dart'
@@ -25,6 +27,7 @@ import 'open_coordinator.dart';
 import 'open_request.dart';
 import 'path_diagnostics.dart';
 import 'player_page.dart';
+import 'settings_backup.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
 import 'l10n.dart';
@@ -4453,6 +4456,36 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         Card(
+          key: const Key('aboutRow-exportBackup'),
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(
+                14, settingsRowInset, settingsRowInset, settingsRowInset),
+            minVerticalPadding: 0,
+            minTileHeight: aboutRowHeight,
+            title: Text(tr('匯出設定備份'),
+                style: TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            trailing: const Icon(Icons.upload_file_outlined, size: 20),
+            onTap: () => _exportSettingsBackup(s),
+          ),
+        ),
+        Card(
+          key: const Key('aboutRow-importBackup'),
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(
+                14, settingsRowInset, settingsRowInset, settingsRowInset),
+            minVerticalPadding: 0,
+            minTileHeight: aboutRowHeight,
+            title: Text(tr('匯入設定備份'),
+                style: TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            trailing: const Icon(Icons.file_download_outlined, size: 20),
+            onTap: () => _importSettingsBackup(s),
+          ),
+        ),
+        Card(
           key: const Key('aboutRow-diagnostics'),
           margin: const EdgeInsets.only(bottom: 8),
           child: ExpansionTile(
@@ -4597,6 +4630,97 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _checkUpdate(SettingsStore s) => showUpdateDialog(context, s);
+
+  void _backupSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _exportSettingsBackup(SettingsStore s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(tr('匯出設定備份')),
+        content: Text(tr('只含設定，不含紀錄與檔案路徑')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr('取消'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('匯出'))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(RegExp(r'[:.]'), '-')
+          .substring(0, 19);
+      final uri = await FilePicker.saveFile(
+        fileName: 'WMP-settings-$stamp.json',
+        bytes: Uint8List.fromList(utf8.encode(s.exportSettingsBackup())),
+        mimeType: 'application/json',
+      );
+      if (uri != null) _backupSnack(tr('設定備份已匯出'));
+    } catch (e, st) {
+      CrashLog.recordCaught('settings backup export', e, st);
+      _backupSnack(tr('匯出失敗，請重試'));
+    }
+  }
+
+  Future<void> _importSettingsBackup(SettingsStore s) async {
+    final List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+    } catch (e, st) {
+      CrashLog.recordCaught('settings backup pick', e, st);
+      _backupSnack(tr('讀不到這個檔案'));
+      return;
+    }
+    final file = files.firstOrNull;
+    if (file == null || !mounted) return;
+    final ParsedSettingsBackup backup;
+    try {
+      backup = parseSettingsBackup(utf8.decode(await file.readAsBytes()));
+    } on SettingsBackupException catch (e, st) {
+      CrashLog.recordCaught('settings backup parse', e, st);
+      _backupSnack(switch (e.error) {
+        BackupError.notJson || BackupError.notBackup => tr('這不是 WMP 設定備份檔'),
+        BackupError.versionTooNew => tr('備份版本太新，請先更新 WMP'),
+        BackupError.invalidValue => tr('備份內容有誤，未套用'),
+      });
+      return;
+    } catch (e, st) {
+      CrashLog.recordCaught('settings backup read', e, st);
+      _backupSnack(tr('讀不到這個檔案'));
+      return;
+    }
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(tr('匯入設定備份')),
+        content: Text(tr('目前設定會被備份取代，紀錄與播放進度保留。')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr('取消'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('匯入'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await s.importSettingsBackup(backup);
+    _backupSnack(tr('設定已匯入，立即生效；播放引擎與渲染器下次進入播放器生效。'));
+  }
 
   Widget _row(String title, Widget control) {
     return Card(

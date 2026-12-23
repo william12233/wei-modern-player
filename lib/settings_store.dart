@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n.dart';
+import 'settings_backup.dart';
 
 enum AppTheme { graphite, blackGold }
 
@@ -346,6 +347,35 @@ class SettingsStore extends ChangeNotifier {
     }
     await _prefs.setBool('perfProfileV2', true);
     await _prefs.setBool('perfProfileV3', true);
+    notifyListeners();
+  }
+
+  /// Backup JSON of the current preferences. Whitelist only
+  /// (see settings_backup.dart): no history, resume positions,
+  /// library roots or any other path leaves the device.
+  String exportSettingsBackup() => encodeSettingsBackup({
+        for (final key in settingsBackupKeys.keys) key: _prefs.get(key),
+      });
+
+  /// Apply a validated backup: every whitelist key is replaced
+  /// (keys absent from the file return to their default), while
+  /// history, resume positions and library roots are untouched.
+  /// Takes effect immediately; engine/renderer choices apply on
+  /// next entering the player, as with changing them by hand.
+  Future<void> importSettingsBackup(ParsedSettingsBackup backup) async {
+    for (final key in settingsBackupKeys.keys) {
+      final value = backup.values[key];
+      if (value == null) {
+        await _prefs.remove(key);
+      } else if (value is bool) {
+        await _prefs.setBool(key, value);
+      } else if (value is double) {
+        await _prefs.setDouble(key, value);
+      } else if (value is String) {
+        await _prefs.setString(key, value);
+      }
+    }
+    L10n.setLanguage(language);
     notifyListeners();
   }
 

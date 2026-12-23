@@ -1085,6 +1085,8 @@ void main() {
         final heights = [
           for (final k in [
             'aboutRow-restore',
+            'aboutRow-exportBackup',
+            'aboutRow-importBackup',
             'aboutRow-diagnostics',
             'aboutRow-checkUpdate',
           ])
