@@ -235,7 +235,14 @@ void _sweep(WidgetTester tester, String page) {
     return rect;
   }
 
-  for (final e in find.byKey(const Key('settingsOptionChip')).evaluate()) {
+  // Settings card keys are unique per row (duplicate sibling
+  // keys broke sliver matching); match by prefix.
+  bool keyHasPrefix(Widget w, String prefix) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith(prefix);
+  for (final e in find
+      .byWidgetPredicate((w) => keyHasPrefix(w, 'settingsOptionChip:'))
+      .evaluate()) {
     final chip = tester.getRect(find.byWidget(e.widget));
     final card = ancestorCardRect(e);
     expect(card, isNotNull, reason: '$page: option chip outside card');
@@ -261,7 +268,7 @@ void _sweep(WidgetTester tester, String page) {
     // (player panels) are not card rows.
     var inBoolCard = false;
     e.visitAncestorElements((a) {
-      if (a.widget.key == const Key('settingsBoolCard')) {
+      if (keyHasPrefix(a.widget, 'settingsBoolCard:')) {
         inBoolCard = true;
         return false;
       }
@@ -278,7 +285,7 @@ void _sweep(WidgetTester tester, String page) {
   for (final e in find.byType(SegmentedButton).evaluate()) {
     var inSegCard = false;
     e.visitAncestorElements((a) {
-      if (a.widget.key == const Key('settingsSegmentedCard')) {
+      if (keyHasPrefix(a.widget, 'settingsSegmentedCard:')) {
         inSegCard = true;
         return false;
       }
@@ -802,6 +809,11 @@ void main() {
       ),
       size: const Size(1280, 720),
     );
+    // Volume lives in the expandable function row.
+    await tester.tap(find.byKey(const Key('expandToggle')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     final slider = tester.getRect(find.byKey(const Key('volumeSlider')));
     final icon = tester.getRect(find.byIcon(Icons.volume_up));
     expect(slider.width, greaterThanOrEqualTo(110),
@@ -841,10 +853,27 @@ void main() {
           hwdec: 'mediacodec',
           bitrate: '8.4 Mbps',
           droppedFrames: 0,
+          renderer: 'gpu-next · vulkan',
         ),
       ),
     );
     expect(find.text('1920×1080 · 30fps'), findsOneWidget);
+    // No permanent renderer chip on the player (2026-12-23).
+    expect(find.textContaining('gpu-next'), findsNothing);
+    // Resident bar only: functions hidden until the arrow
+    // expands the bar (2026-12-23 control-bar redesign).
+    expect(find.byKey(const Key('expandToggle')), findsOneWidget);
+    expect(find.byIcon(Icons.keyboard_arrow_up), findsOneWidget);
+    expect(find.byIcon(Icons.skip_previous_outlined), findsNothing);
+    expect(find.byIcon(Icons.closed_caption_outlined), findsNothing);
+    await tester.tap(find.byKey(const Key('expandToggle')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const Key('functionRow')), findsOneWidget);
+    // Frame step defaults on in the expanded row.
+    expect(find.byIcon(Icons.skip_previous_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.skip_next_outlined), findsOneWidget);
     expect(find.text('8.4 Mbps · 掉幀 0'), findsOneWidget);
     // Video fills the window (2026-12-23): bitrate/dropped info
     // overlays the picture above the bottom bar instead of
@@ -858,12 +887,12 @@ void main() {
     // No quality entry on the player; decoder chip is the entry.
     expect(find.byIcon(Icons.image_outlined), findsNothing);
     expect(find.byKey(const Key('decoderChip')), findsOneWidget);
-    // Right group equal boxes: subtitle->fullscreen is one or two
-    // 32dp steps (PiP only exists on Android hosts).
+    // Function row equal boxes; fullscreen+arrow resident right.
     final subC = tester.getCenter(find.byIcon(Icons.closed_caption_outlined));
     final fsC = tester.getCenter(find.byIcon(Icons.fullscreen));
-    expect(fsC.dx - subC.dx, anyOf(closeTo(32, 0.5), closeTo(64, 0.5)));
-    expect(fsC.dy, closeTo(subC.dy, 0.5));
+    final arrowC = tester.getCenter(find.byKey(const Key('expandToggle')));
+    expect(arrowC.dx - fsC.dx, closeTo(32, 0.5));
+    expect(arrowC.dy, closeTo(fsC.dy, 0.5));
     // Speed gauge drawn bounds must centre on the same line as
     // the neighbouring icons and match their visual size (the
     // dome's hub used to hang below the row, 2026-12-20).
@@ -872,7 +901,7 @@ void main() {
         speedGaugeVisualBounds(gaugeBox.size).shift(gaugeBox.topLeft);
     expect(gaugeBounds.center.dy, closeTo(subC.dy, 0.5),
         reason: 'gauge visual centre must align with subtitle icon');
-    expect(gaugeBounds.center.dy, closeTo(fsC.dy, 0.5));
+    expect(gaugeBounds.center.dy, closeTo(subC.dy, 0.5));
     expect(gaugeBounds.width, closeTo(19, 2),
         reason: 'gauge width must match the 19dp glyphs beside it');
     expect(subC.dx - gaugeBounds.center.dx, closeTo(32, 0.5));

@@ -117,9 +117,84 @@ void main() {
           scrollDeltaY: -60);
       expect(twice, closeTo(notch, 1e-9));
       // Zooming back out by the same delta returns to ~1, no snap.
-      expect(wheelZoomScale(scale: notch, scrollDeltaY: 120),
-          closeTo(1, 1e-9));
+      expect(wheelZoomScale(scale: notch, scrollDeltaY: 120), closeTo(1, 1e-9));
       expect(zoomHintLabel(1.37), '1.37×');
+    });
+    test('fitted video size contain/cover, unknown falls back', () {
+      const view = Size(1280, 720);
+      expect(
+          fittedVideoSize(
+              viewport: view, video: const Size(640, 480), cover: false),
+          const Size(960, 720));
+      expect(
+          fittedVideoSize(
+              viewport: view, video: const Size(640, 480), cover: true),
+          const Size(1280, 960));
+      expect(fittedVideoSize(viewport: view, video: Size.zero, cover: false),
+          view);
+    });
+    test('mpv conversion: log2 zoom, centred pan zero', () {
+      const view = Size(1280, 720);
+      const fitted = Size(960, 720); // 4:3 in 16:9 window
+      final one = mpvZoomPan(
+          scale: 1, offset: Offset.zero, viewport: view, fitted: fitted);
+      expect(one.zoom, 0);
+      expect(one.panX, 0);
+      expect(one.panY, 0);
+      final two = mpvZoomPan(
+          scale: 2,
+          offset: const Offset(-640, -360),
+          viewport: view,
+          fitted: fitted);
+      expect(two.zoom, closeTo(1, 1e-9));
+      expect(two.panX, closeTo(0, 1e-9));
+      expect(two.panY, closeTo(0, 1e-9));
+      expect(
+          mpvZoomPan(
+                  scale: 4,
+                  offset: const Offset(-1920, -1080),
+                  viewport: view,
+                  fitted: fitted)
+              .zoom,
+          closeTo(2, 1e-9));
+      expect(
+          mpvZoomPan(
+                  scale: 1.37,
+                  offset: Offset.zero,
+                  viewport: view,
+                  fitted: fitted)
+              .zoom,
+          closeTo(0.454, 0.001));
+    });
+    test('mpv pan matches Flutter top-left and drag delta', () {
+      const view = Size(1280, 720);
+      const fitted = Size(1280, 720);
+      // Zoom 2 pinned at top-left (offset 0): pan shifts right
+      // by a quarter of the scaled width.
+      final corner = mpvZoomPan(
+          scale: 2, offset: Offset.zero, viewport: view, fitted: fitted);
+      expect(corner.panX, closeTo(0.25, 1e-9));
+      expect(corner.panY, closeTo(0.25, 1e-9));
+      // Dragging 128px right at 2x adds 128 / (2*1280) to pan.
+      final dragged = mpvZoomPan(
+          scale: 2,
+          offset: const Offset(-512, -360),
+          viewport: view,
+          fitted: fitted);
+      final centred = mpvZoomPan(
+          scale: 2,
+          offset: const Offset(-640, -360),
+          viewport: view,
+          fitted: fitted);
+      expect(dragged.panX - centred.panX, closeTo(128 / 2560, 1e-9));
+      // Crop identity: zoom into right half (centre 0.75) gives
+      // pan = 0.5 - 0.75 = -0.25.
+      final crop = mpvZoomPan(
+          scale: 2,
+          offset: const Offset(-1280, -360),
+          viewport: view,
+          fitted: fitted);
+      expect(crop.panX, closeTo(-0.25, 1e-9));
     });
     test('pinch scales from distance, focal pinned, clamped', () {
       final r = pinchZoom(
@@ -132,8 +207,7 @@ void main() {
         viewport: vp,
       );
       expect(r.scale, 2);
-      expect((const Offset(195, 422) - r.offset) / 2,
-          const Offset(195, 422));
+      expect((const Offset(195, 422) - r.offset) / 2, const Offset(195, 422));
       final capped = pinchZoom(
         startScale: 3,
         startOffset: const Offset(-100, -100),
@@ -177,8 +251,7 @@ void main() {
 
   testWidgets('double-tap centre: no fixed fill jump, resets when zoomed',
       (tester) async {
-    final engine =
-        await pumpPlayer(tester);
+    final engine = await pumpPlayer(tester);
     Future<void> doubleTapAt(Offset at) async {
       await tester.tapAt(at);
       await tester.pump(const Duration(milliseconds: 50));
@@ -231,15 +304,14 @@ void main() {
     await g2.moveTo(const Offset(295, 422));
     await tester.pump();
     expect(videoTransforms(tester), hasLength(1));
-    expect(videoTransforms(tester).single.transform.storage[0],
-        closeTo(2, 0.05));
+    expect(
+        videoTransforms(tester).single.transform.storage[0], closeTo(2, 0.05));
     await g1.up();
     await g2.up();
     await tester.pump(const Duration(milliseconds: 100));
     expect(engine.seeks, isEmpty);
     // One-finger drag while zoomed pans (offset changes), no seek.
-    final before =
-        videoTransforms(tester).single.transform.storage[12];
+    final before = videoTransforms(tester).single.transform.storage[12];
     final g3 = await tester.createGesture(pointer: 3);
     await g3.down(const Offset(195, 422));
     await g3.moveBy(const Offset(-60, 0));
@@ -251,5 +323,4 @@ void main() {
     expect(engine.seeks, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-
 }

@@ -70,7 +70,9 @@ bool isSettingSupportedByEngine(String key, PlaybackEngine engine) =>
 /// play/pause, previous/next, fullscreen) are not listed here and
 /// always show. Defaults follow the approved mockup
 /// (player-redesign-2026-12-20-v3): the everyday four plus decoder
-/// chip, time and info on; occasional tools off.
+/// chip, time and info on; occasional tools off. Frame step is
+/// on by default (2026-12-23): default-off hid it so well the
+/// user could not find how to use it at all.
 enum PlayerDisplayItem {
   speed('倍速', true),
   subtitle('字幕', true),
@@ -84,11 +86,9 @@ enum PlayerDisplayItem {
   lock('鎖定', false),
   screenshot('截圖', false),
   audio('音軌', false),
-  chapter('章節', false),
   abLoop('A-B 循環', false),
-  sleep('睡眠定時', false),
   queue('播放佇列', false),
-  frameStep('逐幀', false);
+  frameStep('逐幀', true);
 
   const PlayerDisplayItem(this.label, this.defaultOn);
   final String label;
@@ -291,6 +291,11 @@ class SettingsStore extends ChangeNotifier {
 
   /// Persist without notifying (metadata cache writes must not rebuild).
   void setStringSilent(String key, String v) => _prefs.setString(key, v);
+
+  /// Persist without notifying: for player-page-local state
+  /// (control-bar expanded) where a notify would rebuild the
+  /// whole app (MaterialApp) mid-playback for no visual gain.
+  void setBoolSilent(String key, bool v) => _prefs.setBool(key, v);
 
   /// Whether playback is recorded at all (recent files + resume
   /// positions). Default on. When off, nothing new is written and

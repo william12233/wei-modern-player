@@ -3334,7 +3334,7 @@ class _SettingsPageState extends State<SettingsPage> {
               '系統播放器：解碼走系統硬解，'
               '但只支援系統認得的格式（Windows 上 mkv／HEVC 等可能播不出來，'
               '要看系統裝了什麼解碼器），而且不支援縮放演算法、HDR 映射、'
-              '去色帶、補幀、字幕／音軌切換、字幕延遲、截圖、A-B 循環與章節，'
+              '去色帶、補幀、字幕／音軌切換、字幕延遲、截圖與 A-B 循環，'
               '相關設定會標示「系統播放器不支援」。'
               '倍速、音量、續播、佇列與自動下一部兩邊都能用。',
           who: '一般保持 libmpv就好。想試系統播放器的解碼表現、'
@@ -3360,18 +3360,19 @@ class _SettingsPageState extends State<SettingsPage> {
                 'mpv 新一代渲染器（libplacebo），色彩管理與 HDR 色調映射'
                 '更完整。切換後要離開播放器、重新進入才會生效。'
                 '你自己選過的設定不會被預設覆蓋。',
-            diff: '標準：OpenGL 經 ANGLE 畫進視窗，雙指/滾輪縮放支援。'
+            diff: '標準：OpenGL 經 ANGLE 畫進視窗。'
                 'gpu-next（D3D11）：mpv 直接畫在原生視窗，HDR 能保持'
                 '原始範圍；快轉瞬間可能掉幾幀。'
                 'gpu-next + Vulkan（預設）：同上，圖形 API 換 Vulkan，'
-                '相容性看顯示卡驅動。取捨：gpu-next 兩種模式下縮放'
-                '停用（原生視窗在介面後面、移不動，會明示）；PiP 是'
+                '相容性看顯示卡驅動。三種模式都支援雙指/Ctrl+滾輪'
+                '縮放與拖移平移（gpu-next 由 mpv 本身縮放）。PiP 是'
                 'Android 功能、Windows 本來就沒有，不受影響。'
-                '啟用失敗會自動改回標準並提示，播放頁上方會顯示'
-                '實際在跑的渲染器。Android 暫不提供：目前內建 libmpv '
+                '啟用失敗會自動改回標準並提示；實際在跑的渲染器'
+                '看解碼面板（點右上角硬解）或診斷資訊，播放頁不'
+                '常駐顯示。Android 暫不提供：目前內建 libmpv '
                 '未編入 libplacebo/Vulkan，做了也只會假裝切換。',
             who: '保持預設 Vulkan 就好。遇到黑畫面、掉幀變多或驅動'
-                '相容問題，切標準；需要縮放功能也切標準。',
+                '相容問題，切標準。',
             perf: 'gpu-next 的色彩處理比標準重，低階裝置可能更耗電；'
                 'Vulkan 在支援好的裝置上通常較省電、幀率較穩，'
                 '驅動不好的裝置反而可能卡頓。播放頁下方掉幀數字'
@@ -3955,7 +3956,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _row(String title, Widget control) {
     return Card(
-      key: const Key('settingsSegmentedCard'),
+      key: Key('settingsSegmentedCard:$title'),
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         // Control inset settingsRowInset on left/right/bottom so
@@ -3983,6 +3984,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// One switch-row layout for every bool setting, with or without
+  /// (Card keys are unique per title: identical keys among
+  /// ListView siblings break sliver child matching on rebuild —
+  /// tapping a player-display switch threw the list back to the
+  /// fixed section, 2026-12-23.)
   /// the ? button: identical padding, switch size and right edge,
   /// so switches line up down the whole settings page.
   Widget _boolRow({
@@ -3994,7 +3999,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     return Card(
-      key: const Key('settingsBoolCard'),
+      key: Key('settingsBoolCard:$title'),
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         // Left title inset 14; switch sits settingsRowInset from
@@ -4215,7 +4220,7 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
       orElse: () => widget.options.first,
     );
     return Card(
-      key: const Key('settingsDropdownCard'),
+      key: Key('settingsDropdownCard:${widget.title}'),
       margin: const EdgeInsets.only(bottom: 8),
       child: Column(
         children: [
@@ -4263,7 +4268,7 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
                       ? null
                       : () => setState(() => _open = !_open),
                   child: Container(
-                    key: const Key('settingsOptionChip'),
+                    key: Key('settingsOptionChip:${widget.title}'),
                     // Same 32dp height as the switch / ? button so
                     // the top and bottom gaps are exactly the inset.
                     height: 32,
@@ -4317,7 +4322,7 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
                             padding:
                                 const EdgeInsets.only(top: settingsRowInset),
                             child: InkWell(
-                              key: const Key('settingsOptionItem'),
+                              key: Key('settingsOptionItem:${widget.title}:$v'),
                               borderRadius:
                                   BorderRadius.circular(settingsInnerRadius),
                               onTap: () {

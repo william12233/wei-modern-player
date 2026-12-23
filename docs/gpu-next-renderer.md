@@ -37,13 +37,23 @@
   0.42（libs 套件取代，標準路徑也吃新版 libmpv + ANGLE）。
 - gpu-next 啟用流程：eligibility → attach → open →
   awaitVideoOutput；任一步失敗自動 fallback 標準並跳提示，
-  同一 Player 續播。播放頁上方 chip 顯示實際 current-vo/gpu-api，
-  診斷資訊記錄要求 vs 實際。
+  同一 Player 續播。實際 current-vo/gpu-api 顯示在解碼面板
+  與診斷資訊（要求 vs 實際）；播放頁不常駐顯示渲染器標籤
+  （2026-12-23 使用者反映一直顯示 gpu-next 是噪音，頂欄只
+  留硬解/軟解與解析度）。
 - 字幕：Flutter overlay（sub-text）照常，疊在原生 surface 上。
   倍速、音軌、seek 照常（同一 Player）。
-- 不支援並明示：Windows gpu-next 模式下縮放停用
-  （原生視窗在 Flutter 之後，display-layer transform 移不動它），
-  手勢時跳提示。截圖（screenshot）未驗證。
+- 縮放（2026-12-23 補上）：先前 gpu-next 模式縮放停用是
+  「沒實作」不是「不支援」——原生視窗在 Flutter 之後，
+  display-layer transform 移不動它，但 mpv 本身有
+  video-zoom（log2 倍率）/ video-pan-x/y（以縮放後 fitted
+  尺寸為單位的位移比例）核心 VO 屬性，gpu-next 照常生效。
+  現在雙指捏合、Ctrl+滾輪、拖移平移、雙擊中央重置都走
+  這組屬性（換算在 lib/video_zoom.dart mpvZoomPan，含推導），
+  手感與標準模式一致（線性連續）。換檔/切 fit/視窗縮放會
+  重新套用或重置，避免屬性殘留到下一支。真機待驗：Vulkan
+  與 D3D11 兩檔縮放平移是否即時跟手。截圖（screenshot）
+  未驗證。
 - 掉幀：下方「掉幀 N」三管線都是 mpv frame-drop-count +
   decoder-frame-drop-count 真實統計，同一算法，可直接對比。
   快轉/開播後 2.5 秒內的增加不計（seek 重同步瞬態，見下）。
@@ -101,8 +111,7 @@ A/V 重同步期間例行趕不上時鐘，瞬間累積幾幀；之後播放不
 Vulkan 幾乎不跳，標準路徑同理程度不同——直接比累積值會
 把 seek 瞬態誤讀成渲染器卡頓。
 
-修法（`DroppedFrameTracker`，player_page.dart）：seek/開播/
-章節跳轉後 2.5 秒內觀察到的增加吸收進基準、不顯示；之後
+修法（`DroppedFrameTracker`，player_page.dart）：seek/開播後 2.5 秒內觀察到的增加吸收進基準、不顯示；之後
 的增加照常計。三種渲染器與 Android 同一規則，顯示值 =
 穩態播放掉幀。
 

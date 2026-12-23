@@ -144,27 +144,27 @@ void main() {
       expect(vk.where((o) => o.$1 == 'gpu-api').length, 1);
     });
 
-    test('chip shows actual renderer and exposes fallback', () {
+    test('label shows actual renderer and exposes fallback', () {
       expect(
-          rendererChipLabel(
+          rendererLabel(
               requested: RendererMode.standard,
               currentVo: 'gpu',
               gpuApi: 'opengl'),
           isNull);
       expect(
-          rendererChipLabel(
+          rendererLabel(
               requested: RendererMode.gpuNextVulkan,
               currentVo: 'gpu-next',
               gpuApi: 'vulkan'),
           'gpu-next · vulkan');
       expect(
-          rendererChipLabel(
+          rendererLabel(
               requested: RendererMode.gpuNext,
               currentVo: 'gpu',
               gpuApi: 'opengl'),
           'gpu（gpu-next 未啟用）');
       expect(
-          rendererChipLabel(
+          rendererLabel(
               requested: RendererMode.gpuNext, currentVo: '', gpuApi: ''),
           isNull);
     });

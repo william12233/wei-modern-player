@@ -8,6 +8,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:video_player/video_player.dart' as vp;
 
 import 'settings_store.dart';
+import 'video_zoom.dart';
 
 /// Engine bridge: one interface over libmpv (default, full-featured)
 /// and the platform-native player (opt-in).
@@ -22,7 +23,7 @@ import 'settings_store.dart';
 /// The libmpv implementation forwards to media_kit exactly as the
 /// player page did before this bridge existed, so the default path
 /// keeps its known behaviour. Advanced features (subtitle/audio
-/// tracks, quality pipeline, screenshot, A-B loop, chapters) exist
+/// tracks, quality pipeline, screenshot, A-B loop) exist
 /// only on [LibmpvEngine]; the UI hides them for native instead of
 /// showing dead buttons.
 
@@ -110,10 +111,12 @@ List<(String, String)>? windowsHdrAttachOptions(RendererMode mode) {
   ];
 }
 
-/// Chip label for the renderer mpv actually reports (current-vo /
-/// gpu-api), so a fallback is visible instead of faked. Null hides
-/// the chip (standard mode, or not known yet).
-String? rendererChipLabel({
+/// Label for the renderer mpv actually reports (current-vo /
+/// gpu-api), so a fallback is visible instead of faked. Shown
+/// only in the decoder panel / diagnostics, never as a permanent
+/// top-bar chip (2026-12-23: a constant "gpu-next" tag on the
+/// player was noise). Null when standard or not known yet.
+String? rendererLabel({
   required RendererMode requested,
   required String? currentVo,
   required String? gpuApi,
@@ -191,6 +194,22 @@ abstract class PlayerEngine {
   /// false when the engine cannot do it frame-accurately; the UI
   /// hides the control instead of faking it with a timed seek.
   Future<bool> frameStep({required bool forward}) async => false;
+
+  /// Apply zoom/pan inside the engine itself, for outputs a
+  /// Flutter Transform cannot move (Windows gpu-next native
+  /// surface). [scale]/[offset] use the page's zoom model
+  /// (video_zoom.dart); [viewport] is the player surface size,
+  /// [videoSize] the display size of the video, [cover] the fit
+  /// mode. Returns false when the engine zooms at the display
+  /// layer instead (the page then uses its Transform).
+  Future<bool> applyNativeZoom({
+    required double scale,
+    required Offset offset,
+    required Size viewport,
+    required Size videoSize,
+    required bool cover,
+  }) async =>
+      false;
   Future<void> setRate(double rate);
 
   /// Volume on WMP's 0-100 scale.
@@ -266,8 +285,9 @@ class LibmpvEngine extends PlayerEngine {
   final ValueNotifier<String?> rendererNotice = ValueNotifier(null);
 
   /// True while the Windows gpu-next native surface is the video
-  /// output (display-layer zoom cannot move it; the page gates
-  /// zoom and says so instead of faking it).
+  /// output. A Flutter Transform cannot move that native window,
+  /// so zoom goes through mpv's video-zoom/video-pan properties
+  /// instead (see [applyNativeZoom]).
   bool get hdrSurfaceActive => _hdrWindows && !_hdrFailed;
 
   bool get _hdrWindows =>
@@ -364,6 +384,47 @@ class LibmpvEngine extends PlayerEngine {
       await platform
           .command([forward ? 'frame-step' : 'frame-back-step']).timeout(
               const Duration(seconds: 2));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> applyNativeZoom({
+    required double scale,
+    required Offset offset,
+    required Size viewport,
+    required Size videoSize,
+    required bool cover,
+  }) async {
+    if (!hdrSurfaceActive) return false;
+    final platform = player.platform;
+    if (platform is! NativePlayer) return false;
+    final v = mpvZoomPan(
+      scale: scale,
+      offset: offset,
+      viewport: viewport,
+      fitted:
+          fittedVideoSize(viewport: viewport, video: videoSize, cover: cover),
+    );
+    try {
+      // video-zoom is log2(scale); pan is a fraction of the
+      // scaled fitted size (see mpvZoomPan). Core VO properties,
+      // honoured by gpu-next exactly like the standard renderer:
+      // zoom was never unsupported, it just was not wired to
+      // these properties. Each set is individually bounded so a
+      // hanging property cannot stall a pinch gesture.
+      await Future.wait([
+        for (final (k, value) in [
+          ('video-zoom', v.zoom),
+          ('video-pan-x', v.panX),
+          ('video-pan-y', v.panY),
+        ])
+          platform
+              .setProperty(k, value.toStringAsFixed(6))
+              .timeout(const Duration(milliseconds: 800)),
+      ]);
       return true;
     } catch (_) {
       return false;

@@ -103,6 +103,7 @@ class PlayerPage extends StatefulWidget {
     String? hwdec,
     String? bitrate,
     int? droppedFrames,
+    String? renderer,
   })? debugStats;
 
   @override
@@ -171,6 +172,27 @@ String? bottomInfoText(String? bitrate, int? droppedFrames,
   ];
   return parts.isEmpty ? null : parts.join(' · ');
 }
+
+/// Whether the centre buffering spinner shows.
+///
+/// media_kit derives buffering from mpv `core-idle`, which is
+/// also true whenever mpv is paused internally. Frame-step
+/// pauses inside mpv (not via player.pause(), so media_kit's
+/// pause guard does not apply), leaving buffering stuck true
+/// while the picture sits on the stepped frame — the spinner
+/// spun forever over a still frame (2026-12-23). A paused
+/// player with a known duration is not buffering in any sense
+/// the user cares about; only show the spinner while playing
+/// (a real stall) or before the duration arrives (initial
+/// load). Frame-stepping suppresses it outright (live streams
+/// have no duration to tell them apart).
+bool showBufferingSpinner({
+  required bool buffering,
+  required bool playing,
+  required Duration duration,
+  required bool frameStepping,
+}) =>
+    buffering && !frameStepping && (playing || duration == Duration.zero);
 
 /// Steady-state dropped-frame count from mpv's cumulative
 /// frame-drop-count + decoder-frame-drop-count.
@@ -290,9 +312,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       createPlayerEngine(engineKindFor(widget.settings),
           renderer: widget.settings.rendererMode);
 
-  /// Windows gpu-next native surface: display-layer zoom cannot
-  /// move it, so zoom stands down (stated in settings help and
-  /// the fallback notice) instead of pretending to work.
+  /// Windows gpu-next native surface: a Flutter Transform cannot
+  /// move it, so zoom/pan go through mpv's video-zoom/video-pan
+  /// properties instead (same gestures, same linear feel).
   bool get _hdrSurface => _engine is LibmpvEngine && _engine.hdrSurfaceActive;
   bool get _native => _engine.kind == PlaybackEngine.native;
 
@@ -302,10 +324,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   EngineSnapshot get _snap => _engine.snapshot.value;
 
   bool _overlayVisible = true;
+
+  /// Control-bar function row expanded (arrow toggle). Retained
+  /// while the overlay auto-hides and across videos: hiding the
+  /// bar never collapses it, the next wake shows it as left.
+  late bool _barExpanded = widget.settings.boolOf('playerBarExpanded', false);
   Timer? _hideTimer;
   double? _abA;
   BoxFit _fit = BoxFit.contain;
-  Timer? _sleepTimer;
   bool _locked = false;
   late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
   bool _fullscreen = false;
@@ -314,6 +340,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   String? _videoLabel;
   final ValueNotifier<PlayerStats> _stats = ValueNotifier(const PlayerStats());
   bool _rendererFallbackNoted = false;
+  bool _frameStepping = false;
   DateTime? _lastStatsAt;
   double? _volumeWidgetValue;
   Widget? _volumeWidget;
@@ -418,7 +445,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           hwdec: dbg.hwdec,
           fps: dbg.fps,
           bitrate: dbg.bitrate,
-          dropped: dbg.droppedFrames);
+          dropped: dbg.droppedFrames,
+          renderer: dbg.renderer);
     }
     PlayerActivity.enter();
     CrashLog.breadcrumb('player enter');
@@ -490,6 +518,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       setState(() => _error = e);
     }));
     _subs.add(_engine.playingStream.listen((playing) {
+      if (playing) _frameStepping = false;
       WakelockPlus.toggle(enable: playing);
       if (playing && _error != null && mounted) {
         setState(() => _error = null);
@@ -648,6 +677,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeMetrics() {
+    // Window resized while zoomed on the gpu-next surface: the
+    // pan conversion depends on the viewport, so re-clamp the
+    // offset to the new size and push the zoom into mpv again.
+    if (!_hdrSurface || !_zoomActive) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_zoomActive) return;
+      _zoomOffset = clampZoomOffset(
+          offset: _zoomOffset, scale: _zoomScale, viewport: _surfaceSize);
+      _applyNativeZoom();
+    });
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!Platform.isAndroid) return;
     if (state == AppLifecycleState.paused ||
@@ -773,6 +816,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _index = index.clamp(0, _items.length - 1);
     _zoomScale = 1;
     _zoomOffset = Offset.zero;
+    _frameStepping = false;
     _pointers.clear();
     _panLast = null;
     _copyFallbackTried = false;
@@ -799,6 +843,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     if (!mounted) return;
+    // mpv zoom/pan properties persist across files on the same
+    // player; the zoom state was reset above, so push the reset
+    // into mpv too or the next file starts zoomed.
+    _applyNativeZoom();
     // Native engine swaps its controller per file; rebuild so the
     // new video surface is inserted.
     if (mounted) setState(() {});
@@ -862,7 +910,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         bitrate: (br == null || br == 0)
             ? null
             : '${(br / 1000000).toStringAsFixed(1)} Mbps',
-        renderer: rendererChipLabel(
+        renderer: rendererLabel(
           requested: widget.settings.rendererMode,
           currentVo: voName,
           gpuApi: gpuApi,
@@ -1180,7 +1228,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _pipTimer?.cancel();
     _watchdogTimer?.cancel();
     _hideTimer?.cancel();
-    _sleepTimer?.cancel();
     _statsTimer?.cancel();
     _zoomHintTimer?.cancel();
     for (final sub in _subs) {
@@ -1309,6 +1356,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       _zoomScale = next;
                       if (_zoomScale == 1) _zoomOffset = Offset.zero;
                     });
+                    _applyNativeZoom();
                     _showZoomHint();
                     _wake();
                     return;
@@ -1537,7 +1585,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         ),
                       ValueListenableBuilder<EngineSnapshot>(
                         valueListenable: _engine.snapshot,
-                        builder: (_, snap, __) => snap.buffering
+                        builder: (_, snap, __) => showBufferingSpinner(
+                                buffering: snap.buffering,
+                                playing: snap.playing,
+                                duration: snap.duration,
+                                frameStepping: _frameStepping)
                             ? const Center(
                                 child: CircularProgressIndicator(
                                     color: Colors.white70))
@@ -1593,6 +1645,39 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   // 1x only, double-tap sides keep +-10s. Raw pointers are
   // tracked here so pinch never enters the drag arena.
 
+  bool _nativeZoomInFlight = false;
+  bool _nativeZoomPending = false;
+
+  /// Push the current zoom state into mpv (gpu-next native
+  /// surface only; standard/Android zoom at the display layer).
+  /// Coalesced: a pinch fires many move events, and only the
+  /// latest state matters, so at most one apply is in flight and
+  /// one pending re-apply is remembered.
+  void _applyNativeZoom() {
+    if (!_hdrSurface) return;
+    if (_nativeZoomInFlight) {
+      _nativeZoomPending = true;
+      return;
+    }
+    _nativeZoomInFlight = true;
+    unawaited(_engine
+        .applyNativeZoom(
+      scale: _zoomScale,
+      offset: _zoomOffset,
+      viewport: _surfaceSize,
+      videoSize: Size((_snap.videoWidth ?? 0).toDouble(),
+          (_snap.videoHeight ?? 0).toDouble()),
+      cover: _fit == BoxFit.cover,
+    )
+        .whenComplete(() {
+      _nativeZoomInFlight = false;
+      if (_nativeZoomPending) {
+        _nativeZoomPending = false;
+        if (mounted) _applyNativeZoom();
+      }
+    }));
+  }
+
   void _showZoomHint() {
     _zoomHintTimer?.cancel();
     setState(() => _gestureHint = zoomHintLabel(_zoomScale));
@@ -1605,12 +1690,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void _onZoomPointerDown(PointerDownEvent e) {
     if (_locked || _current.isAudio) return;
-    if (_hdrSurface) {
-      if (_pointers.isEmpty && mounted) {
-        setState(() => _gestureHint = 'gpu-next 模式不支援縮放');
-      }
-      return;
-    }
     // Mouse only pans (when zoomed); touch/stylus pinch + pan.
     _pointers[e.pointer] = e.localPosition;
     if (_pointers.length == 2) {
@@ -1648,6 +1727,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _zoomOffset = r.offset;
         _gestureHint = zoomHintLabel(_zoomScale);
       });
+      _applyNativeZoom();
     } else if (_zoomActive && _panLast != null) {
       final delta = e.localPosition - _panLast!;
       _panLast = e.localPosition;
@@ -1658,6 +1738,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           viewport: _surfaceSize,
         );
       });
+      _applyNativeZoom();
     }
   }
 
@@ -1683,11 +1764,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _zoomScale = 1;
       _zoomOffset = Offset.zero;
     });
+    _applyNativeZoom();
     _showZoomHint();
   }
 
   /// Video surface. Zoom wraps the surface only: overlay bars
   /// and subtitles are siblings in the Stack and never scale.
+  /// On the gpu-next native surface mpv itself zooms
+  /// (video-zoom/video-pan), so no Transform is applied here.
   Widget _videoSurface() {
     final surface = _engine.buildVideo(fit: _fit);
     if (_hdrSurface || !_zoomActive) return surface;
@@ -1852,10 +1936,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         ),
                         const SizedBox(width: 6),
                       ],
-                      if (showDecoder && stats.renderer != null) ...[
-                        _chip(stats.renderer!),
-                        const SizedBox(width: 6),
-                      ],
                       if (_show(PlayerDisplayItem.resolution) &&
                           qualityChipLabel(_videoLabel, stats.fps) != null)
                         _chip(qualityChipLabel(_videoLabel, stats.fps)!),
@@ -1927,7 +2007,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  /// Optional tool buttons (default off in display settings).
+  /// Optional tool buttons (display-settings toggles; frame step
+  /// defaults on so it can be found, the rest default off).
   /// Libmpv-only tools hide on the native engine, never fake.
   List<Widget> _extraTools() {
     return [
@@ -1942,15 +2023,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _bareIcon(Icons.skip_next_outlined,
             label: '下一幀', onTap: () => _frameStep(true)),
       ],
-      if (_show(PlayerDisplayItem.chapter) && !_native)
-        _bareIcon(Icons.bookmark_outline,
-            label: '下一章節', onTap: () => _skipChapter(1)),
       if (_show(PlayerDisplayItem.abLoop) && !_native)
         _bareIcon(Icons.repeat, label: 'A-B 循環', onTap: _toggleAbLoop),
       if (_show(PlayerDisplayItem.screenshot) && !_native)
         _bareIcon(Icons.photo_camera_outlined, label: '截圖', onTap: _screenshot),
-      if (_show(PlayerDisplayItem.sleep))
-        _bareIcon(Icons.bedtime_outlined, label: '睡眠定時', onTap: _showSleepMenu),
       if (_show(PlayerDisplayItem.lock))
         _bareIcon(Icons.lock_outline, label: '鎖定控制', onTap: () {
           setState(() {
@@ -1962,30 +2038,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Widget _bottomBar(bool narrow) {
-    final extras = _extraTools();
-    // Right group: equal 32dp boxes, equal spacing (none), one row.
-    final rightGroup = <Widget>[
-      if (_show(PlayerDisplayItem.speed)) _speedButton(),
-      if (_show(PlayerDisplayItem.subtitle) && !_native)
-        _bareIcon(Icons.closed_caption_outlined,
-            label: '字幕', onTap: () => _showTrackMenu(subtitle: true)),
-      if (_show(PlayerDisplayItem.pip) && Platform.isAndroid)
-        _bareIcon(Icons.picture_in_picture_alt_outlined,
-            label: '子母畫面', onTap: _togglePip),
-      _bareIcon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-          label: _fullscreen ? '離開全螢幕' : '全螢幕', onTap: _toggleFullscreen),
-    ];
+    // Resident row only: seek + time + prev/play/next +
+    // fullscreen + expand arrow. Every other function (speed,
+    // subtitles, PiP, frame step, tools, volume, skip-10) lives
+    // in the expandable row above the transport row, shown by
+    // the arrow and retained across overlay hide/show
+    // (2026-12-23: do not cram functions into the seek bar).
     final transport = <Widget>[
       _bareIcon(Icons.skip_previous,
           label: '上一部', size: 21, enabled: _index > 0, onTap: () {
         if (_index > 0) _openAt(_index - 1, resume: true);
         _wake();
       }),
-      if (!narrow && _show(PlayerDisplayItem.skip10))
-        _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
-          _seekTo(_snap.position - const Duration(seconds: 10));
-          _wake();
-        }),
       ValueListenableBuilder<EngineSnapshot>(
         valueListenable: _engine.snapshot,
         builder: (_, snap, __) => _bareIcon(
@@ -1998,11 +2062,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           },
         ),
       ),
-      if (!narrow && _show(PlayerDisplayItem.skip10))
-        _bareIcon(Icons.forward_10, label: '快進 10 秒', onTap: () {
-          _seekTo(_snap.position + const Duration(seconds: 10));
-          _wake();
-        }),
       _bareIcon(Icons.skip_next,
           label: '下一部',
           size: 21,
@@ -2012,6 +2071,26 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         }
         _wake();
       }),
+    ];
+    final functions = <Widget>[
+      if (_show(PlayerDisplayItem.skip10)) ...[
+        _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
+          _seekTo(_snap.position - const Duration(seconds: 10));
+          _wake();
+        }),
+        _bareIcon(Icons.forward_10, label: '快進 10 秒', onTap: () {
+          _seekTo(_snap.position + const Duration(seconds: 10));
+          _wake();
+        }),
+      ],
+      ..._extraTools(),
+      if (_show(PlayerDisplayItem.speed)) _speedButton(),
+      if (_show(PlayerDisplayItem.subtitle) && !_native)
+        _bareIcon(Icons.closed_caption_outlined,
+            label: '字幕', onTap: () => _showTrackMenu(subtitle: true)),
+      if (_show(PlayerDisplayItem.pip) && Platform.isAndroid)
+        _bareIcon(Icons.picture_in_picture_alt_outlined,
+            label: '子母畫面', onTap: _togglePip),
     ];
     return Positioned(
       left: narrow ? 8 : 12,
@@ -2038,6 +2117,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _seekBar(),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    alignment: Alignment.bottomCenter,
+                    child: !_barExpanded
+                        ? const SizedBox(width: double.infinity, height: 0)
+                        : Row(
+                            key: const Key('functionRow'),
+                            children: [
+                              if (!narrow && _show(PlayerDisplayItem.volume))
+                                _volumeControl(),
+                              Expanded(
+                                child: Wrap(
+                                  alignment: WrapAlignment.end,
+                                  children: functions,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
                   Row(
                     children: [
                       Expanded(
@@ -2045,9 +2143,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           children: [
                             if (_show(PlayerDisplayItem.time))
                               Flexible(child: _timeText(narrow)),
-                            if (!narrow && _show(PlayerDisplayItem.volume))
-                              _volumeControl(),
-                            if (!narrow) ...extras,
                           ],
                         ),
                       ),
@@ -2055,16 +2150,42 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       Expanded(
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
-                          children: rightGroup,
+                          children: [
+                            _bareIcon(
+                                _fullscreen
+                                    ? Icons.fullscreen_exit
+                                    : Icons.fullscreen,
+                                label: _fullscreen ? '離開全螢幕' : '全螢幕',
+                                onTap: _toggleFullscreen),
+                            Semantics(
+                              button: true,
+                              label: _barExpanded ? '收起功能' : '展開功能',
+                              child: InkWell(
+                                key: const Key('expandToggle'),
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  setState(() => _barExpanded = !_barExpanded);
+                                  widget.settings.setBoolSilent(
+                                      'playerBarExpanded', _barExpanded);
+                                  _wake();
+                                },
+                                child: SizedBox(
+                                  width: 32,
+                                  height: 32,
+                                  child: AnimatedRotation(
+                                    turns: _barExpanded ? 0.5 : 0,
+                                    duration: const Duration(milliseconds: 220),
+                                    child: const Icon(Icons.keyboard_arrow_up,
+                                        color: Colors.white, size: 20),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                  if (narrow && extras.isNotEmpty)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: extras,
-                    ),
                 ],
               ),
             ),
@@ -2296,11 +2417,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return ValueListenableBuilder<PlayerStats>(
       valueListenable: _stats,
       builder: (_, stats, __) {
-        final text = bottomInfoText(stats.bitrate, stats.dropped, droppedUnknown: _native);
+        final text = bottomInfoText(stats.bitrate, stats.dropped,
+            droppedUnknown: _native);
         if (text == null) return const SizedBox.shrink();
+        // Sit above the bottom bar; the expanded function row
+        // makes the bar one row taller.
         return Positioned(
           right: narrow ? 16 : 20,
-          bottom: narrow ? 86 : 94,
+          bottom: (narrow ? 86 : 94) +
+              (_barExpanded ? 32 : 0) +
+              MediaQuery.viewPaddingOf(context).bottom,
           child: AnimatedOpacity(
             opacity: _overlayVisible ? 1 : 0,
             duration: const Duration(milliseconds: 220),
@@ -2327,7 +2453,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// libmpv only — the native engine cannot step frame-accurately
   /// and the control is hidden there instead of faking it.
   Future<void> _frameStep(bool forward) async {
+    // Suppress the buffering spinner before mpv pauses itself
+    // for the step (core-idle would read as buffering).
+    _frameStepping = true;
     final ok = await _engine.frameStep(forward: forward);
+    if (!ok) _frameStepping = false;
     if (!mounted) return;
     setState(
         () => _gestureHint = ok ? (forward ? '下一幀' : '上一幀') : '逐幀失敗（此格式不支援）');
@@ -2335,29 +2465,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (mounted && (_gestureHint == '下一幀' || _gestureHint == '上一幀')) {
         setState(() => _gestureHint = null);
       }
-    });
-    _wake();
-  }
-
-  Future<void> _skipChapter(int delta) async {
-    final platform = _player?.platform;
-    if (platform is! NativePlayer) return;
-    try {
-      final count = int.tryParse(await platform.getProperty('chapters')) ?? 0;
-      final current = int.tryParse(await platform.getProperty('chapter')) ?? -1;
-      if (count == 0) {
-        if (mounted) setState(() => _gestureHint = '沒有章節');
-      } else {
-        final target = (current + delta).clamp(0, count - 1);
-        _dropTracker.markSeek(DateTime.now());
-        await platform.setProperty('chapter', '$target');
-        if (mounted) {
-          setState(() => _gestureHint = '章節 ${target + 1} / $count');
-        }
-      }
-    } catch (_) {}
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (mounted) setState(() => _gestureHint = null);
     });
     _wake();
   }
@@ -2408,36 +2515,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         if (mounted) setState(() => _gestureHint = 'A-B 循環已取消');
       }
     } catch (_) {}
-    Future.delayed(const Duration(milliseconds: 1200), () {
-      if (mounted) setState(() => _gestureHint = null);
-    });
-    _wake();
-  }
-
-  Future<void> _showSleepMenu() async {
-    final minutes = await showModalBottomSheet<int>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final m in [0, 15, 30, 45, 60, 90])
-            ListTile(
-              title: Text(m == 0 ? '關閉' : '$m 分鐘'),
-              onTap: () => Navigator.pop(context, m),
-            ),
-        ]),
-      ),
-    );
-    if (minutes == null) return;
-    _sleepTimer?.cancel();
-    if (minutes > 0) {
-      _sleepTimer = Timer(Duration(minutes: minutes), () {
-        _engine.pause();
-        if (mounted) setState(() => _gestureHint = '睡眠定時：已暫停');
-      });
-      if (mounted) setState(() => _gestureHint = '$minutes 分鐘後暫停');
-    } else if (mounted) {
-      setState(() => _gestureHint = '睡眠定時已關閉');
-    }
     Future.delayed(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _gestureHint = null);
     });
@@ -2495,7 +2572,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           const PopupMenuItem(value: 'subtitle', child: Text('字幕')),
           const PopupMenuItem(value: 'audio', child: Text('音軌')),
           const PopupMenuItem(value: 'decoder', child: Text('解碼')),
-          const PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
           const PopupMenuItem(value: 'framePrev', child: Text('上一幀')),
           const PopupMenuItem(value: 'frameNext', child: Text('下一幀')),
           const PopupMenuItem(value: 'screenshot', child: Text('截圖')),
@@ -2503,7 +2579,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ],
         if (_hasQueue) const PopupMenuItem(value: 'queue', child: Text('播放佇列')),
         PopupMenuItem(value: 'fit', child: Text('畫面比例')),
-        PopupMenuItem(value: 'sleep', child: Text('睡眠定時')),
         if (Platform.isAndroid)
           PopupMenuItem(value: 'lock', child: Text('鎖定控制')),
         PopupMenuItem(value: 'fullscreen', child: Text('全螢幕')),
@@ -2518,8 +2593,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _showTrackMenu(subtitle: false);
       case 'decoder':
         _showDecoderPanel();
-      case 'chapterNext':
-        _skipChapter(1);
       case 'framePrev':
         _frameStep(false);
       case 'frameNext':
@@ -2530,8 +2603,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _toggleAbLoop();
       case 'queue':
         _showQueueMenu();
-      case 'sleep':
-        _showSleepMenu();
       case 'lock':
         setState(() {
           _locked = true;
@@ -2550,6 +2621,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             _ => '原始比例',
           };
         });
+        _applyNativeZoom();
         Future.delayed(const Duration(milliseconds: 900), () {
           if (mounted) setState(() => _gestureHint = null);
         });
@@ -2710,6 +2782,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 const Text('解碼',
                     style:
                         TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                // Actual renderer lives here and in diagnostics,
+                // not as a permanent chip on the player.
+                if (_stats.value.renderer != null) ...[
+                  const SizedBox(height: 4),
+                  Text('渲染器 ${_stats.value.renderer}',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(sheetContext)
+                              .colorScheme
+                              .onSurfaceVariant)),
+                ],
                 const SizedBox(height: 10),
                 SegmentedButton<String>(
                   showSelectedIcon: false,

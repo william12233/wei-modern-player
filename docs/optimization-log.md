@@ -83,9 +83,8 @@
 - Windows 視窗標題 WMP、最小尺寸 720×480。
 - 驗證：analyze No issues、patch 後 manifest XML 合法。
 
-## 章節與截圖
-- 右鍵選單加下一章節（mpv chapters/chapter 屬性，無章節有提示）、
-  截圖（player.screenshot 存 Pictures/Downloads，S 鍵）。
+## 截圖
+- 截圖（player.screenshot 存 Pictures/Downloads，S 鍵）。
 - 驗證：analyze No issues。
 
 ## 更新流程修復
@@ -136,8 +135,8 @@
 - 修：資料夾開啟中重新整理後清單變空會 crash（firstWhere orElse first）。
 - 驗證：analyze No issues、test 全過。
 
-## 睡眠定時與鎖定控制
-- 右鍵選單睡眠定時 15–90 分鐘到時暫停；Android 鎖定控制
+## 鎖定控制
+- Android 鎖定控制
   （隱藏覆蓋欄、單擊不反應、點鎖頭解鎖）。
 - 驗證：analyze No issues。
 - 修正：選單 const list 含 Platform 條件導致 analyze error，已修；
@@ -176,7 +175,7 @@
 
 ## 審查修正：延遲接線
 - 發現字幕/音訊延遲設定先前未真的套用到 mpv（replace 未命中），
-  已接進 _applyQualitySettings；睡眠定時 dispose 補取消。
+  已接進 _applyQualitySettings。
 - 驗證：analyze No issues、grep 確認 sub-delay 存在。
 
 ## 平台 patch 驗證

@@ -181,6 +181,30 @@ void main() {
       expect(t.update(7, t0.add(const Duration(seconds: 40))), 2);
       expect(t.update(7, t0.add(const Duration(seconds: 42))), 2);
     });
+    test('buffering spinner hidden while frame-stepping/paused', () {
+      bool show(
+              {bool buffering = true,
+              bool playing = false,
+              Duration duration = const Duration(minutes: 3),
+              bool frameStepping = false}) =>
+          showBufferingSpinner(
+              buffering: buffering,
+              playing: playing,
+              duration: duration,
+              frameStepping: frameStepping);
+      // Frame-step: mpv paused internally, core-idle reads as
+      // buffering forever; picture sits on the stepped frame.
+      expect(show(frameStepping: true), isFalse);
+      // Paused with known duration is not buffering.
+      expect(show(), isFalse);
+      // Real stall while playing still spins.
+      expect(show(playing: true), isTrue);
+      // Initial load (no duration yet) still spins.
+      expect(show(duration: Duration.zero), isTrue);
+      // Live stream frame-step (no duration) suppressed too.
+      expect(show(duration: Duration.zero, frameStepping: true), isFalse);
+      expect(show(buffering: false, playing: true), isFalse);
+    });
     test('counter reset on new file restarts the display', () {
       final t = DroppedFrameTracker();
       final t0 = DateTime(2026, 12, 23, 10);
@@ -277,8 +301,8 @@ void main() {
     final track = tester.getRect(find.byKey(const Key('seekTrack')));
     expect(track.height, 4);
     final zone = track; // trigger extends 12dp beyond the 12dp row
-    // Bottom bar layout height identical to pre-widening: padding
-    // 6+8 padding + seek row 12 + button row 32 + border = 59.4.
+    // Resident bar height: 6+8 padding + seek row 12 + transport
+    // row 32 + border = 59.4 (functions collapsed by default).
     expect(tester.getSize(find.byKey(const Key('bottomBar'))).height,
         closeTo(59.4, 0.1));
     // x for 75% of the track (6dp thumb inset each side).
@@ -402,13 +426,19 @@ void main() {
           hwdec: 'mediacodec',
           bitrate: null,
           droppedFrames: null,
+          renderer: null,
         ),
       ),
     ));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byIcon(Icons.closed_caption_outlined), findsNothing);
     expect(find.byKey(const Key('decoderChip')), findsNothing);
+    await tester.tap(find.byKey(const Key('expandToggle')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    expect(find.byIcon(Icons.closed_caption_outlined), findsNothing);
     // Fixed: title, seek, play/pause, prev/next, fullscreen.
     expect(find.text('movie.mp4'), findsOneWidget);
     expect(find.byKey(const Key('seekTrack')), findsOneWidget);
@@ -436,7 +466,11 @@ void main() {
       ),
     ));
     await tester.pump(const Duration(milliseconds: 100));
-    // Tap the gauge (right group, before subtitle icon).
+    await tester.tap(find.byKey(const Key('expandToggle')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Tap the gauge (function row, before subtitle icon).
     final subtitle = tester.getRect(find.byIcon(Icons.closed_caption_outlined));
     await tester.tapAt(Offset(subtitle.left - 16, subtitle.center.dy));
     for (var i = 0; i < 6; i++) {
@@ -482,6 +516,89 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 100));
     expect(events, ['disposeAsync', 'onExit']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  // Frame step defaults on in the expandable function row
+  // (2026-12-23 control-bar redesign): resident bar stays lean,
+  // arrow expands, expanded state retained across overlay
+  // hide/show and persisted.
+  testWidgets('function row expands, retained across hide, frame step in it',
+      (tester) async {
+    for (final size in [const Size(390, 844), const Size(1280, 720)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      SharedPreferences.setMockInitialValues({});
+      final settings = await SettingsStore.load();
+      await tester.pumpWidget(MaterialApp(
+        home: PlayerPage(
+          settings: settings,
+          path: '/fake/movie.mp4',
+          title: 'movie.mp4',
+          engineOverride: _SeekEngine(),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+      // Resident: transport + fullscreen + arrow only.
+      expect(find.byIcon(Icons.skip_previous_outlined), findsNothing,
+          reason: 'collapsed at $size');
+      expect(find.byIcon(Icons.closed_caption_outlined), findsNothing);
+      expect(find.byKey(const Key('expandToggle')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('expandToggle')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byIcon(Icons.skip_previous_outlined), findsOneWidget,
+          reason: 'prev frame at $size');
+      expect(find.byIcon(Icons.skip_next_outlined), findsOneWidget,
+          reason: 'next frame at $size');
+      expect(settings.boolOf('playerBarExpanded', false), isTrue);
+      // Hide overlay (tap video), wake it: still expanded.
+      await tester.tapAt(Offset(size.width / 2, size.height / 3));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(Offset(size.width / 2, size.height / 3));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('functionRow')), findsOneWidget,
+          reason: 'expanded retained at $size');
+      expect(find.byIcon(Icons.skip_next_outlined), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    addTearDown(tester.view.reset);
+  });
+
+  // Renderer name is not a permanent player chip (2026-12-23);
+  // it lives in the decoder panel.
+  testWidgets('gpu-next label only in decoder panel, not top bar',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: _SeekEngine(),
+        debugStats: (
+          videoLabel: '3840×2160',
+          fps: '30',
+          hwdec: 'd3d11va',
+          bitrate: null,
+          droppedFrames: 0,
+          renderer: 'gpu-next · vulkan',
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('gpu-next'), findsNothing);
+    expect(find.byKey(const Key('decoderChip')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('decoderChip')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('渲染器 gpu-next · vulkan'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });
