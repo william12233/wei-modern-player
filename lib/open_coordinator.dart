@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi' as ffi;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -40,8 +41,7 @@ class OpenCoordinator {
   Stream<String> get mediaControls => _mediaControls.stream;
 
   /// Cache-copy progress while a content:// fallback copy runs.
-  Stream<({int copied, int? total})> get copyProgress =>
-      _copyProgress.stream;
+  Stream<({int copied, int? total})> get copyProgress => _copyProgress.stream;
 
   bool _started = false;
 
@@ -138,9 +138,8 @@ class OpenCoordinator {
       final result = await _channel.invokeMethod<Map<Object?, Object?>>(
         'prepareContent',
         {'uri': identity, 'mode': copy ? 'copy' : 'auto'},
-      ).timeout(copy
-          ? const Duration(minutes: 10)
-          : const Duration(seconds: 10));
+      ).timeout(
+          copy ? const Duration(minutes: 10) : const Duration(seconds: 10));
       final source = result?['source'] as String?;
       if (source != null && source.isNotEmpty) {
         return item.copyWith(source: source);
@@ -300,6 +299,13 @@ class SingleInstance {
       final port = (state['port'] as num?)?.toInt();
       final token = state['token'] as String?;
       if (port == null || token == null) return false;
+      // This process was just launched by Explorer (double-click),
+      // so it holds foreground rights; the running instance does
+      // not and Windows would refuse its SetForegroundWindow,
+      // leaving the player behind Explorer. Grant the running
+      // instance our foreground right before notifying it.
+      final runningPid = (state['pid'] as num?)?.toInt();
+      if (runningPid != null) allowSetForegroundWindow(runningPid);
       final socket = await Socket.connect(
         InternetAddress.loopbackIPv4,
         port,
@@ -324,10 +330,8 @@ class SingleInstance {
   static Future<void> startServer(
       void Function(List<OpenItem> items) onForwarded) async {
     final token = List.generate(
-            24, (_) => math.Random.secure().nextInt(16).toRadixString(16))
-        .join();
-    final server =
-        await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        24, (_) => math.Random.secure().nextInt(16).toRadixString(16)).join();
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     await _stateFile.writeAsString(
         jsonEncode({'port': server.port, 'token': token, 'pid': pid}));
     server.listen((socket) {
@@ -351,6 +355,19 @@ class SingleInstance {
       });
     });
   }
+}
+
+/// AllowSetForegroundWindow(pid) via user32: hand this process's
+/// foreground-activation right to the running WMP instance.
+/// Best-effort; failure just leaves the old behaviour.
+void allowSetForegroundWindow(int pid) {
+  if (!Platform.isWindows) return;
+  try {
+    final user32 = ffi.DynamicLibrary.open('user32.dll');
+    final allow = user32.lookupFunction<ffi.Int32 Function(ffi.Uint32),
+        int Function(int)>('AllowSetForegroundWindow');
+    allow(pid);
+  } catch (_) {}
 }
 
 /// Whether a player page is currently open. The library defers its

@@ -44,8 +44,9 @@
 - 不支援並明示：Windows gpu-next 模式下縮放停用
   （原生視窗在 Flutter 之後，display-layer transform 移不動它），
   手勢時跳提示。截圖（screenshot）未驗證。
-- 掉幀：下方「掉幀 N」兩管線都是 mpv frame-drop-count +
-  decoder-frame-drop-count 真實統計，可直接對比。
+- 掉幀：下方「掉幀 N」三管線都是 mpv frame-drop-count +
+  decoder-frame-drop-count 真實統計，同一算法，可直接對比。
+  快轉/開播後 2.5 秒內的增加不計（seek 重同步瞬態，見下）。
 
 ## Android：為什麼不做假開關
 
@@ -83,3 +84,35 @@
 gpu-next+Vulkan 三檔分開、掉幀與 fps 真實顯示對比、
 hwdec interop 模式可選、失敗自動 fallback 並明示。
 先在 S23 Ultra 上用同一支片測三檔掉幀再決定預設。
+
+## Windows 真機結果（2026-12-23，4K 影片）
+
+- **gpu-next（D3D11）**：播放中不掉幀；快轉瞬間顯示掉 3–6 幀。
+- **gpu-next + Vulkan**：幾乎正常（快轉也幾乎不跳數字）。
+- **系統引擎（Media Foundation）**：原本沒顯示掉幀，使用者
+  無從對比。
+
+### 快轉瞬間掉幀是計數語意，不是播放卡頓
+
+mpv 的 frame-drop-count（VO）與 decoder-frame-drop-count 統計
+「太晚、趕不上音訊時鐘而被丟棄」的幀。seek 後第一批幀在
+A/V 重同步期間例行趕不上時鐘，瞬間累積幾幀；之後播放不
+再增加就代表穩態不掉。D3D11 路徑重同步較慢所以跳 3–6，
+Vulkan 幾乎不跳，標準路徑同理程度不同——直接比累積值會
+把 seek 瞬態誤讀成渲染器卡頓。
+
+修法（`DroppedFrameTracker`，player_page.dart）：seek/開播/
+章節跳轉後 2.5 秒內觀察到的增加吸收進基準、不顯示；之後
+的增加照常計。三種渲染器與 Android 同一規則，顯示值 =
+穩態播放掉幀。
+
+### 系統引擎掉幀：拿不到，誠實顯示未知
+
+- Media Foundation 本身有統計（IMFMediaEngineEx::GetStatistics
+  的 MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED），ExoPlayer 有
+  AnalyticsListener.onDroppedVideoFrames；但 video_player_win
+  3.3.2 與 video_player_android 2.13.0 都沒有暴露，引擎物件
+  是插件私有，外面拿不到。要真數字得 fork 插件或自接原生
+  播放器，成本不成比例。
+- 因此系統引擎顯示「掉幀 未知」，不假裝 0、不留空白讓人
+  以為沒掉。libmpv 三檔仍是真實數字。

@@ -9,7 +9,8 @@ Run by CI after `flutter create --platforms=android,windows .`:
   custom MainActivity that resolves content:// URIs (real path ->
   fd:// -> cache copy fallback), and a media-session + foreground
   service for background playback notification controls.
-- Windows: product name, discrete-GPU exports. File associations are
+- Windows: product name, discrete-GPU exports, foreground
+  activation channel (wmp/window bringToFront). File associations are
   registered by installer/wmp.iss (installed) or from Settings
   (portable, HKCU); single-instance forwarding lives in Dart.
 
@@ -1083,6 +1084,100 @@ def patch_windows() -> None:
                     idx = i + 1
             lines.insert(idx, exports)
             main_cpp.write_text("".join(lines))
+    # Foreground activation: opened from Explorer, the player must
+    # come to the front instead of sitting behind Explorer. Plain
+    # SetForegroundWindow is refused by the foreground lock when
+    # another app is foreground (single-instance handoff), so use
+    # the AttachThreadInput dance; the forwarding process also
+    # calls AllowSetForegroundWindow(running pid) from Dart.
+    # Not always-on-top: normal z-order once shown.
+    fw_h = ROOT / "windows/runner/flutter_window.h"
+    fw_cpp = ROOT / "windows/runner/flutter_window.cpp"
+    if fw_h.exists() and fw_cpp.exists():
+        h = fw_h.read_text()
+        if "window_channel_" not in h:
+            h = h.replace(
+                "#include <flutter/flutter_view_controller.h>",
+                "#include <flutter/flutter_view_controller.h>\n"
+                "#include <flutter/method_channel.h>")
+            h = h.replace(
+                "  std::unique_ptr<flutter::FlutterViewController> "
+                "flutter_controller_;",
+                "  std::unique_ptr<flutter::FlutterViewController> "
+                "flutter_controller_;\n"
+                "  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;")
+            fw_h.write_text(h)
+        cpp = fw_cpp.read_text()
+        if "BringWindowToFront" not in cpp:
+            cpp = cpp.replace(
+                '#include <optional>',
+                '#include <optional>\n\n'
+                '#include <flutter/standard_method_codec.h>\n'
+                '#include <windows.h>\n\n'
+                'namespace {\n'
+                '// Bring |hwnd| to the foreground even when another app\n'
+                '// (Explorer) currently holds it. Attaching to the\n'
+                '// foreground thread input queue lifts the foreground\n'
+                '// lock for SetForegroundWindow.\n'
+                'void BringWindowToFront(HWND hwnd) {\n'
+                '  if (!hwnd) return;\n'
+                '  if (::IsIconic(hwnd)) {\n'
+                '    ::ShowWindow(hwnd, SW_RESTORE);\n'
+                '  } else {\n'
+                '    ::ShowWindow(hwnd, SW_SHOW);\n'
+                '  }\n'
+                '  HWND foreground = ::GetForegroundWindow();\n'
+                '  DWORD foreground_thread =\n'
+                '      foreground ? ::GetWindowThreadProcessId(foreground, '
+                'nullptr) : 0;\n'
+                '  DWORD current_thread = ::GetCurrentThreadId();\n'
+                '  bool attached = false;\n'
+                '  if (foreground_thread != 0 &&\n'
+                '      foreground_thread != current_thread) {\n'
+                '    attached = ::AttachThreadInput(current_thread,\n'
+                '                                   foreground_thread, TRUE) != '
+                'FALSE;\n'
+                '  }\n'
+                '  ::BringWindowToTop(hwnd);\n'
+                '  ::SetForegroundWindow(hwnd);\n'
+                '  ::SetActiveWindow(hwnd);\n'
+                '  ::SetFocus(hwnd);\n'
+                '  if (attached) {\n'
+                '    ::AttachThreadInput(current_thread, foreground_thread, '
+                'FALSE);\n'
+                '  }\n'
+                '}\n'
+                '}  // namespace')
+            cpp = cpp.replace(
+                "  RegisterPlugins(flutter_controller_->engine());",
+                "  RegisterPlugins(flutter_controller_->engine());\n"
+                "  window_channel_ =\n"
+                "      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(\n"
+                "          flutter_controller_->engine()->messenger(), "
+                "\"wmp/window\",\n"
+                "          &flutter::StandardMethodCodec::GetInstance());\n"
+                "  window_channel_->SetMethodCallHandler(\n"
+                "      [this](const flutter::MethodCall<flutter::EncodableValue>& call,\n"
+                "             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> "
+                "result) {\n"
+                "        if (call.method_name() == \"bringToFront\") {\n"
+                "          BringWindowToFront(GetHandle());\n"
+                "          result->Success();\n"
+                "        } else {\n"
+                "          result->NotImplemented();\n"
+                "        }\n"
+                "      });")
+            cpp = cpp.replace(
+                "  flutter_controller_->engine()->SetNextFrameCallback([&]() {\n"
+                "    this->Show();\n"
+                "  });",
+                "  flutter_controller_->engine()->SetNextFrameCallback([&]() {\n"
+                "    this->Show();\n"
+                "    // Launched by Explorer (file association): come to the\n"
+                "    // front instead of opening behind Explorer.\n"
+                "    BringWindowToFront(GetHandle());\n"
+                "  });")
+            fw_cpp.write_text(cpp)
     print("windows patched")
 
 
@@ -1132,6 +1227,13 @@ def verify() -> None:
         text = main_cpp.read_text()
         assert "NvOptimusEnablement" in text, "GPU export patch failed"
         assert "AmdPowerXpressRequestHighPerformance" in text
+    fw_cpp = ROOT / "windows/runner/flutter_window.cpp"
+    if fw_cpp.exists():
+        text = fw_cpp.read_text()
+        for token in ("BringWindowToFront", "AttachThreadInput",
+                      "SetForegroundWindow", "BringWindowToTop",
+                      "wmp/window", "bringToFront"):
+            assert token in text, f"foreground patch failed: {token}"
 
 
 if __name__ == "__main__":

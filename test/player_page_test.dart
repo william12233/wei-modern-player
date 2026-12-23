@@ -9,7 +9,6 @@ import 'package:wei_modern_player/player_engine.dart';
 import 'package:wei_modern_player/player_page.dart';
 import 'package:wei_modern_player/settings_store.dart';
 
-
 /// Engine whose open() never completes.
 class _HangingOpenEngine extends PlayerEngine {
   final _snapshot = ValueNotifier(const EngineSnapshot());
@@ -161,6 +160,36 @@ void main() {
       expect(bottomInfoText('3.6 Mbps', null), '3.6 Mbps');
       expect(bottomInfoText(null, null), isNull);
     });
+    test('native engine dropped frames say unknown, never fake zero', () {
+      expect(bottomInfoText(null, null, droppedUnknown: true), '掉幀 未知');
+      expect(bottomInfoText('3.6 Mbps', null, droppedUnknown: true),
+          '3.6 Mbps · 掉幀 未知');
+      // A real count always wins over the unknown label.
+      expect(bottomInfoText(null, 0, droppedUnknown: true), '掉幀 0');
+    });
+    test('seek transient drops are absorbed, steady drops count', () {
+      final t = DroppedFrameTracker();
+      final t0 = DateTime(2026, 12, 23, 10);
+      t.markSeek(t0); // open
+      expect(t.update(0, t0), 0);
+      // Fast-forward: +5 lands inside the grace window (the real
+      // 4K gpu-next observation), display must not move.
+      t.markSeek(t0.add(const Duration(seconds: 30)));
+      expect(t.update(5, t0.add(const Duration(seconds: 31))), 0);
+      expect(t.seekAbsorbed, 5);
+      // Steady playback drops after the grace count normally.
+      expect(t.update(7, t0.add(const Duration(seconds: 40))), 2);
+      expect(t.update(7, t0.add(const Duration(seconds: 42))), 2);
+    });
+    test('counter reset on new file restarts the display', () {
+      final t = DroppedFrameTracker();
+      final t0 = DateTime(2026, 12, 23, 10);
+      expect(t.update(9, t0), 9);
+      t.markSeek(t0.add(const Duration(minutes: 5))); // next file open
+      expect(t.update(2, t0.add(const Duration(minutes: 5, seconds: 1))), 0);
+      expect(t.update(4, t0.add(const Duration(minutes: 6))), 2);
+      expect(t.update(null, t0), isNull);
+    });
   });
 
   group('preferred orientations', () {
@@ -185,8 +214,7 @@ void main() {
   // Regression (preview.18-20 white/frozen player): overlay bars return
   // Positioned, which must be a direct Stack child. Wrapping them in
   // RepaintBoundary threw a ParentData error and blanked the page.
-  testWidgets('Positioned overlay must be direct Stack child',
-      (tester) async {
+  testWidgets('Positioned overlay must be direct Stack child', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Stack(children: [
         Positioned(top: 0, left: 0, right: 0, child: Text('top')),
@@ -263,16 +291,15 @@ void main() {
     expect(engine.seeks.last.inSeconds, closeTo(150, 2));
 
     // 16dp below the track (left of the transport buttons): seeks.
-    await tester.tapAt(
-        Offset(zone.left + 0.25 * zone.width, track.center.dy + 16));
+    await tester
+        .tapAt(Offset(zone.left + 0.25 * zone.width, track.center.dy + 16));
     await tester.pump();
     expect(engine.seeks, hasLength(2));
     expect(engine.seeks.last.inSeconds, closeTo(50, 2));
 
     // Dragging starting below the track scrubs and seeks on release.
     await tester.dragFrom(
-        Offset(zone.left + 0.25 * zone.width,
-            track.center.dy + 14),
+        Offset(zone.left + 0.25 * zone.width, track.center.dy + 14),
         Offset(0.5 * zone.width, 0));
     await tester.pump();
     // Pointer-down seek at drag start + release seek at drag end.
@@ -333,8 +360,8 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 100));
     final track = tester.getRect(find.byKey(const Key('seekTrack')));
-    final gesture = await tester.startGesture(
-        Offset(track.left + 0.75 * track.width, track.center.dy));
+    final gesture = await tester
+        .startGesture(Offset(track.left + 0.75 * track.width, track.center.dy));
     await tester.pump();
     // Centre display: target / total same line, delta below.
     expect(find.byKey(const Key('scrubCenter')), findsOneWidget);
@@ -410,8 +437,7 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 100));
     // Tap the gauge (right group, before subtitle icon).
-    final subtitle = tester.getRect(
-        find.byIcon(Icons.closed_caption_outlined));
+    final subtitle = tester.getRect(find.byIcon(Icons.closed_caption_outlined));
     await tester.tapAt(Offset(subtitle.left - 16, subtitle.center.dy));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 200));
@@ -426,8 +452,7 @@ void main() {
     final x = slider.left +
         8 +
         (1.37 - speedMin) / (speedMax - speedMin) * (slider.width - 16);
-    await tester.dragFrom(
-        Offset(slider.left + 20, slider.top + 11),
+    await tester.dragFrom(Offset(slider.left + 20, slider.top + 11),
         Offset(x - slider.left - 20, 0));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('1.37×'), findsOneWidget);
@@ -440,8 +465,7 @@ void main() {
   // reopen crashed. Player-only exit finished the activity before
   // native teardown; engine disposal must complete BEFORE onExit
   // (which finishes the task) runs.
-  testWidgets('player-only exit disposes engine before onExit',
-      (tester) async {
+  testWidgets('player-only exit disposes engine before onExit', (tester) async {
     final events = <String>[];
     SharedPreferences.setMockInitialValues({});
     final settings = await SettingsStore.load();

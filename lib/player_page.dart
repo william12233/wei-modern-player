@@ -128,12 +128,86 @@ String? qualityChipLabel(String? videoLabel, String? fps) {
 /// decoder already live in the top bar; repeating them below was
 /// noise. Null when neither number is known, so the row collapses
 /// instead of leaving a blank strip.
-String? bottomInfoText(String? bitrate, int? droppedFrames) {
+String? bottomInfoText(String? bitrate, int? droppedFrames,
+    {bool droppedUnknown = false}) {
   final parts = [
     if (bitrate != null) bitrate,
-    if (droppedFrames != null) '掉幀 $droppedFrames',
+    if (droppedFrames != null)
+      '掉幀 $droppedFrames'
+    else if (droppedUnknown)
+      // Native engines (ExoPlayer / Media Foundation) do track
+      // dropped frames internally, but neither video_player_android
+      // nor video_player_win exposes the count, and the engine
+      // object is private to the plugin. Say unknown instead of
+      // showing nothing (looks like zero) or faking a number.
+      '掉幀 未知',
   ];
   return parts.isEmpty ? null : parts.join(' · ');
+}
+
+/// Steady-state dropped-frame count from mpv's cumulative
+/// frame-drop-count + decoder-frame-drop-count.
+///
+/// mpv counts frames the VO/decoder dropped because they were too
+/// late for the audio clock. Right after a seek (or open) the
+/// first frames routinely miss that clock while A/V resyncs, so a
+/// few counts land instantly even when steady playback drops
+/// nothing — verified on a real 4K file 2026-12-23: gpu-next
+/// (D3D11) showed +3..6 the moment the user fast-forwarded, then
+/// stayed flat during playback; Vulkan barely moved. That is a
+/// seek transient, not playback stutter, and its size differs by
+/// renderer, which poisons renderer comparisons.
+///
+/// So increases observed within [seekGrace] of a seek/open are
+/// absorbed into the baseline and not displayed; everything after
+/// counts. The same rule applies to standard / gpu-next / Vulkan
+/// (and Android), so the displayed number means the same thing in
+/// every mode: frames dropped during steady playback.
+class DroppedFrameTracker {
+  static const seekGrace = Duration(milliseconds: 2500);
+
+  int? _lastRaw;
+  int _offset = 0;
+  DateTime? _graceUntil;
+
+  /// Total seek-transient drops absorbed so far (diagnostics).
+  int seekAbsorbed = 0;
+
+  void markSeek(DateTime now) {
+    final until = now.add(seekGrace);
+    if (_graceUntil == null || until.isAfter(_graceUntil!)) {
+      _graceUntil = until;
+    }
+  }
+
+  /// Feed the raw cumulative count; returns the steady-state count
+  /// to display, or null while the raw count is unknown.
+  int? update(int? raw, DateTime now) {
+    if (raw == null) return null;
+    final last = _lastRaw;
+    if (last == null) {
+      // First reading: if it lands inside the open/seek grace it is
+      // all transient; otherwise it is the count so far.
+      if (_inGrace(now)) {
+        _offset = raw;
+        seekAbsorbed += raw;
+      }
+    } else if (raw < last) {
+      // Counter reset (new file): start over from the new raw
+      // value, still absorbing an in-grace first reading.
+      _offset = _inGrace(now) ? raw : 0;
+      if (_inGrace(now)) seekAbsorbed += raw;
+    } else if (_inGrace(now) && raw > last) {
+      _offset += raw - last;
+      seekAbsorbed += raw - last;
+    }
+    _lastRaw = raw;
+    final shown = raw - _offset;
+    return shown < 0 ? 0 : shown;
+  }
+
+  bool _inGrace(DateTime now) =>
+      _graceUntil != null && !now.isAfter(_graceUntil!);
 }
 
 /// Speed slider detents (small tick + light snap); anywhere else
@@ -215,6 +289,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   String? _rendererActual;
   bool _rendererFallbackNoted = false;
   int? _droppedFrames;
+  final DroppedFrameTracker _dropTracker = DroppedFrameTracker();
   String? _fps;
   String? _bitrate;
   double? _scrubRatio;
@@ -256,6 +331,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Timer? _sessionTimer;
   Timer? _pipTimer;
   Timer? _watchdogTimer;
+
   /// System-volume mode (Android, default on): volume controls set
   /// STREAM_MUSIC and the engine stays at 100, so the gesture/slider
   /// percent is the system percent. Null until first read; a failed
@@ -503,7 +579,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (cmd.startsWith('seek:')) {
       final ms = int.tryParse(cmd.substring(5));
-      if (ms != null) _engine.seek(Duration(milliseconds: ms));
+      if (ms != null) _seekTo(Duration(milliseconds: ms));
       return;
     }
     switch (cmd) {
@@ -685,6 +761,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
       if (message != null) setState(() => _error = message);
     });
+    _dropTracker.markSeek(DateTime.now());
     try {
       await _engine.open(_currentPath);
     } catch (e) {
@@ -708,11 +785,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         durationSeconds: _snap.duration.inSeconds,
       );
       if (target != null) {
-        await _engine.seek(target);
+        await _seekTo(target);
         _lastSavedSecond = target.inSeconds;
       }
     }
     _wake();
+  }
+
+  /// Every user seek goes through here so the dropped-frame
+  /// tracker can absorb the post-seek resync transient (see
+  /// [DroppedFrameTracker]).
+  Future<void> _seekTo(Duration position) {
+    _dropTracker.markSeek(DateTime.now());
+    return _engine.seek(position);
   }
 
   /// Real decoder + dropped-frame numbers from mpv; hidden when unknown.
@@ -734,8 +819,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _hwdecCurrent = hw;
-        _droppedFrames =
-            (vo == null && dec == null) ? null : (vo ?? 0) + (dec ?? 0);
+        _droppedFrames = _dropTracker.update(
+            (vo == null && dec == null) ? null : (vo ?? 0) + (dec ?? 0),
+            DateTime.now());
         _fps = formatFps(fps);
         _bitrate = (br == null || br == 0)
             ? null
@@ -906,7 +992,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ((e.position.dx - rect.left - 6) / (rect.width - 12)).clamp(0.0, 1.0);
     _seekDownRatio = v;
     setState(() => _scrubRatio = v);
-    _engine.seek(dur * v);
+    _seekTo(dur * v);
     _wake();
   }
 
@@ -930,7 +1016,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         v != null &&
         _seekDownRatio != null &&
         (v - _seekDownRatio!).abs() > 0.001) {
-      _engine.seek(_snap.duration * v);
+      _seekTo(_snap.duration * v);
     }
     _seekDownRatio = null;
     _seekStartPos = null;
@@ -988,9 +1074,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (key == LogicalKeyboardKey.space) {
       _engine.playOrPause();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
-      _engine.seek(_snap.position - const Duration(seconds: 10));
+      _seekTo(_snap.position - const Duration(seconds: 10));
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      _engine.seek(_snap.position + const Duration(seconds: 10));
+      _seekTo(_snap.position + const Duration(seconds: 10));
     } else if (key == LogicalKeyboardKey.arrowUp) {
       _setVolumeUnified(_displayVolume + 5);
     } else if (key == LogicalKeyboardKey.arrowDown) {
@@ -1209,9 +1295,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           }
                           final pos = _snap.position;
                           if (d.localPosition.dx < width * 0.4) {
-                            _engine.seek(pos - const Duration(seconds: 10));
+                            _seekTo(pos - const Duration(seconds: 10));
                           } else if (d.localPosition.dx > width * 0.6) {
-                            _engine.seek(pos + const Duration(seconds: 10));
+                            _seekTo(pos + const Duration(seconds: 10));
                           } else {
                             // Centre: reset zoom to 1 if zoomed,
                             // otherwise nothing (no fixed fill
@@ -1258,7 +1344,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 return;
                               }
                               final target = _gestureSeekTarget;
-                              if (target != null) _engine.seek(target);
+                              if (target != null) _seekTo(target);
                               setState(() => _gestureSeekTarget = null);
                               _wake();
                             }
@@ -1831,7 +1917,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }),
       if (!narrow && _show(PlayerDisplayItem.skip10))
         _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
-          _engine.seek(_snap.position - const Duration(seconds: 10));
+          _seekTo(_snap.position - const Duration(seconds: 10));
           _wake();
         }),
       ValueListenableBuilder<EngineSnapshot>(
@@ -1848,7 +1934,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
       if (!narrow && _show(PlayerDisplayItem.skip10))
         _bareIcon(Icons.forward_10, label: '快進 10 秒', onTap: () {
-          _engine.seek(_snap.position + const Duration(seconds: 10));
+          _seekTo(_snap.position + const Duration(seconds: 10));
           _wake();
         }),
       _bareIcon(Icons.skip_next,
@@ -1988,8 +2074,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               value: '${(shown * 100).round()}%',
               increasedValue: '${((shown + 0.05).clamp(0, 1) * 100).round()}%',
               decreasedValue: '${((shown - 0.05).clamp(0, 1) * 100).round()}%',
-              onIncrease: () => _engine.seek(dur * (shown + 0.05).clamp(0, 1)),
-              onDecrease: () => _engine.seek(dur * (shown - 0.05).clamp(0, 1)),
+              onIncrease: () => _seekTo(dur * (shown + 0.05).clamp(0, 1)),
+              onDecrease: () => _seekTo(dur * (shown - 0.05).clamp(0, 1)),
               child: SizedBox(
                 key: _seekBarKey,
                 height: 12,
@@ -2135,7 +2221,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// the rest of the overlay; nothing known -> nothing shown.
   Widget _infoOverlay(bool narrow) {
     if (!_show(PlayerDisplayItem.info)) return const SizedBox.shrink();
-    final text = bottomInfoText(_bitrate, _droppedFrames);
+    final text =
+        bottomInfoText(_bitrate, _droppedFrames, droppedUnknown: _native);
     if (text == null) return const SizedBox.shrink();
     return Positioned(
       right: narrow ? 16 : 20,
@@ -2170,6 +2257,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         if (mounted) setState(() => _gestureHint = '沒有章節');
       } else {
         final target = (current + delta).clamp(0, count - 1);
+        _dropTracker.markSeek(DateTime.now());
         await platform.setProperty('chapter', '$target');
         if (mounted) {
           setState(() => _gestureHint = '章節 ${target + 1} / $count');

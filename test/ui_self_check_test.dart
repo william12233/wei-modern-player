@@ -13,6 +13,8 @@
 // - no checkmark icons on selected options
 // - no pill/capsule shapes (corner radius <= 16, no Stadium/Circle)
 // - switches on a page share one right edge
+// - settings option rows: concentric corners (inner radius =
+//   card radius - inset) and uniform top/bottom/right gaps
 // - "?" help icons only on allowlisted technical rows
 // - video previews are true 16:9
 // - library/settings row heights stay compact (mpvEx density)
@@ -115,8 +117,7 @@ Future<Uint8List> _gradientPng(int seed) async {
   canvas.drawRect(
       rect,
       ui.Paint()
-        ..shader = ui.Gradient.linear(
-            rect.topLeft, rect.bottomRight, colors));
+        ..shader = ui.Gradient.linear(rect.topLeft, rect.bottomRight, colors));
   canvas.drawCircle(const ui.Offset(480, 90), 46,
       ui.Paint()..color = const Color(0x55FFFFFF));
   canvas.drawRect(const ui.Rect.fromLTWH(0, 270, 640, 90),
@@ -216,6 +217,84 @@ void _sweep(WidgetTester tester, String page) {
         reason: '$page: switch right edges spread $spread');
   }
 
+  // Settings rows concentric corners + uniform gaps: the inner
+  // control (option chip / switch) sits settingsRowInset from the
+  // card's top, bottom and right edges, and its radius is the
+  // card radius minus that inset. Switch rows with a subtitle are
+  // taller than the switch, so there top/bottom only have to match
+  // each other (right gap still exact).
+  Rect? ancestorCardRect(Element e) {
+    Rect? rect;
+    e.visitAncestorElements((a) {
+      if (a.widget is Card) {
+        rect = tester.getRect(find.byWidget(a.widget));
+        return false;
+      }
+      return true;
+    });
+    return rect;
+  }
+
+  for (final e in find.byKey(const Key('settingsOptionChip')).evaluate()) {
+    final chip = tester.getRect(find.byWidget(e.widget));
+    final card = ancestorCardRect(e);
+    expect(card, isNotNull, reason: '$page: option chip outside card');
+    final gaps = [
+      chip.top - card!.top,
+      card.bottom - 8 - chip.bottom,
+      card.right - chip.right
+    ];
+    for (final gap in gaps) {
+      expect(gap, closeTo(settingsRowInset, 0.5),
+          reason: '$page: option chip gaps $gaps not uniform inset');
+    }
+    final deco = (e.widget as Container).decoration as BoxDecoration;
+    final radius = deco.borderRadius!.resolve(TextDirection.ltr).topRight.x;
+    expect(settingsCardRadius - radius, closeTo(gaps.last, 0.5),
+        reason: '$page: chip radius $radius not concentric '
+            '(card $settingsCardRadius - gap ${gaps.last})');
+  }
+  for (final e in find.byType(Switch).evaluate()) {
+    final card = ancestorCardRect(e);
+    if (card == null) continue;
+    // Only settings bool rows carry the key; other switches
+    // (player panels) are not card rows.
+    var inBoolCard = false;
+    e.visitAncestorElements((a) {
+      if (a.widget.key == const Key('settingsBoolCard')) {
+        inBoolCard = true;
+        return false;
+      }
+      return true;
+    });
+    if (!inBoolCard) continue;
+    final sw = tester.getRect(find.byWidget(e.widget));
+    expect(card.right - sw.right, closeTo(settingsRowInset, 0.5),
+        reason: '$page: switch right gap ${card.right - sw.right}');
+    expect(sw.top - card.top, closeTo(card.bottom - 8 - sw.bottom, 0.5),
+        reason: '$page: switch top/bottom gaps differ '
+            '(${sw.top - card.top} vs ${card.bottom - 8 - sw.bottom})');
+  }
+  for (final e in find.byType(SegmentedButton).evaluate()) {
+    var inSegCard = false;
+    e.visitAncestorElements((a) {
+      if (a.widget.key == const Key('settingsSegmentedCard')) {
+        inSegCard = true;
+        return false;
+      }
+      return true;
+    });
+    if (!inSegCard) continue;
+    final card = ancestorCardRect(e)!;
+    final seg = tester.getRect(find.byWidget(e.widget));
+    expect(seg.left - card.left, closeTo(settingsRowInset, 0.5),
+        reason: '$page: segmented left gap ${seg.left - card.left}');
+    expect(card.right - seg.right, closeTo(settingsRowInset, 0.5),
+        reason: '$page: segmented right gap ${card.right - seg.right}');
+    expect(card.bottom - 8 - seg.bottom, closeTo(settingsRowInset, 0.5),
+        reason: '$page: segmented bottom gap ${card.bottom - 8 - seg.bottom}');
+  }
+
   // "?" only on allowlisted rows.
   for (final e in find.byIcon(Icons.help_outline).evaluate()) {
     String? title;
@@ -279,8 +358,7 @@ void _sweep(WidgetTester tester, String page) {
   }
   for (final w in tester.widgetList<FilterChip>(find.byType(FilterChip))) {
     checkShape(w.shape, 'FilterChip');
-    expect(w.showCheckmark, isFalse,
-        reason: '$page: FilterChip checkmark on');
+    expect(w.showCheckmark, isFalse, reason: '$page: FilterChip checkmark on');
   }
   for (final e in find.byType(InkWell).evaluate()) {
     // Framework-internal ink wells (icon button ripple, slider,
@@ -344,8 +422,8 @@ ThemeData _testTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: base.filledButtonTheme.style?.copyWith(
-        textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontSize: 13, fontWeight: FontWeight.w600, fontFamily: cjk)),
+        textStyle: const WidgetStatePropertyAll(TextStyle(
+            fontSize: 13, fontWeight: FontWeight.w600, fontFamily: cjk)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -497,8 +575,7 @@ void main() {
         Platform.environment['WMP_UI_CHECK_DIR'] ?? 'build/ui-self-check')
       ..createSync(recursive: true);
     for (final shot in _shots) {
-      final bytes =
-          await shot.image.toByteData(format: ui.ImageByteFormat.png);
+      final bytes = await shot.image.toByteData(format: ui.ImageByteFormat.png);
       File('${outDir.path}/${shot.label}.png')
           .writeAsBytesSync(bytes!.buffer.asUint8List());
     }
@@ -518,8 +595,8 @@ void main() {
     for (var i = 0; i < _shots.length; i++) {
       final x = gap + (i % cols) * (shotW + gap);
       final y = gap + (i ~/ cols) * (shotH + labelH + gap);
-      final builder = ui.ParagraphBuilder(ui.ParagraphStyle(
-          fontFamily: 'Noto Sans TC', fontSize: 15))
+      final builder = ui.ParagraphBuilder(
+          ui.ParagraphStyle(fontFamily: 'Noto Sans TC', fontSize: 15))
         ..pushStyle(ui.TextStyle(color: const Color(0xFFEDF0F3)))
         ..addText(_shots[i].label);
       canvas.drawParagraph(
@@ -544,7 +621,8 @@ void main() {
 
   testWidgets('library folder list', (tester) async {
     final settings = await _settings();
-    final key = await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
+    final key =
+        await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
     await _settleIo(tester);
     expect(find.text('Movies'), findsWidgets);
     _sweep(tester, 'library-folders');
@@ -558,7 +636,8 @@ void main() {
 
   testWidgets('library video list', (tester) async {
     final settings = await _settings();
-    final key = await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
+    final key =
+        await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
     await _settleIo(tester);
     await tester.tap(find.text('Movies').first);
     await tester.pump(const Duration(milliseconds: 350));
@@ -574,7 +653,8 @@ void main() {
 
   testWidgets('sort and view dialog', (tester) async {
     final settings = await _settings();
-    final key = await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
+    final key =
+        await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
     await _settleIo(tester);
     await tester.tap(find.byIcon(Icons.tune));
     await tester.pump(const Duration(milliseconds: 600));
@@ -586,7 +666,8 @@ void main() {
 
   testWidgets('history page', (tester) async {
     final settings = await _settings();
-    final key = await _pumpPage(tester, HistoryPage(settings: settings), realIo: true);
+    final key =
+        await _pumpPage(tester, HistoryPage(settings: settings), realIo: true);
     await _settleIo(tester);
     expect(find.text('繼續觀看'), findsWidgets);
     // Per-entry delete buttons + obvious delete-all entry.
@@ -694,8 +775,7 @@ void main() {
                   right: 0.38,
                   kind: CropKind.review,
                   note: '偵測到黑邊，但一致性不足，請預覽確認')),
-          item('landscape.mp4',
-              const CropDecision(note: '沒有找到穩定的左右純黑邊')),
+          item('landscape.mp4', const CropDecision(note: '沒有找到穩定的左右純黑邊')),
         ],
       ),
       realIo: true,
@@ -801,8 +881,8 @@ void main() {
 
     // Scrub: centre time + delta, seek bar itself unchanged.
     final track = tester.getRect(find.byKey(const Key('seekTrack')));
-    final gesture = await tester.startGesture(
-        Offset(track.left + 0.75 * track.width, track.center.dy));
+    final gesture = await tester
+        .startGesture(Offset(track.left + 0.75 * track.width, track.center.dy));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('scrubCenter')), findsOneWidget);
     _sweep(tester, 'player-scrub');
@@ -811,8 +891,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     // Speed slider sheet.
-    final subRect =
-        tester.getRect(find.byIcon(Icons.closed_caption_outlined));
+    final subRect = tester.getRect(find.byIcon(Icons.closed_caption_outlined));
     await tester.tapAt(Offset(subRect.left - 16, subRect.center.dy));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 200));
@@ -859,8 +938,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await _settleIo(tester);
       _sweep(tester, 'settings-$category');
-      await _capture(
-          tester, '${index.toString().padLeft(2, '0')}-settings-$category', key);
+      await _capture(tester,
+          '${index.toString().padLeft(2, '0')}-settings-$category', key);
     });
   }
 }

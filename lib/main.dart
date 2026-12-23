@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/gestures.dart'
     show kBackMouseButton, kForwardMouseButton;
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
@@ -22,6 +23,15 @@ import 'open_request.dart';
 import 'player_page.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
+
+/// Settings option rows: concentric corners. The card (outer)
+/// radius minus the uniform inset around the inner control
+/// (option chip / switch / segmented) equals the inner radius:
+/// 14 - 6 = 8. Top, bottom and right gaps around the control are
+/// all [settingsRowInset]; every settings row type uses these.
+const double settingsCardRadius = 14;
+const double settingsRowInset = 6;
+const double settingsInnerRadius = settingsCardRadius - settingsRowInset;
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,13 +81,39 @@ Future<void> main(List<String> args) async {
     initialItems = await OpenCoordinator.instance.initialAndroidItems();
   }
   runApp(WmpApp(settings: settings, initialItems: initialItems));
-  if (Platform.isWindows && settings.boolOf('singleInstance', true)) {
-    await SingleInstance.startServer((items) async {
-      await windowManager.show();
-      await windowManager.restore();
+  if (Platform.isWindows) {
+    // Opened from Explorer: come to the front, never sit behind
+    // the Explorer window. The runner also does this on first
+    // frame; this covers the Dart-side window setup finishing
+    // after that. Not always-on-top: once shown, normal z-order.
+    if (initialItems.isNotEmpty) {
+      unawaited(bringWmpWindowToFront());
+    }
+    if (settings.boolOf('singleInstance', true)) {
+      await SingleInstance.startServer((items) async {
+        await windowManager.show();
+        await windowManager.restore();
+        await bringWmpWindowToFront();
+        OpenCoordinator.instance.emitExternal(items);
+      });
+    }
+  }
+}
+
+const _windowChannel = MethodChannel('wmp/window');
+
+/// Native foreground activation (AttachThreadInput +
+/// SetForegroundWindow + BringWindowToTop in the runner).
+/// windowManager.focus() alone is refused by the Windows
+/// foreground lock when another app (Explorer) is foreground.
+/// Falls back to focus() if the channel is unavailable.
+Future<void> bringWmpWindowToFront() async {
+  try {
+    await _windowChannel.invokeMethod<void>('bringToFront');
+  } catch (_) {
+    try {
       await windowManager.focus();
-      OpenCoordinator.instance.emitExternal(items);
-    });
+    } catch (_) {}
   }
 }
 
@@ -295,7 +331,7 @@ ThemeData wmpTheme(AppTheme t) {
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(settingsCardRadius),
         side: BorderSide(color: scheme.outlineVariant, width: 0.7),
       ),
     ),
@@ -366,7 +402,8 @@ ThemeData wmpTheme(AppTheme t) {
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(settingsInnerRadius)),
         ),
         backgroundColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected)
@@ -733,7 +770,6 @@ class _VideoThumbState extends State<VideoThumb> {
     }
   }
 
-
   /// Windows real-frame thumbnail via a throwaway libmpv player
   /// (same proven pattern as the duplicate fingerprint scanner):
   /// vo/ao null, copy-back hwdec so frames are in system memory,
@@ -776,8 +812,8 @@ class _VideoThumbState extends State<VideoThumb> {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       if (duration <= 0) return null;
-      await opt('vf',
-          'lavfi=[scale=640:360:force_original_aspect_ratio=decrease]');
+      await opt(
+          'vf', 'lavfi=[scale=640:360:force_original_aspect_ratio=decrease]');
       List<int>? best;
       for (final sec in thumbAttemptSeconds) {
         if (PlayerActivity.isActive) return null;
@@ -3078,6 +3114,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ? Theme.of(context).colorScheme.surfaceContainerHighest
                 : null,
             child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(
+                  14, settingsRowInset, settingsRowInset, settingsRowInset),
+              minVerticalPadding: 0,
               title: Text(label, style: const TextStyle(fontSize: 14)),
               trailing: const Icon(Icons.chevron_right, size: 18),
               onTap: () => setState(() => _category = id),
@@ -3217,7 +3256,8 @@ class _SettingsPageState extends State<SettingsPage> {
             perf: 'gpu-next 的色彩處理比標準重，低階裝置可能更耗電；'
                 'Vulkan 在支援好的裝置上通常較省電、幀率較穩，'
                 '驅動不好的裝置反而可能卡頓。播放頁下方掉幀數字'
-                '兩種渲染器都是真實統計，可以直接對比。',
+                '三種渲染器都是真實統計、同一算法（快轉後短暫'
+                '重同步掉的幀不計），可以直接對比。',
           ),
         _explainDropdownRow(
           title: '畫質預設',
@@ -3383,6 +3423,9 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(
+                  14, settingsRowInset, settingsRowInset, settingsRowInset),
+              minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('註冊檔案關聯',
@@ -3398,6 +3441,9 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(
+                  14, settingsRowInset, settingsRowInset, settingsRowInset),
+              minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('檢查重複影片',
@@ -3413,6 +3459,9 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(
+                  14, settingsRowInset, settingsRowInset, settingsRowInset),
+              minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('去黑邊轉直立',
@@ -3428,6 +3477,9 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(
+                  14, settingsRowInset, settingsRowInset, settingsRowInset),
+              minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
               title: const Text('開啟 Windows 預設應用程式設定',
@@ -3529,6 +3581,9 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(
+                  14, settingsRowInset, settingsRowInset, settingsRowInset),
+              minVerticalPadding: 0,
               title: Text(label,
                   style: const TextStyle(
                       fontSize: 13.5,
@@ -3546,6 +3601,9 @@ class _SettingsPageState extends State<SettingsPage> {
           builder: (_, snap) => Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(
+                  14, settingsRowInset, settingsRowInset, settingsRowInset),
+              minVerticalPadding: 0,
               title: const Text('WMP — Wei Modern Player'),
               subtitle: Text('版本 ${snap.data?.version ?? '…'}'
                   '${UpdateService.isPortable ? ' · 可攜式' : ''}'),
@@ -3567,6 +3625,9 @@ class _SettingsPageState extends State<SettingsPage> {
         Card(
           margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(
+                14, settingsRowInset, settingsRowInset, settingsRowInset),
+            minVerticalPadding: 0,
             title: const Text('還原預設設定'),
             trailing: const Icon(Icons.restart_alt, size: 20),
             onTap: () async {
@@ -3609,6 +3670,9 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         Card(
           child: ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(
+                14, settingsRowInset, settingsRowInset, settingsRowInset),
+            minVerticalPadding: 0,
             title: const Text('檢查更新'),
             trailing: const Icon(Icons.system_update_outlined, size: 20),
             onTap: () => _checkUpdate(s),
@@ -3725,15 +3789,25 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _row(String title, Widget control) {
     return Card(
+      key: const Key('settingsSegmentedCard'),
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        // Control inset settingsRowInset on left/right/bottom so
+        // its radius is concentric with the card; title aligns
+        // with the other rows' 14dp text inset (6 + 8).
+        padding: const EdgeInsets.fromLTRB(
+            settingsRowInset, 10, settingsRowInset, settingsRowInset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title,
-                style: const TextStyle(
-                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3)),
+            ),
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: control),
           ],
@@ -3754,40 +3828,55 @@ class _SettingsPageState extends State<SettingsPage> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     return Card(
+      key: const Key('settingsBoolCard'),
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(title,
-                      style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          height: 1.3)),
-                  if (subtitleText != null)
-                    Text(subtitleText,
-                        style: TextStyle(
-                            fontSize: 11.5, color: scheme.onSurfaceVariant)),
-                ],
+        // Left title inset 14; switch sits settingsRowInset from
+        // the top, bottom and right edges (concentric corners).
+        padding: const EdgeInsets.fromLTRB(
+            14, settingsRowInset, settingsRowInset, settingsRowInset),
+        // Single-line rows are exactly switch-height so the top
+        // and bottom gaps equal the right inset; subtitle rows
+        // grow and the switch centres.
+        child: SizedBox(
+          height: subtitleText == null ? 32 : null,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.3)),
+                    if (subtitleText != null)
+                      Text(subtitleText,
+                          style: TextStyle(
+                              fontSize: 11.5, color: scheme.onSurfaceVariant)),
+                  ],
+                ),
               ),
-            ),
-            if (onHelp != null)
-              IconButton(
-                icon: const Icon(Icons.help_outline, size: 16),
-                color: scheme.onSurfaceVariant,
-                padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 32, height: 32),
-                visualDensity: VisualDensity.compact,
-                onPressed: onHelp,
-              ),
-            Switch(value: value, onChanged: onChanged),
-          ],
+              if (onHelp != null)
+                IconButton(
+                  icon: const Icon(Icons.help_outline, size: 16),
+                  color: scheme.onSurfaceVariant,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 32, height: 32),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(32, 32),
+                    maximumSize: const Size(32, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onHelp,
+                ),
+              Switch(value: value, onChanged: onChanged),
+            ],
+          ),
         ),
       ),
     );
@@ -3809,6 +3898,9 @@ class _SettingsPageState extends State<SettingsPage> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(
+            14, settingsRowInset, settingsRowInset, settingsRowInset),
+        minVerticalPadding: 0,
         title: Text(title,
             style: const TextStyle(
                 fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
@@ -3957,11 +4049,15 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
       orElse: () => widget.options.first,
     );
     return Card(
-      margin: const EdgeInsets.only(bottom: 4),
+      key: const Key('settingsDropdownCard'),
+      margin: const EdgeInsets.only(bottom: 8),
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
+            // Chip inset settingsRowInset top/bottom/right,
+            // concentric with the card radius.
+            padding: const EdgeInsets.fromLTRB(
+                14, settingsRowInset, settingsRowInset, settingsRowInset),
             child: Row(
               children: [
                 Expanded(
@@ -3987,20 +4083,28 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
                   padding: EdgeInsets.zero,
                   constraints:
                       const BoxConstraints.tightFor(width: 32, height: 32),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(32, 32),
+                    maximumSize: const Size(32, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   visualDensity: VisualDensity.compact,
                   onPressed: widget.onHelp,
                 ),
                 InkWell(
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(settingsInnerRadius),
                   onTap: widget.unsupported
                       ? null
                       : () => setState(() => _open = !_open),
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    key: const Key('settingsOptionChip'),
+                    // Same 32dp height as the switch / ? button so
+                    // the top and bottom gaps are exactly the inset.
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(settingsInnerRadius),
                       border: Border.all(
                           color: _open ? scheme.primary : scheme.outline,
                           width: _open ? 1.2 : 0.7),
@@ -4029,54 +4133,62 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
               ],
             ),
           ),
-          AnimatedCrossFade(
+          // AnimatedSize + conditional child: AnimatedCrossFade
+          // kept the hidden options' height in the card, making
+          // the chip's bottom gap larger than the top.
+          AnimatedSize(
             duration: const Duration(milliseconds: 180),
-            crossFadeState:
-                _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-            firstChild: const SizedBox(width: double.infinity, height: 0),
-            secondChild: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-              child: Column(
-                children: [
-                  for (final (v, label) in widget.options)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(9),
-                        onTap: () {
-                          widget.onChanged(v);
-                          setState(() => _open = false);
-                        },
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: v == current.$1
-                                ? scheme.primaryContainer
-                                : scheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(
-                              color: v == current.$1
-                                  ? scheme.primary
-                                  : scheme.outlineVariant,
-                              width: v == current.$1 ? 1.2 : 0.7,
+            alignment: Alignment.topCenter,
+            child: !_open
+                ? const SizedBox(width: double.infinity, height: 0)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(settingsRowInset, 0,
+                        settingsRowInset, settingsRowInset),
+                    child: Column(
+                      children: [
+                        for (final (v, label) in widget.options)
+                          Padding(
+                            padding:
+                                const EdgeInsets.only(top: settingsRowInset),
+                            child: InkWell(
+                              key: const Key('settingsOptionItem'),
+                              borderRadius:
+                                  BorderRadius.circular(settingsInnerRadius),
+                              onTap: () {
+                                widget.onChanged(v);
+                                setState(() => _open = false);
+                              },
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: v == current.$1
+                                      ? scheme.primaryContainer
+                                      : scheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(
+                                      settingsInnerRadius),
+                                  border: Border.all(
+                                    color: v == current.$1
+                                        ? scheme.primary
+                                        : scheme.outlineVariant,
+                                    width: v == current.$1 ? 1.2 : 0.7,
+                                  ),
+                                ),
+                                child: Text(label,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: v == current.$1
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: scheme.onSurface,
+                                    )),
+                              ),
                             ),
                           ),
-                          child: Text(label,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: v == current.$1
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: scheme.onSurface,
-                              )),
-                        ),
-                      ),
+                      ],
                     ),
-                ],
-              ),
-            ),
+                  ),
           ),
         ],
       ),
