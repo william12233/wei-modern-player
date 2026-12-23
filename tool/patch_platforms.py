@@ -97,6 +97,7 @@ def _intent_filters() -> str:
 
 
 MAIN_ACTIVITY_KOTLIN = r'''
+
 package __PACKAGE__
 
 import android.Manifest
@@ -305,7 +306,7 @@ open class MainActivity : FlutterActivity() {
             } else {
                 result.success(mapOf(
                     "deleted" to false,
-                    "reason" to "找不到這個檔案的系統紀錄，無法刪除"))
+                    "reason" to "no_record"))
             }
             return
         }
@@ -319,7 +320,7 @@ open class MainActivity : FlutterActivity() {
             } catch (e: IntentSender.SendIntentException) {
                 pendingDeleteResult = null
                 result.success(mapOf(
-                    "deleted" to false, "reason" to "無法開啟系統刪除確認"))
+                    "deleted" to false, "reason" to "confirm_failed"))
             }
         } else {
             val rows = try {
@@ -329,7 +330,7 @@ open class MainActivity : FlutterActivity() {
                 result.success(mapOf("deleted" to true))
             } else {
                 result.success(mapOf(
-                    "deleted" to false, "reason" to "刪除失敗，檔案還在"))
+                    "deleted" to false, "reason" to "still_exists"))
             }
         }
     }
@@ -558,7 +559,7 @@ open class MainActivity : FlutterActivity() {
                     return@Thread
                 }
                 val input = contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("無法開啟來源")
+                    ?: throw IllegalStateException("cannot open source")
                 var copied = 0L
                 input.use { ins ->
                     FileOutputStream(dest).use { out ->
@@ -668,6 +669,10 @@ open class MainActivity : FlutterActivity() {
         val durationMs = (args["durationMs"] as? Number)?.toLong() ?: 0L
         val hasNext = args["hasNext"] as? Boolean ?: false
         val hasPrev = args["hasPrev"] as? Boolean ?: false
+        // Notification text is localized in Dart (app language
+        // setting) and passed in; native holds no display strings.
+        val labels = args["labels"] as? Map<*, *> ?: emptyMap<String, String>()
+        fun label(key: String) = labels[key] as? String ?: key
         val session = ensureMediaSession()
         session.setMetadata(
             MediaMetadata.Builder()
@@ -695,7 +700,7 @@ open class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    "wmp_playback", "播放控制",
+                    "wmp_playback", label("channel"),
                     NotificationManager.IMPORTANCE_LOW
                 )
             )
@@ -714,7 +719,7 @@ open class MainActivity : FlutterActivity() {
         }
         builder
             .setContentTitle(title)
-            .setContentText(if (playing) "播放中" else "已暫停")
+            .setContentText(if (playing) label("playing") else label("paused"))
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(contentIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -722,19 +727,19 @@ open class MainActivity : FlutterActivity() {
         var actionCount = 0
         if (hasPrev) {
             builder.addAction(
-                android.R.drawable.ic_media_previous, "上一部",
+                android.R.drawable.ic_media_previous, label("prev"),
                 actionIntent("prev", 1))
             actionCount++
         }
         builder.addAction(
             if (playing) android.R.drawable.ic_media_pause
             else android.R.drawable.ic_media_play,
-            if (playing) "暫停" else "播放",
+            if (playing) label("pause") else label("play"),
             actionIntent(if (playing) "pause" else "play", 2))
         actionCount++
         if (hasNext) {
             builder.addAction(
-                android.R.drawable.ic_media_next, "下一部",
+                android.R.drawable.ic_media_next, label("next"),
                 actionIntent("next", 3))
             actionCount++
         }
@@ -882,7 +887,7 @@ def patch_android() -> None:
     gradle = ROOT / "android/app/build.gradle.kts"
     if not gradle.exists():
         gradle = ROOT / "android/app/build.gradle"
-    text = gradle.read_text()
+    text = gradle.read_text(encoding="utf-8")
     kotlin = gradle.suffix == ".kts"
 
     # applicationId
@@ -961,10 +966,10 @@ if (keystorePropertiesFile.exists()) {
                 "signingConfig signingConfigs.debug",
                 "signingConfig keystorePropertiesFile.exists() ? "
                 "signingConfigs.release : signingConfigs.debug")
-    gradle.write_text(text)
+    gradle.write_text(text, encoding="utf-8")
 
     manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
-    m = manifest.read_text()
+    m = manifest.read_text(encoding="utf-8")
     for perm in (
         "android.permission.INTERNET",
         "android.permission.REQUEST_INSTALL_PACKAGES",
@@ -1048,7 +1053,7 @@ if (keystorePropertiesFile.exists()) {
             '            android:foregroundServiceType="mediaPlayback" />\n    '
         )
         m = m.replace("</application>", service + "</application>", 1)
-    manifest.write_text(m)
+    manifest.write_text(m, encoding="utf-8")
 
     # Custom MainActivity (intent handling, content:// resolution,
     # media session). The generated file is a 5-line stub; replace it
@@ -1058,11 +1063,11 @@ if (keystorePropertiesFile.exists()) {
     assert kotlin_files, "MainActivity.kt not found to patch"
     main_activity = kotlin_files[0]
     package_match = re.search(r"^package\s+([\w.]+)",
-                              main_activity.read_text(), re.M)
+                              main_activity.read_text(encoding="utf-8"), re.M)
     assert package_match, "MainActivity package not found"
     main_activity.write_text(
         MAIN_ACTIVITY_KOTLIN.replace("__PACKAGE__", package_match.group(1))
-        .lstrip("\n"))
+        .lstrip("\n"), encoding="utf-8")
     print("android patched")
 
 
@@ -1072,16 +1077,16 @@ def patch_windows() -> None:
         return
     rc = ROOT / "windows/runner/Runner.rc"
     if rc.exists():
-        text = rc.read_text(errors="ignore")
+        text = rc.read_text(encoding="utf-8", errors="ignore")
         text = text.replace("wei_modern_player", "WMP")
-        rc.write_text(text)
+        rc.write_text(text, encoding="utf-8")
     # Prefer the discrete GPU on hybrid systems: NVIDIA Optimus and AMD
     # PowerXpress drivers check these exported symbols at process start.
     # Without them Windows/ANGLE defaults to the integrated GPU and the
     # whole video pipeline saturates its 3D engine.
     main_cpp = ROOT / "windows/runner/main.cpp"
     if main_cpp.exists():
-        text = main_cpp.read_text()
+        text = main_cpp.read_text(encoding="utf-8")
         if "NvOptimusEnablement" not in text:
             exports = (
                 "\n// Prefer discrete GPU (NVIDIA Optimus / AMD PowerXpress).\n"
@@ -1098,7 +1103,7 @@ def patch_windows() -> None:
                 if line.startswith("#include"):
                     idx = i + 1
             lines.insert(idx, exports)
-            main_cpp.write_text("".join(lines))
+            main_cpp.write_text("".join(lines), encoding="utf-8")
     # Foreground activation: opened from Explorer, the player must
     # come to the front instead of sitting behind Explorer. Plain
     # SetForegroundWindow is refused by the foreground lock when
@@ -1109,7 +1114,7 @@ def patch_windows() -> None:
     fw_h = ROOT / "windows/runner/flutter_window.h"
     fw_cpp = ROOT / "windows/runner/flutter_window.cpp"
     if fw_h.exists() and fw_cpp.exists():
-        h = fw_h.read_text()
+        h = fw_h.read_text(encoding="utf-8")
         if "window_channel_" not in h:
             h = h.replace(
                 "#include <flutter/flutter_view_controller.h>",
@@ -1121,8 +1126,8 @@ def patch_windows() -> None:
                 "  std::unique_ptr<flutter::FlutterViewController> "
                 "flutter_controller_;\n"
                 "  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;")
-            fw_h.write_text(h)
-        cpp = fw_cpp.read_text()
+            fw_h.write_text(h, encoding="utf-8")
+        cpp = fw_cpp.read_text(encoding="utf-8")
         if "BringWindowToFront" not in cpp:
             cpp = cpp.replace(
                 '#include <optional>',
@@ -1227,7 +1232,7 @@ def patch_windows() -> None:
                 "    // front instead of opening behind Explorer.\n"
                 "    BringWindowToFront(GetHandle());\n"
                 "  });")
-            fw_cpp.write_text(cpp)
+            fw_cpp.write_text(cpp, encoding="utf-8")
     print("windows patched")
 
 
@@ -1235,13 +1240,13 @@ def verify() -> None:
     """Fail loudly instead of silently shipping a wrong package."""
     gradle = ROOT / "android/app/build.gradle.kts"
     if gradle.exists():
-        text = gradle.read_text()
+        text = gradle.read_text(encoding="utf-8")
         assert f'applicationId = "{APP_ID}"' in text, "applicationId patch failed"
         assert "arm64-v8a" in text, "abiFilters patch failed"
         assert "key.properties" in text, "signing patch failed"
     manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
     if manifest.exists():
-        m = manifest.read_text()
+        m = manifest.read_text(encoding="utf-8")
         for token in (
             "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO",
             "REQUEST_INSTALL_PACKAGES", "supportsPictureInPicture",
@@ -1264,7 +1269,7 @@ def verify() -> None:
         kotlin_files = list(
             (ROOT / "android/app/src/main/kotlin").rglob("MainActivity.kt"))
         assert kotlin_files, "MainActivity.kt missing after patch"
-        kt = kotlin_files[0].read_text()
+        kt = kotlin_files[0].read_text(encoding="utf-8")
         for token in ("wmp/open", "onNewIntent", "prepareContent",
                       "fd://", "MediaSession", "PlaybackService",
                       "PlayerActivity", "finishAndRemoveTask",
@@ -1275,12 +1280,12 @@ def verify() -> None:
             assert token in kt, f"MainActivity patch failed: {token}"
     main_cpp = ROOT / "windows/runner/main.cpp"
     if main_cpp.exists():
-        text = main_cpp.read_text()
+        text = main_cpp.read_text(encoding="utf-8")
         assert "NvOptimusEnablement" in text, "GPU export patch failed"
         assert "AmdPowerXpressRequestHighPerformance" in text
     fw_cpp = ROOT / "windows/runner/flutter_window.cpp"
     if fw_cpp.exists():
-        text = fw_cpp.read_text()
+        text = fw_cpp.read_text(encoding="utf-8")
         for token in ("BringWindowToFront", "AttachThreadInput",
                       "SetForegroundWindow", "BringWindowToTop",
                       "wmp/window", "bringToFront", "gpuAdapters",
