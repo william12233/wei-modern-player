@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Secure-storage ciphertext is bound to this device's Keystore;
+     restoring it elsewhere cannot decrypt and breaks password
+     reads. Exclude it from Auto Backup (WebDAV passwords). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+</full-backup-content>

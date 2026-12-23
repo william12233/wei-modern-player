@@ -44,6 +44,9 @@ const Map<String, BackupKey> settingsBackupKeys = {
   'fieldResolution': BackupKey(BackupValueType.boolean),
   'fieldFramerate': BackupKey(BackupValueType.boolean),
   'fieldDate': BackupKey(BackupValueType.boolean),
+  // Remote page visibility only. Server addresses/usernames and
+  // passwords never enter a backup.
+  'remoteEnabled': BackupKey(BackupValueType.boolean),
   // Updates
   'updateChannel':
       BackupKey(BackupValueType.string, allowed: {'stable', 'preview'}),

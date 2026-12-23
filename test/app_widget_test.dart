@@ -32,7 +32,7 @@ class _SeqEngine extends PlayerEngine {
   @override
   Stream<String> get errorStream => _str.stream;
   @override
-  Future<void> open(String path) async {}
+  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) async {}
   @override
   Future<void> play() async {}
   @override
@@ -56,7 +56,7 @@ class _SeqEngine extends PlayerEngine {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('app shows library and history, no tooltips', (tester) async {
+  testWidgets('app shows library, remote and history, no tooltips', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -65,11 +65,19 @@ void main() {
     await tester.pumpWidget(WmpApp(settings: settings));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('媒體庫'), findsWidgets);
+    expect(find.byIcon(Icons.cloud_outlined), findsWidgets);
     expect(find.byIcon(Icons.history), findsWidgets);
+    // Turning remote off removes its tab completely.
+    settings.remoteEnabled = false;
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byIcon(Icons.cloud_outlined), findsNothing);
+    settings.remoteEnabled = true;
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byIcon(Icons.cloud_outlined), findsWidgets);
     // NavigationDestination labels become internal Tooltip messages;
     // the theme suppresses display (manual trigger, 365-day wait).
     for (final w in tester.widgetList<Tooltip>(find.byType(Tooltip))) {
-      expect(w.message ?? '', isIn(['', '媒體庫', '紀錄']));
+      expect(w.message ?? '', isIn(['', '媒體庫', '遠端', '紀錄']));
     }
   });
 

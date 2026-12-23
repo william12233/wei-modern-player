@@ -339,6 +339,15 @@ class SettingsStore extends ChangeNotifier {
     }
   }
 
+  /// Remote (WebDAV) page in the bottom navigation. Default on;
+  /// turning it off removes the tab completely (servers and their
+  /// secure-storage passwords are kept, just unreachable).
+  bool get remoteEnabled => _prefs.getBool('remoteEnabled') ?? true;
+  set remoteEnabled(bool v) {
+    _prefs.setBool('remoteEnabled', v);
+    notifyListeners();
+  }
+
   bool get recordHistory => _prefs.getBool('recordHistory') ?? true;
   set recordHistory(bool v) {
     _prefs.setBool('recordHistory', v);
@@ -366,7 +375,14 @@ class SettingsStore extends ChangeNotifier {
   Future<void> resetPreferences() async {
     final recent = _prefs.getStringList('recentFiles');
     final resume = _prefs.getStringList('resumePositions');
+    // Server metadata survives a preference reset: wiping it
+    // would orphan the passwords in secure storage with no way
+    // to delete them from the UI.
+    final webdavServers = _prefs.getString('webdavServers');
     await _prefs.clear();
+    if (webdavServers != null) {
+      await _prefs.setString('webdavServers', webdavServers);
+    }
     if (recent != null) await _prefs.setStringList('recentFiles', recent);
     if (resume != null) {
       await _prefs.setStringList('resumePositions', resume);

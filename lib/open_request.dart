@@ -119,6 +119,8 @@ class OpenItem {
     this.identity,
     this.mimeType,
     this.sizeBytes,
+    this.httpHeaders = const {},
+    this.subtitleSource,
   });
 
   final String source;
@@ -126,6 +128,18 @@ class OpenItem {
   final String? identity;
   final String? mimeType;
   final int? sizeBytes;
+
+  /// Auth headers for network streaming (WebDAV). In-memory only:
+  /// never serialised (toJson omits them), never part of the
+  /// resume/history identity, so a password cannot leak into
+  /// preferences or logs through an open item.
+  final Map<String, String> httpHeaders;
+
+  /// Same-name remote subtitle URL resolved by the remote browser
+  /// (the local sidecar scan cannot see a server folder). Loaded
+  /// by the player under the same auto-load setting as local
+  /// sidecars.
+  final String? subtitleSource;
 
   String get resumeKey => identity ?? source;
   OpenSourceKind get kind => classifySource(source);
@@ -137,6 +151,8 @@ class OpenItem {
         identity: identity ?? this.source,
         mimeType: mimeType,
         sizeBytes: sizeBytes,
+        httpHeaders: httpHeaders,
+        subtitleSource: subtitleSource,
       );
 
   Map<String, Object?> toJson() => {

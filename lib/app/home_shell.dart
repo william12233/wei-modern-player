@@ -16,6 +16,7 @@ import '../library/scan.dart';
 import '../open_coordinator.dart';
 import '../open_request.dart';
 import '../player/player_page.dart';
+import '../remote/remote_page.dart';
 import '../settings_store.dart';
 import '../update/update_dialog.dart';
 import '../update_service.dart';
@@ -127,21 +128,32 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
     final narrow = widthClassOf(context) == WidthClass.compact;
+    // Remote tab exists only while enabled in Settings > 遠端;
+    // turning it off removes the destination completely.
+    final remoteOn = widget.settings.remoteEnabled;
     final pages = [
       LibraryPage(settings: widget.settings),
+      if (remoteOn) RemotePage(settings: widget.settings),
       HistoryPage(settings: widget.settings),
     ];
-    const icons = [
+    final icons = [
       Icons.folder_outlined,
+      if (remoteOn) Icons.cloud_outlined,
       Icons.history,
     ];
-    final labels = [tr('媒體庫'), tr('紀錄')];
+    final labels = [
+      tr('媒體庫'),
+      if (remoteOn) tr('遠端'),
+      tr('紀錄'),
+    ];
+    // Clamp after the remote tab disappears under the selection.
+    final index = _index.clamp(0, pages.length - 1);
     final shell = Scaffold(
       body: Row(
         children: [
           if (!narrow)
             NavigationRail(
-              selectedIndex: _index,
+              selectedIndex: index,
               onDestinationSelected: (i) => setState(() => _index = i),
               labelType: NavigationRailLabelType.none,
               destinations: [
@@ -150,12 +162,12 @@ class _HomeShellState extends State<HomeShell> {
                       icon: Icon(icons[i], size: 20), label: Text(labels[i])),
               ],
             ),
-          Expanded(child: IndexedStack(index: _index, children: pages)),
+          Expanded(child: IndexedStack(index: index, children: pages)),
         ],
       ),
       bottomNavigationBar: narrow
           ? NavigationBar(
-              selectedIndex: _index,
+              selectedIndex: index,
               onDestinationSelected: (i) => setState(() => _index = i),
               labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
               destinations: [

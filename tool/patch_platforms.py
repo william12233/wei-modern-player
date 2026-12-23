@@ -997,6 +997,15 @@ if (keystorePropertiesFile.exists()) {
             'android:maxSdkVersion="32" />\n    <application',
             1)
     m = m.replace('android:label="wei_modern_player"', 'android:label="WMP"')
+    # Exclude secure-storage ciphertext from backup/transfer: it
+    # is Keystore-bound and cannot decrypt on another device.
+    if "fullBackupContent" not in m:
+        m = m.replace(
+            'android:icon="@mipmap/ic_launcher">',
+            'android:icon="@mipmap/ic_launcher"\n'
+            '        android:fullBackupContent="@xml/backup_rules"\n'
+            '        android:dataExtractionRules="@xml/data_extraction_rules">',
+            1)
     # Picture-in-picture support on the main activity.
     if "supportsPictureInPicture" not in m:
         m = m.replace(
@@ -1260,6 +1269,7 @@ def verify() -> None:
             "PlayerActivity", "excludeFromRecents",
             "com.wei.modernplayer.player",
             "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "POST_NOTIFICATIONS",
+            "fullBackupContent", "dataExtractionRules",
         ):
             assert token in m, f"manifest patch failed: {token}"
         # MainActivity + PlayerActivity each carry one.

@@ -40,7 +40,7 @@ extension _PlayerOpen on _PlayerPageState {
             : tr('Media Foundation（系統）'))
         : 'libmpv';
     try {
-      await _engine.open(_currentPath);
+      await _engine.open(_currentPath, httpHeaders: _current.httpHeaders);
     } catch (e) {
       widget.settings.setStringSilent(
           diagEngineKey,
@@ -283,6 +283,14 @@ extension _PlayerSidecar on _PlayerPageState {
             .timeout(const Duration(milliseconds: 800));
       }
       if (!widget.settings.boolOf('autoLoadSidecarSubtitle', true)) return;
+      // Remote (WebDAV) items arrive with the same-name subtitle
+      // already resolved from the server listing; the auth header
+      // set for the video applies to the subtitle fetch too.
+      final remoteSubtitle = _current.subtitleSource;
+      if (remoteSubtitle != null) {
+        await player.setSubtitleTrack(SubtitleTrack.uri(remoteSubtitle));
+        return;
+      }
       final sidecar = await findSidecarSubtitle(
         _currentPath,
         preferZhTw: widget.settings.boolOf('preferZhTw', true),

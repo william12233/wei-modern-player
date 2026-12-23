@@ -11,6 +11,7 @@ main.dart                入口 + MaterialApp + re-export（只接線，不放�
    ├─ library/           媒體庫、紀錄、掃描、縮圖、metadata
    ├─ player/            播放頁、引擎、控制欄、選單
    ├─ settings/          設定頁（分類/關於/列元件）
+   ├─ remote/            WebDAV 遠端頁、伺服器管理、安全儲存
    ├─ update/            更新彈窗（下載/驗證在 update_service）
    └─ tools/             去黑邊轉直立、重複影片檢查
 葉模組（誰都能 import，它們不 import 頁面）：
@@ -31,6 +32,7 @@ main.dart                入口 + MaterialApp + re-export（只接線，不放�
 | `lib/library/` | `library_page`（+scan/views/actions part）、`history_page`、`scan`（純邏輯）、`video_thumb`、`meta_probe` | 媒體庫/紀錄/掃描/縮圖/metadata |
 | `lib/player/` | `player_page`（+session/open/input/controls/menus part）、`player_widgets`（純 helper/葉元件）、`player_engine`（libmpv/系統引擎） | 播放行為、控制欄、手勢、引擎 |
 | `lib/settings/` | `settings_page`（+categories/about/rows part） | 新設定列放 categories 對應分類；新列型放 rows |
+| `lib/remote/` | `remote_page`、`remote_settings`、`server_form`、`webdav_client`（PROPFIND/auth）、`webdav_store`（密碼只進系統安全儲存） | 遠端瀏覽/伺服器管理；新協定加 client+store，密碼永不進 prefs/備份/紀錄 |
 | `lib/update/` | 更新彈窗 UI | 更新 UI；下載/驗證邏輯放 `update_service.dart` |
 | `lib/tools/` | 裁切、重複檢查（頁面+邏輯） | 獨立工具功能 |
 | 葉模組（`lib/*.dart`） | 設定儲存、l10n、日誌、開啟協調、診斷 | 無 UI 的共用邏輯；保持不 import 頁面 |

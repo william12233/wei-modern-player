@@ -32,6 +32,7 @@ import 'package:window_manager/window_manager.dart';
 import '../library/video_thumb.dart';
 import '../open_coordinator.dart';
 import '../open_request.dart';
+import '../remote/remote_settings.dart';
 import '../update_service.dart';
 
 part 'settings_categories.dart';
@@ -119,6 +120,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ('playerDisplay', tr('播放器顯示')),
         ('subtitle', tr('字幕與音訊')),
         ('keys', _isAndroid ? tr('手勢') : tr('快捷鍵')),
+        ('remote', tr('遠端')),
         ('about', tr('關於')),
       ];
 
@@ -198,6 +200,7 @@ class _SettingsPageState extends State<SettingsPage> {
           'playerDisplay' => _playerDisplay(s),
           'subtitle' => _subtitle(s),
           'keys' => _isAndroid ? _gestures(s) : _shortcuts(s),
+          'remote' => _remote(s),
           _ => _about(s),
         },
       )),

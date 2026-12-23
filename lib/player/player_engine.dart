@@ -187,7 +187,9 @@ abstract class PlayerEngine {
   Stream<bool> get completedStream;
   Stream<String> get errorStream;
 
-  Future<void> open(String path);
+  /// [httpHeaders] carries streaming auth (WebDAV) in memory
+  /// only; engines pass it to the network layer, never to disk.
+  Future<void> open(String path, {Map<String, String> httpHeaders = const {}});
   Future<void> play();
   Future<void> pause();
   Future<void> playOrPause();
@@ -326,9 +328,12 @@ class LibmpvEngine extends PlayerEngine {
   Stream<String> get errorStream => player.stream.error;
 
   @override
-  Future<void> open(String path) async {
+  Future<void> open(String path,
+      {Map<String, String> httpHeaders = const {}}) async {
+    Media media({Duration? start}) => Media(path,
+        start: start, httpHeaders: httpHeaders.isEmpty ? null : httpHeaders);
     if (!_hdrWindows || _hdrFailed) {
-      await player.open(Media(path), play: true);
+      await player.open(media(), play: true);
       return;
     }
     // Windows gpu-next: attach the native surface first, open, then
@@ -341,17 +346,17 @@ class LibmpvEngine extends PlayerEngine {
           : HdrAttachResult.unavailable;
       if (attach != HdrAttachResult.attached) {
         await _fallbackToStandard(tr('gpu-next 無法啟用，已改用標準渲染器'));
-        await player.open(Media(path), play: true);
+        await player.open(media(), play: true);
         return;
       }
       _hdrAttached = true;
     }
-    await player.open(Media(path), play: true);
+    await player.open(media(), play: true);
     final start = await _hdrController!.awaitVideoOutput();
     if (start != HdrOutputStart.started) {
       final pos = player.state.position;
       await _fallbackToStandard(tr('gpu-next 沒有畫面輸出，已改用標準渲染器'));
-      await player.open(Media(path, start: pos), play: true);
+      await player.open(media(start: pos), play: true);
     }
   }
 
@@ -585,7 +590,8 @@ class NativeEngine extends PlayerEngine {
   }
 
   @override
-  Future<void> open(String path) async {
+  Future<void> open(String path,
+      {Map<String, String> httpHeaders = const {}}) async {
     final old = _controller;
     _controller = null;
     _wasCompleted = false;
@@ -597,7 +603,8 @@ class NativeEngine extends PlayerEngine {
       await old.dispose();
     }
     final controller = path.startsWith('http')
-        ? vp.VideoPlayerController.networkUrl(Uri.parse(path))
+        ? vp.VideoPlayerController.networkUrl(Uri.parse(path),
+            httpHeaders: httpHeaders)
         : vp.VideoPlayerController.file(File(path));
     _controller = controller;
     controller.addListener(_onValue);

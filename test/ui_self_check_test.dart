@@ -34,6 +34,8 @@ import 'package:wei_modern_player/tools/duplicate_check.dart';
 import 'package:wei_modern_player/tools/duplicate_page.dart';
 import 'package:wei_modern_player/main.dart';
 import 'package:wei_modern_player/player/player_engine.dart';
+import 'package:wei_modern_player/remote/remote_page.dart';
+import 'package:wei_modern_player/remote/webdav_store.dart';
 import 'package:wei_modern_player/settings_store.dart';
 import 'package:wei_modern_player/update_service.dart';
 
@@ -199,7 +201,7 @@ void _sweep(WidgetTester tester, String page) {
   expect(tester.takeException(), isNull, reason: '$page: layout exception');
 
   for (final w in tester.widgetList<Tooltip>(find.byType(Tooltip))) {
-    expect(w.message ?? '', isIn(['', '媒體庫', '紀錄']),
+    expect(w.message ?? '', isIn(['', '媒體庫', '遠端', '紀錄']),
         reason: '$page: tooltip "${w.message}"');
   }
   for (final icon in [Icons.check, Icons.check_circle, Icons.done]) {
@@ -529,7 +531,8 @@ class _FakeEngine extends PlayerEngine {
   @override
   Stream<String> get errorStream => _neverStr.stream;
   @override
-  Future<void> open(String path) async {}
+  Future<void> open(String path,
+      {Map<String, String> httpHeaders = const {}}) async {}
   @override
   Future<void> play() async {}
   @override
@@ -1063,6 +1066,23 @@ void main() {
     await _capture(tester, '15-update-dialog', key);
   });
 
+  testWidgets('remote page server list', (tester) async {
+    final settings = await _settings();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'webdavServers',
+        '[{"id":"srv1","name":"PikPak","url":"https://dav.pikpak.com/",'
+            '"username":"user@example.com"}]');
+    final store = WebDavStore(prefs, vault: _FakeVault());
+    final key = await _pumpPage(
+        tester, RemotePage(settings: settings, storeOverride: store));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('PikPak'), findsOneWidget);
+    expect(find.text('遠端'), findsOneWidget);
+    _sweep(tester, 'remote-servers');
+    await _capture(tester, '16-remote-servers', key);
+  });
+
   for (final (index, category) in [
     (6, '外觀'),
     (7, '解碼與畫質'),
@@ -1071,6 +1091,7 @@ void main() {
     (10, '字幕與音訊'),
     (11, '手勢'),
     (12, '關於'),
+    (17, '遠端'),
   ]) {
     testWidgets('settings $category', (tester) async {
       final settings = await _settings();
@@ -1101,4 +1122,13 @@ void main() {
           '${index.toString().padLeft(2, '0')}-settings-$category', key);
     });
   }
+}
+
+class _FakeVault implements PasswordVault {
+  @override
+  Future<String?> read(String serverId) async => 'secret';
+  @override
+  Future<void> write(String serverId, String password) async {}
+  @override
+  Future<void> delete(String serverId) async {}
 }

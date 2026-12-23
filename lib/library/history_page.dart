@@ -13,7 +13,10 @@ import '../settings/settings_page.dart';
 import '../settings_store.dart';
 import 'video_thumb.dart';
 import '../open_coordinator.dart';
+import '../crash_log.dart';
 import '../open_request.dart';
+import '../remote/webdav_client.dart';
+import '../remote/webdav_store.dart';
 
 class HistoryPage extends StatelessWidget {
   const HistoryPage({super.key, required this.settings});
@@ -146,6 +149,22 @@ class HistoryPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onLongPress: () => _deleteEntry(context, path),
         onTap: () async {
+          // WebDAV identities carry no password; resolve the
+          // server + secure-storage password again before playing.
+          final webdav = parseWebDavIdentity(path);
+          if (webdav != null) {
+            final item = await _resolveWebDav(context, path, webdav);
+            if (item == null || !context.mounted) return;
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => PlayerPage(
+                settings: settings,
+                path: item.source,
+                title: item.title,
+                items: [item],
+              ),
+            ));
+            return;
+          }
           // History may hold content:// / stream identities; resolve
           // them again (persisted grant / fd / copy) before playing.
           final item = await OpenCoordinator.instance.prepare(OpenItem(
@@ -196,7 +215,7 @@ class HistoryPage extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(titleForSource(path),
+                          Text(_historyTitle(path),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -238,5 +257,50 @@ class HistoryPage extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+String _historyTitle(String path) {
+  final webdav = parseWebDavIdentity(path);
+  if (webdav == null) return titleForSource(path);
+  final last = webdav.path.split('/').where((e) => e.isNotEmpty).lastOrNull;
+  if (last == null) return path;
+  try {
+    return Uri.decodeComponent(last);
+  } catch (_) {
+    return last;
+  }
+}
+
+Future<OpenItem?> _resolveWebDav(
+  BuildContext context,
+  String identity,
+  ({String serverId, String path}) webdav,
+) async {
+  void snack(String message) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  try {
+    final store = await WebDavStore.load();
+    final server = store.serverById(webdav.serverId);
+    if (server == null) {
+      snack(tr('這個遠端伺服器已被刪除'));
+      return null;
+    }
+    final password = await store.passwordFor(server.id);
+    return OpenItem(
+      source: webDavUrlForPath(server, webdav.path),
+      title: _historyTitle(identity),
+      identity: identity,
+      httpHeaders: webDavStreamHeaders(server, password),
+    );
+  } catch (e, st) {
+    CrashLog.recordCaught('webdav-history-resolve', e, st);
+    snack(tr('無法讀取已儲存密碼，請重新輸入密碼'));
+    return null;
   }
 }

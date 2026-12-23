@@ -34,7 +34,7 @@ class _ZoomEngine extends PlayerEngine {
   @override
   Stream<String> get errorStream => _str.stream;
   @override
-  Future<void> open(String path) async {}
+  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) async {}
   @override
   Future<void> play() async {}
   @override

@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   fc_native_video_thumbnail
+  flutter_secure_storage_windows
   media_kit_hdr_libs_windows
   permission_handler_windows
   screen_brightness_windows

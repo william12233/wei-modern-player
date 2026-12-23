@@ -477,3 +477,18 @@ extension _SettingsCategories on _SettingsPageState {
           ),
       ];
 }
+
+extension _SettingsRemote on _SettingsPageState {
+  // Remote (WebDAV): master switch + server management. Turning
+  // the switch off removes the remote tab from the navigation
+  // completely; servers/passwords are kept.
+  List<Widget> _remote(SettingsStore s) => [
+        _switchRow(
+          tr('顯示遠端頁面'),
+          s.remoteEnabled,
+          (v) => s.remoteEnabled = v,
+          subtitleText: tr('關閉後底部導航不顯示遠端'),
+        ),
+        const RemoteServerList(),
+      ];
+}

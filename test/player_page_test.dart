@@ -29,7 +29,7 @@ class _HangingOpenEngine extends PlayerEngine {
   @override
   Stream<String> get errorStream => _str.stream;
   @override
-  Future<void> open(String path) => Completer<void>().future;
+  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) => Completer<void>().future;
   @override
   Future<void> play() async {}
   @override
@@ -61,7 +61,7 @@ class _FakeEngine extends _HangingOpenEngine {
   @override
   ValueNotifier<EngineSnapshot> get snapshot => _snap;
   @override
-  Future<void> open(String path) async {}
+  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) async {}
   @override
   Widget buildVideo({required BoxFit fit}) =>
       const SizedBox.expand(key: Key('fakeVideo'));
@@ -81,7 +81,7 @@ class _SeekEngine extends _HangingOpenEngine {
     videoHeight: 720,
   ));
   @override
-  Future<void> open(String path) async {}
+  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) async {}
   @override
   Future<void> seek(Duration position) async => seeks.add(position);
   @override
