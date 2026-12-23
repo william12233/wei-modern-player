@@ -723,20 +723,30 @@ const Map<String, String> enStrings = {
   '連線失敗：{0}': 'Connection failed: {0}',
   '儲存': 'Save',
   '刪除伺服器？': 'Delete server?',
-  '確定刪除「{0}」？儲存的密碼也會刪除。': 'Delete "{0}"? Its stored password will also be deleted.',
+  '確定刪除「{0}」？儲存的密碼也會刪除。':
+      'Delete "{0}"? Its stored password will also be deleted.',
   '名稱不能空白': 'Name cannot be empty',
   '位址不能空白': 'Address cannot be empty',
-  '密碼儲存在系統安全儲存，不會寫入設定備份': 'Passwords are kept in system secure storage and never enter settings backups',
+  '密碼儲存在系統安全儲存，不會寫入設定備份':
+      'Passwords are kept in system secure storage and never enter settings backups',
   '無法儲存密碼，請重試': 'Could not save the password. Please try again.',
-  '無法讀取已儲存密碼，請重新輸入密碼': 'Could not read the stored password. Please enter it again.',
+  '無法讀取已儲存密碼，請重新輸入密碼':
+      'Could not read the stored password. Please enter it again.',
   '還沒有伺服器': 'No servers yet',
-  '新增 WebDAV 伺服器後，就能在這裡瀏覽並串流播放。PikPak 位址是 https://dav.pikpak.com/': 'Add a WebDAV server to browse and stream from here. PikPak\'s address is https://dav.pikpak.com/',
-  '尚未新增伺服器。PikPak 位址是 https://dav.pikpak.com/': 'No servers yet. PikPak\'s address is https://dav.pikpak.com/',
+  '新增 WebDAV 伺服器後，就能在這裡瀏覽並串流播放。PikPak 位址是 https://dav.mypikpak.com/':
+      'Add a WebDAV server to browse and stream from here. PikPak\'s address is https://dav.mypikpak.com/',
+  '尚未新增伺服器。PikPak 位址是 https://dav.mypikpak.com/':
+      'No servers yet. PikPak\'s address is https://dav.mypikpak.com/',
   '這個資料夾沒有可播放的影片': 'No playable videos in this folder',
-  '帳號或密碼錯誤': 'Incorrect username or password',
+  '帳號或密碼錯誤（PikPak 請用 WebDAV 專用帳號密碼，不是登入密碼）':
+      'Incorrect username or password (for PikPak use the dedicated WebDAV credentials, not your login password)',
   '找不到這個資料夾': 'This folder was not found',
   '伺服器回應錯誤（{0}）': 'Server error ({0})',
-  '連不上伺服器，請檢查位址與網路': 'Could not reach the server. Check the address and network.',
-  '位址格式不正確，請輸入 http:// 或 https:// 開頭的 WebDAV 位址': 'Invalid address. Enter a WebDAV address starting with http:// or https://',
+  '連不上伺服器，請檢查位址與網路':
+      'Could not reach the server. Check the address and network.',
+  '位址格式不正確，請輸入 http:// 或 https:// 開頭的 WebDAV 位址':
+      'Invalid address. Enter a WebDAV address starting with http:// or https://',
   '這個遠端伺服器已被刪除': 'This remote server has been deleted',
+  '找不到伺服器位址，請檢查位址是否正確': 'Server address not found. Check the address.',
+  '連線逾時，請檢查網路後再試': 'Connection timed out. Check the network and try again.',
 };

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app/navigation.dart';
 import '../crash_log.dart';
 import '../l10n.dart';
+import '../library/scan.dart' show libraryBatchSize, nextBatchCount;
 import '../open_request.dart';
 import '../player/player_page.dart';
 import '../player/subtitle_sidecar.dart';
@@ -43,10 +44,32 @@ class _RemotePageState extends State<RemotePage> {
   bool _loading = false;
   String? _error;
 
+  // Progressive batch loading: one screenful first, grow on
+  // scroll, reset per folder.
+  final ScrollController _scroll = ScrollController();
+  int _visibleLimit = libraryBatchSize;
+  String _visibleKey = '';
+
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(() {
+      if (!_scroll.hasClients) return;
+      final pos = _scroll.position;
+      if (pos.pixels > pos.maxScrollExtent - 800) {
+        final total = _entries.length;
+        if (_visibleLimit < total) {
+          setState(() => _visibleLimit = nextBatchCount(total, _visibleLimit));
+        }
+      }
+    });
     _loadStore();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _loadStore() async {
@@ -258,7 +281,7 @@ class _RemotePageState extends State<RemotePage> {
                       fontSize: 14, fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
               Text(
-                tr('新增 WebDAV 伺服器後，就能在這裡瀏覽並串流播放。PikPak 位址是 https://dav.pikpak.com/'),
+                tr('新增 WebDAV 伺服器後，就能在這裡瀏覽並串流播放。PikPak 位址是 https://dav.mypikpak.com/'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontSize: 12.5,
@@ -336,42 +359,50 @@ class _RemotePageState extends State<RemotePage> {
             Text(tr('這個資料夾沒有可播放的影片'), style: const TextStyle(fontSize: 13.5)),
       );
     }
+    final key = _path.last.url;
+    if (key != _visibleKey) {
+      _visibleKey = key;
+      _visibleLimit = libraryBatchSize;
+    }
+    final shown = visible.take(_visibleLimit).toList();
     return RefreshIndicator(
       onRefresh: () => _list(_path.last.url),
-      child: ListView(
+      child: ListView.builder(
+        controller: _scroll,
         padding: const EdgeInsets.all(12),
-        children: [
-          for (final entry in visible)
-            Card(
-              key: Key('webdavEntry:${entry.url}'),
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-                minVerticalPadding: 0,
-                leading: Icon(
-                  entry.isDirectory
-                      ? Icons.folder_outlined
-                      : isAudioSource(entry.name)
-                          ? Icons.music_note_outlined
-                          : Icons.movie_outlined,
-                  size: 22,
-                ),
-                title: Text(entry.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13.5)),
-                subtitle: entry.isDirectory || entry.sizeBytes == null
-                    ? null
-                    : Text(_sizeLabel(entry.sizeBytes),
-                        style: const TextStyle(fontSize: 11.5)),
-                trailing: entry.isDirectory
-                    ? const Icon(Icons.chevron_right, size: 18)
-                    : null,
-                onTap: () =>
-                    entry.isDirectory ? _openFolder(entry) : _play(entry),
+        itemCount: shown.length,
+        itemBuilder: (_, i) {
+          final entry = shown[i];
+          return Card(
+            key: Key('webdavEntry:${entry.url}'),
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+              minVerticalPadding: 0,
+              leading: Icon(
+                entry.isDirectory
+                    ? Icons.folder_outlined
+                    : isAudioSource(entry.name)
+                        ? Icons.music_note_outlined
+                        : Icons.movie_outlined,
+                size: 22,
               ),
+              title: Text(entry.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5)),
+              subtitle: entry.isDirectory || entry.sizeBytes == null
+                  ? null
+                  : Text(_sizeLabel(entry.sizeBytes),
+                      style: const TextStyle(fontSize: 11.5)),
+              trailing: entry.isDirectory
+                  ? const Icon(Icons.chevron_right, size: 18)
+                  : null,
+              onTap: () =>
+                  entry.isDirectory ? _openFolder(entry) : _play(entry),
             ),
-        ],
+          );
+        },
       ),
     );
   }

@@ -26,6 +26,7 @@ import '../open_request.dart';
 import '../path_diagnostics.dart';
 import '../perf_tuning.dart';
 import '../playback_error.dart';
+import '../remote/webdav_client.dart' show resolveStreamUrl;
 import 'brightness_control.dart';
 import 'player_engine.dart';
 import 'subtitle_sidecar.dart';

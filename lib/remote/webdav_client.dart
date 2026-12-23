@@ -73,8 +73,8 @@ class WebDavServer {
 }
 
 /// Normalise a user-typed WebDAV address, or null when it is not
-/// an http(s) URL. `dav.pikpak.com` (no scheme) becomes
-/// `https://dav.pikpak.com/`; a bare host gets a trailing slash so
+/// an http(s) URL. `dav.mypikpak.com` (no scheme) becomes
+/// `https://dav.mypikpak.com/`; a bare host gets a trailing slash so
 /// relative resolution treats it as a collection. Embedded
 /// credentials are rejected — they would leak into history/logs;
 /// the account fields exist for that.
@@ -86,12 +86,15 @@ String? normalizeWebDavUrl(String input) {
   if (uri == null) return null;
   if (uri.scheme != 'http' && uri.scheme != 'https') return null;
   if (uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
+  // Earlier builds hinted the wrong PikPak host; correct it so
+  // already-saved servers start working without re-entry.
+  final host = uri.host == 'dav.pikpak.com' ? 'dav.mypikpak.com' : uri.host;
   var path = uri.path;
   if (path.isEmpty) path = '/';
   if (!path.endsWith('/')) path = '$path/';
   return Uri(
     scheme: uri.scheme,
-    host: uri.host,
+    host: host,
     port: uri.hasPort ? uri.port : null,
     path: path,
   ).toString();
@@ -122,7 +125,15 @@ class WebDavEntry {
   bool get isSubtitle => !isDirectory && isSubtitleExtension(extensionOf(name));
 }
 
-enum WebDavErrorKind { auth, notFound, server, network, invalidUrl }
+enum WebDavErrorKind {
+  auth,
+  notFound,
+  server,
+  network,
+  invalidUrl,
+  host,
+  timeout
+}
 
 class WebDavException implements Exception {
   const WebDavException(this.kind, [this.statusCode]);
@@ -132,10 +143,12 @@ class WebDavException implements Exception {
   /// Plain-language message for the UI; never contains the URL,
   /// username or password.
   String get message => switch (kind) {
-        WebDavErrorKind.auth => tr('帳號或密碼錯誤'),
+        WebDavErrorKind.auth => tr('帳號或密碼錯誤（PikPak 請用 WebDAV 專用帳號密碼，不是登入密碼）'),
         WebDavErrorKind.notFound => tr('找不到這個資料夾'),
         WebDavErrorKind.server => trf('伺服器回應錯誤（{0}）', [statusCode ?? '?']),
         WebDavErrorKind.network => tr('連不上伺服器，請檢查位址與網路'),
+        WebDavErrorKind.host => tr('找不到伺服器位址，請檢查位址是否正確'),
+        WebDavErrorKind.timeout => tr('連線逾時，請檢查網路後再試'),
         WebDavErrorKind.invalidUrl =>
           tr('位址格式不正確，請輸入 http:// 或 https:// 開頭的 WebDAV 位址'),
       };
@@ -405,8 +418,80 @@ class WebDavClient {
           .timeout(const Duration(seconds: 20));
     } on WebDavException {
       rethrow;
-    } catch (_) {
-      throw const WebDavException(WebDavErrorKind.network);
+    } catch (e) {
+      throw WebDavException(classifyWebDavNetworkError(e));
     }
   }
+}
+
+/// Classify a transport failure into a specific kind so the UI
+/// can say what actually went wrong (DNS vs timeout vs other).
+WebDavErrorKind classifyWebDavNetworkError(Object error) {
+  final text = '$error';
+  if (text.contains('Failed host lookup') ||
+      text.contains('No address associated') ||
+      text.contains('Name or service not known')) {
+    return WebDavErrorKind.host;
+  }
+  if (text.contains('TimeoutException') || text.contains('timed out')) {
+    return WebDavErrorKind.timeout;
+  }
+  return WebDavErrorKind.network;
+}
+
+/// Resolve a streaming URL through redirects before handing it to
+/// the player. PikPak answers GET with a 302 to a signed CDN URL
+/// on another host; libmpv/ffmpeg forwarding the Authorization
+/// header across that redirect (or not following it with the
+/// header set) breaks playback even though browsing works.
+/// Following the redirect here lets the player open the final
+/// signed URL with no auth header at all. When the server serves
+/// the file directly (200/206), the original URL + headers are
+/// kept. Any failure falls back to the original URL so playback
+/// behaviour never gets worse than before.
+Future<({String url, Map<String, String> headers})> resolveStreamUrl(
+  String url,
+  Map<String, String> headers, {
+  http.Client? client,
+}) async {
+  final ownClient = client == null;
+  final c = client ?? http.Client();
+  try {
+    var current = Uri.parse(url);
+    var currentHeaders = headers;
+    for (var hop = 0; hop < 6; hop++) {
+      final request = http.Request('GET', current)
+        ..followRedirects = false
+        ..headers.addAll(currentHeaders)
+        ..headers['Range'] = 'bytes=0-0';
+      final streamed =
+          await c.send(request).timeout(const Duration(seconds: 15));
+      final status = streamed.statusCode;
+      // Drain nothing: we only needed the headers. Cancelling the
+      // subscription closes the connection without downloading.
+      await streamed.stream.listen((_) {}).cancel();
+      if (status >= 300 && status < 400) {
+        final location = streamed.headers['location'];
+        if (location == null || location.isEmpty) break;
+        final next = current.resolve(location);
+        // Never forward credentials to a different host; the
+        // redirect target is expected to be self-authorising
+        // (signed URL), which is exactly the PikPak shape.
+        if (next.host != current.host) {
+          currentHeaders = const {};
+        }
+        current = next;
+        continue;
+      }
+      if (status == 200 || status == 206) {
+        return (url: current.toString(), headers: currentHeaders);
+      }
+      break;
+    }
+  } catch (_) {
+    // Fall through to the original URL below.
+  } finally {
+    if (ownClient) c.close();
+  }
+  return (url: url, headers: headers);
 }

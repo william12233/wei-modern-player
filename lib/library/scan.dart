@@ -124,5 +124,60 @@ class FolderEntry {
   final List<File> videos;
   final int totalBytes;
   final Map<String, int> sizes;
-  String get name => dir.path.split(Platform.pathSeparator).last;
+  String get name {
+    final parts =
+        dir.path.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).toList();
+    return parts.isEmpty ? dir.path : parts.last;
+  }
+}
+
+/// Windows folder display: the outer level is one entry per
+/// configured scan root, aggregating every video beneath it
+/// (all sublevels), instead of one entry per subfolder. Entries
+/// not under any root keep their own folder entry. Videos are
+/// deduped by path (overlapping roots) and keep scan order;
+/// the caller sorts.
+List<FolderEntry> aggregateFoldersByRoot(
+    List<FolderEntry> entries, List<String> roots) {
+  final byRoot = <String, FolderEntry>{};
+  final loose = <FolderEntry>[];
+  for (final e in entries) {
+    String? root;
+    for (final r in roots) {
+      if (isUnderPath(e.dir.path, r) &&
+          (root == null || r.length > root.length)) {
+        root = r;
+      }
+    }
+    if (root == null) {
+      loose.add(e);
+      continue;
+    }
+    final existing = byRoot[root];
+    if (existing == null) {
+      byRoot[root] = FolderEntry(
+          Directory(root), [...e.videos], e.totalBytes, {...e.sizes});
+    } else {
+      final seen = {for (final v in existing.videos) v.path};
+      existing.videos.addAll(e.videos.where((v) => seen.add(v.path)));
+      existing.sizes.addAll(e.sizes);
+      byRoot[root] = FolderEntry(existing.dir, existing.videos,
+          existing.totalBytes + e.totalBytes, existing.sizes);
+    }
+  }
+  return [...byRoot.values, ...loose];
+}
+
+/// Progressive batch loading: lists render only the first
+/// [current] items (starting around one screenful) and grow by
+/// [batch] as the user scrolls, so thumbnails/metadata are only
+/// requested for items near the viewport, in order, instead of
+/// a huge folder loading everything at once.
+const int libraryBatchSize = 48;
+
+int batchedCount(int total, int current) => total < current ? total : current;
+
+int nextBatchCount(int total, int current, [int batch = libraryBatchSize]) {
+  final next = current + batch;
+  return next > total ? total : next;
 }

@@ -40,7 +40,17 @@ extension _PlayerOpen on _PlayerPageState {
             : tr('Media Foundation（系統）'))
         : 'libmpv';
     try {
-      await _engine.open(_currentPath, httpHeaders: _current.httpHeaders);
+      // Remote streaming: follow redirects (PikPak 302s to a
+      // signed CDN URL) before the engine sees the URL, so the
+      // Authorization header never has to cross hosts.
+      var openPath = _currentPath;
+      var openHeaders = _current.httpHeaders;
+      if (openHeaders.isNotEmpty && openPath.startsWith('http')) {
+        final resolved = await resolveStreamUrl(openPath, openHeaders);
+        openPath = resolved.url;
+        openHeaders = resolved.headers;
+      }
+      await _engine.open(openPath, httpHeaders: openHeaders);
     } catch (e) {
       widget.settings.setStringSilent(
           diagEngineKey,
@@ -288,7 +298,12 @@ extension _PlayerSidecar on _PlayerPageState {
       // set for the video applies to the subtitle fetch too.
       final remoteSubtitle = _current.subtitleSource;
       if (remoteSubtitle != null) {
-        await player.setSubtitleTrack(SubtitleTrack.uri(remoteSubtitle));
+        var subtitleUrl = remoteSubtitle;
+        if (_current.httpHeaders.isNotEmpty && subtitleUrl.startsWith('http')) {
+          subtitleUrl =
+              (await resolveStreamUrl(subtitleUrl, _current.httpHeaders)).url;
+        }
+        await player.setSubtitleTrack(SubtitleTrack.uri(subtitleUrl));
         return;
       }
       final sidecar = await findSidecarSubtitle(

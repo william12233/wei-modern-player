@@ -586,13 +586,15 @@
   "s0585": "Could not save the password. Please try again.",
   "s0586": "Could not read the stored password. Please enter it again.",
   "s0587": "No servers yet",
-  "s0588": "Add a WebDAV server to browse and stream from here. PikPak's address is https://dav.pikpak.com/",
-  "s0589": "No servers yet. PikPak's address is https://dav.pikpak.com/",
+  "s0588": "Add a WebDAV server to browse and stream from here. PikPak's address is https://dav.mypikpak.com/",
+  "s0589": "No servers yet. PikPak's address is https://dav.mypikpak.com/",
   "s0590": "No playable videos in this folder",
-  "s0591": "Incorrect username or password",
+  "s0591": "Incorrect username or password (for PikPak use the dedicated WebDAV credentials, not your login password)",
   "s0592": "This folder was not found",
   "s0593": "Server error ({0})",
   "s0594": "Could not reach the server. Check the address and network.",
   "s0595": "Invalid address. Enter a WebDAV address starting with http:// or https://",
-  "s0596": "This remote server has been deleted"
+  "s0596": "This remote server has been deleted",
+  "s0597": "Server address not found. Check the address.",
+  "s0598": "Connection timed out. Check the network and try again."
 }

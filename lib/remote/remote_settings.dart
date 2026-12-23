@@ -121,7 +121,7 @@ class _RemoteServerListState extends State<RemoteServerList> {
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Text(
-                tr('尚未新增伺服器。PikPak 位址是 https://dav.pikpak.com/'),
+                tr('尚未新增伺服器。PikPak 位址是 https://dav.mypikpak.com/'),
                 style:
                     TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
               ),

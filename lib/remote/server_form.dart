@@ -183,7 +183,7 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
             children: [
               _field(_name, tr('名稱')),
               _field(_url, tr('位址'),
-                  hint: 'https://dav.pikpak.com/',
+                  hint: 'https://dav.mypikpak.com/',
                   keyboardType: TextInputType.url),
               _field(_username, tr('帳號')),
               _field(

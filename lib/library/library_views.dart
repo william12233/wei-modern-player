@@ -28,15 +28,19 @@ extension _LibraryViews on _LibraryPageState {
         ),
       ]);
     }
-    final shown = _query.isEmpty
-        ? _folders
-        : _folders
+    final display = _displayFolders;
+    final shownAll = _query.isEmpty
+        ? display
+        : display
             .where((f) =>
                 _matches(f.name) || f.videos.any((v) => _matches(v.path)))
             .toList();
-    if (shown.isEmpty) {
+    if (shownAll.isEmpty) {
       return Center(child: Text(tr('找不到符合的影片')));
     }
+    final shown = shownAll
+        .take(_batched(shownAll.length, 'folders:$_query:$_layout'))
+        .toList();
     final watched = widget.settings.recentFiles.toSet();
     final showThumb = _field('fieldThumb', true);
     final showSize = _field('fieldSize', true);
@@ -54,6 +58,7 @@ extension _LibraryViews on _LibraryPageState {
         );
     if (_layout == 'grid') {
       return GridView.builder(
+        controller: _scroll,
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 190,
@@ -117,6 +122,7 @@ extension _LibraryViews on _LibraryPageState {
       );
     }
     return ListView.separated(
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       itemCount: shown.length,
       separatorBuilder: (_, __) => const SizedBox(height: libraryRowGap),
@@ -313,9 +319,12 @@ extension _LibraryViews on _LibraryPageState {
     }
 
     final queue = [for (final v in own) v.path];
+    final treeTotal = children.length + own.length;
+    final treeShown = _batched(treeTotal, 'tree:$_treePath:$_layout');
     if (_layout == 'grid') {
-      final items = children.length + own.length;
+      final items = treeShown;
       return GridView.builder(
+        controller: _scroll,
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 190,
@@ -360,8 +369,9 @@ extension _LibraryViews on _LibraryPageState {
       );
     }
     return ListView.separated(
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      itemCount: children.length + own.length,
+      itemCount: treeShown,
       separatorBuilder: (_, __) => const SizedBox(height: libraryRowGap),
       itemBuilder: (_, i) => i < children.length
           ? folderRow(children[i])
@@ -384,8 +394,13 @@ extension _LibraryViews on _LibraryPageState {
       ]);
     }
     final queue = [for (final v in videos) v.path];
+    final shownVideos = videos
+        .take(_batched(
+            videos.length, 'videos:${_openFolder?.path}:$_query:$_layout'))
+        .toList();
     if (_layout == 'grid') {
       return GridView.builder(
+        controller: _scroll,
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 190,
@@ -393,15 +408,16 @@ extension _LibraryViews on _LibraryPageState {
           crossAxisSpacing: 8,
           mainAxisSpacing: 8,
         ),
-        itemCount: videos.length,
-        itemBuilder: (_, i) => _videoGridCard(videos[i], queue),
+        itemCount: shownVideos.length,
+        itemBuilder: (_, i) => _videoGridCard(shownVideos[i], queue),
       );
     }
     return ListView.separated(
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      itemCount: videos.length,
+      itemCount: shownVideos.length,
       separatorBuilder: (_, __) => const SizedBox(height: libraryRowGap),
-      itemBuilder: (_, i) => _videoListCard(videos[i], queue),
+      itemBuilder: (_, i) => _videoListCard(shownVideos[i], queue),
     );
   }
 

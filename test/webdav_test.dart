@@ -13,7 +13,7 @@ import 'package:wei_modern_player/settings_store.dart';
 const _server = WebDavServer(
   id: 'srv1',
   name: 'PikPak',
-  url: 'https://dav.pikpak.com/',
+  url: 'https://dav.mypikpak.com/',
   username: 'user@example.com',
 );
 
@@ -40,9 +40,16 @@ class _FakeVault implements PasswordVault {
 void main() {
   group('normalizeWebDavUrl', () {
     test('bare PikPak host becomes https root', () {
-      expect(normalizeWebDavUrl('dav.pikpak.com'), 'https://dav.pikpak.com/');
-      expect(normalizeWebDavUrl(' https://dav.pikpak.com '),
-          'https://dav.pikpak.com/');
+      expect(
+          normalizeWebDavUrl('dav.mypikpak.com'), 'https://dav.mypikpak.com/');
+      expect(normalizeWebDavUrl(' https://dav.mypikpak.com '),
+          'https://dav.mypikpak.com/');
+    });
+
+    test('legacy wrong PikPak host is corrected', () {
+      expect(normalizeWebDavUrl('dav.pikpak.com'), 'https://dav.mypikpak.com/');
+      expect(normalizeWebDavUrl('https://dav.pikpak.com/'),
+          'https://dav.mypikpak.com/');
     });
 
     test('path gains trailing slash, query/fragment dropped', () {
@@ -79,7 +86,7 @@ void main() {
       <d:resourcetype/></d:prop></d:propstat>
   </d:response>
   <d:response>
-    <d:href>https://dav.pikpak.com/Movies/My%20Movie%202026.zh-TW.srt</d:href>
+    <d:href>https://dav.mypikpak.com/Movies/My%20Movie%202026.zh-TW.srt</d:href>
     <d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat>
   </d:response>
   <d:response>
@@ -91,7 +98,7 @@ void main() {
 
     test('drops self, decodes names, sorts folders first', () {
       final entries =
-          parsePropfind(body, requestUrl: 'https://dav.pikpak.com/');
+          parsePropfind(body, requestUrl: 'https://dav.mypikpak.com/');
       expect(entries.map((e) => e.name), [
         'Movies',
         'A & B.mp4',
@@ -99,7 +106,8 @@ void main() {
         'My Movie 2026.zh-TW.srt',
       ]);
       final movie = entries[2];
-      expect(movie.url, 'https://dav.pikpak.com/Movies/My%20Movie%202026.mkv');
+      expect(
+          movie.url, 'https://dav.mypikpak.com/Movies/My%20Movie%202026.mkv');
       expect(movie.isMedia, isTrue);
       expect(movie.sizeBytes, 1234567);
       expect(movie.modified, DateTime.utc(2026, 12, 24, 3));
@@ -110,7 +118,7 @@ void main() {
     test('subfolder listing drops only itself', () {
       final entries = parsePropfind(
           body.replaceAll('<d:href>/</d:href>', '<d:href>/Movies/</d:href>'),
-          requestUrl: 'https://dav.pikpak.com/Movies/');
+          requestUrl: 'https://dav.mypikpak.com/Movies/');
       expect(entries.where((e) => e.name == 'Movies'), isEmpty);
       expect(entries.length, 3);
     });
@@ -144,12 +152,12 @@ void main() {
 
     test('identity carries no password and round-trips', () {
       final identity = webDavIdentity(
-          'srv1', 'https://dav.pikpak.com/Movies/My%20Movie.mkv');
+          'srv1', 'https://dav.mypikpak.com/Movies/My%20Movie.mkv');
       expect(identity, 'webdav:srv1:/Movies/My%20Movie.mkv');
       final parsed = parseWebDavIdentity(identity)!;
       expect(parsed.serverId, 'srv1');
       expect(webDavUrlForPath(_server, parsed.path),
-          'https://dav.pikpak.com/Movies/My%20Movie.mkv');
+          'https://dav.mypikpak.com/Movies/My%20Movie.mkv');
       expect(parseWebDavIdentity('https://example.com/x.mkv'), isNull);
     });
   });
@@ -252,7 +260,7 @@ void main() {
   group('integration guards', () {
     test('open item headers never serialise', () {
       const item = OpenItem(
-        source: 'https://dav.pikpak.com/a.mkv',
+        source: 'https://dav.mypikpak.com/a.mkv',
         title: 'a.mkv',
         identity: 'webdav:srv1:/a.mkv',
         httpHeaders: {'Authorization': 'Basic c2VjcmV0'},
@@ -276,6 +284,54 @@ void main() {
       expect(settings.remoteEnabled, isTrue);
       settings.remoteEnabled = false;
       expect(settings.remoteEnabled, isFalse);
+    });
+  });
+
+  group('resolveStreamUrl', () {
+    test('follows cross-host redirect, drops auth, keeps signed URL', () async {
+      final seenAuth = <String?>[];
+      final client = MockClient((request) async {
+        seenAuth.add(request.headers['Authorization']);
+        if (request.url.host == 'dav.mypikpak.com') {
+          return http.Response('', 302, headers: {
+            'location':
+                'https://dl-1.mypikpak.com/download/?fid=abc&expire=999',
+          });
+        }
+        return http.Response('', 206);
+      });
+      final resolved = await resolveStreamUrl(
+        'https://dav.mypikpak.com/Movies/a.mkv',
+        {'Authorization': 'Basic xyz'},
+        client: client,
+      );
+      expect(resolved.url,
+          'https://dl-1.mypikpak.com/download/?fid=abc&expire=999');
+      expect(resolved.headers, isEmpty);
+      expect(seenAuth, ['Basic xyz', null]);
+    });
+
+    test('direct 206 keeps original URL and headers', () async {
+      final client = MockClient((_) async => http.Response('', 206));
+      final resolved = await resolveStreamUrl(
+        'https://nas.local/dav/a.mkv',
+        {'Authorization': 'Basic xyz'},
+        client: client,
+      );
+      expect(resolved.url, 'https://nas.local/dav/a.mkv');
+      expect(resolved.headers, {'Authorization': 'Basic xyz'});
+    });
+
+    test('failure falls back to original URL and headers', () async {
+      final client =
+          MockClient((_) async => throw http.ClientException('down'));
+      final resolved = await resolveStreamUrl(
+        'https://dav.mypikpak.com/a.mkv',
+        {'Authorization': 'Basic xyz'},
+        client: client,
+      );
+      expect(resolved.url, 'https://dav.mypikpak.com/a.mkv');
+      expect(resolved.headers, {'Authorization': 'Basic xyz'});
     });
   });
 }

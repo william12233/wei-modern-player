@@ -1071,7 +1071,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
         'webdavServers',
-        '[{"id":"srv1","name":"PikPak","url":"https://dav.pikpak.com/",'
+        '[{"id":"srv1","name":"PikPak","url":"https://dav.mypikpak.com/",'
             '"username":"user@example.com"}]');
     final store = WebDavStore(prefs, vault: _FakeVault());
     final key = await _pumpPage(

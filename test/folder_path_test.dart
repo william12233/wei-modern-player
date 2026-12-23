@@ -80,4 +80,51 @@ void main() {
       expect(treeParentPath('/storage/emulated/0/Download', roots), isNull);
     });
   });
+
+  group('aggregateFoldersByRoot', () {
+    FolderEntry entry(String dir, List<String> videos) => FolderEntry(
+        Directory(dir),
+        [for (final v in videos) File(v)],
+        videos.length * 100,
+        {for (final v in videos) v: 100});
+
+    test('root aggregates all sublevels, dedupes overlap', () {
+      final out = aggregateFoldersByRoot([
+        entry('/media/root', ['/media/root/a.mkv']),
+        entry('/media/root/sub', ['/media/root/sub/b.mkv']),
+        entry('/media/root/sub/deep', ['/media/root/sub/deep/c.mkv']),
+        entry('/media/root/sub', ['/media/root/sub/b.mkv']),
+        entry('/elsewhere', ['/elsewhere/d.mkv']),
+      ], [
+        '/media/root'
+      ]);
+      expect(out.length, 2);
+      final root = out.firstWhere((e) => e.dir.path == '/media/root');
+      expect(root.videos.map((v) => v.path), [
+        '/media/root/a.mkv',
+        '/media/root/sub/b.mkv',
+        '/media/root/sub/deep/c.mkv',
+      ]);
+      expect(root.name, 'root');
+    });
+
+    test('longest matching root wins', () {
+      final out = aggregateFoldersByRoot([
+        entry('/media/root/inner/sub', ['/media/root/inner/sub/a.mkv']),
+      ], [
+        '/media/root',
+        '/media/root/inner'
+      ]);
+      expect(out.single.dir.path, '/media/root/inner');
+    });
+  });
+
+  group('batch loading', () {
+    test('counts grow by batch and cap at total', () {
+      expect(batchedCount(1000, libraryBatchSize), libraryBatchSize);
+      expect(batchedCount(10, libraryBatchSize), 10);
+      expect(nextBatchCount(1000, libraryBatchSize), libraryBatchSize * 2);
+      expect(nextBatchCount(60, libraryBatchSize), 60);
+    });
+  });
 }

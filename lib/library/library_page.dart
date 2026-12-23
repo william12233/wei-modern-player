@@ -62,13 +62,45 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// The scanned entry for the open folder, matched by path so a
   /// rescan (delete, pull-refresh) keeps showing the same folder.
+  /// Folder-mode outer entries. On Windows these are the
+  /// configured roots aggregating all videos beneath them;
+  /// elsewhere one entry per folder holding media.
+  List<FolderEntry> get _displayFolders => Platform.isWindows
+      ? aggregateFoldersByRoot(_folders, _scanRoots)
+      : _folders;
+
   FolderEntry? get _openFolderEntry {
     final open = _openFolder;
     if (open == null) return null;
+    for (final f in _displayFolders) {
+      if (sameFolderPath(f.dir.path, open.path)) return f;
+    }
     for (final f in _folders) {
       if (sameFolderPath(f.dir.path, open.path)) return f;
     }
     return null;
+  }
+
+  // Progressive batch loading (see scan.dart): render one
+  // screenful first, grow as the user scrolls.
+  final ScrollController _scroll = ScrollController();
+  int _visibleLimit = libraryBatchSize;
+  String _visibleKey = '';
+  int _visibleTotal = 0;
+
+  int _batched(int total, String key) {
+    if (key != _visibleKey) {
+      _visibleKey = key;
+      _visibleLimit = libraryBatchSize;
+    }
+    _visibleTotal = total;
+    return batchedCount(total, _visibleLimit);
+  }
+
+  void _growBatch() {
+    if (!mounted || _visibleLimit >= _visibleTotal) return;
+    setState(
+        () => _visibleLimit = nextBatchCount(_visibleTotal, _visibleLimit));
   }
 
   /// Per-directory listing cache for incremental scans: a folder
@@ -117,7 +149,18 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(() {
+      if (!_scroll.hasClients) return;
+      final pos = _scroll.position;
+      if (pos.pixels > pos.maxScrollExtent - 800) _growBatch();
+    });
     _scan();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   @override
