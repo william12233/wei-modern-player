@@ -35,6 +35,24 @@ class UpdateInfo {
   final String fileName;
 }
 
+/// Bullet lines from a GitHub release body, for the update
+/// dialog's scrollable list. Headings, blank lines and markdown
+/// decoration are dropped; plain non-empty lines (old releases
+/// without bullets) are kept as items so nothing is hidden.
+List<String> parseReleaseNotes(String body) {
+  final items = <String>[];
+  for (final raw in body.split('\n')) {
+    var line = raw.trim();
+    if (line.isEmpty || line.startsWith('#')) continue;
+    if (line.startsWith('- ') || line.startsWith('* ')) {
+      line = line.substring(2).trim();
+    }
+    line = line.replaceAll('**', '').replaceAll('`', '');
+    if (line.isNotEmpty) items.add(line);
+  }
+  return items;
+}
+
 class UpdateService {
   static const _repo = 'william12233/wei-modern-player';
 

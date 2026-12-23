@@ -2,6 +2,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wei_modern_player/update_service.dart';
 
 void main() {
+  group('release notes bullets for update dialog', () {
+    test('bullets kept, headings and decoration dropped', () {
+      expect(
+        parseReleaseNotes('## 0.1.4\n\n- 修正**黑邊**\n- 新增 `逐幀`\n\n'),
+        ['修正黑邊', '新增 逐幀'],
+      );
+    });
+    test('plain lines from old releases are not hidden', () {
+      expect(parseReleaseNotes('舊版說明一行\n第二行'), ['舊版說明一行', '第二行']);
+    });
+    test('empty body gives empty list', () {
+      expect(parseReleaseNotes(''), isEmpty);
+      expect(parseReleaseNotes('\n\n'), isEmpty);
+    });
+  });
+
   test('same stable version is not an update (no loop)', () {
     expect(UpdateService.isNewer('0.1.0', '0.1.0', 36), isFalse);
   });

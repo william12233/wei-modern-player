@@ -36,6 +36,11 @@ const double settingsCardRadius = 14;
 const double settingsRowInset = 6;
 const double settingsInnerRadius = settingsCardRadius - settingsRowInset;
 
+/// About-page action rows （還原預設設定 / 診斷資訊 / 檢查更新）
+/// share one header height; ListTile and ExpansionTile defaults
+/// differed and the three cards looked uneven (2026-12-23).
+const double aboutRowHeight = 42; // + 6+6 tile padding = 54 total
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Never show a blank white screen: surface build errors visibly.
@@ -977,11 +982,39 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   StreamSubscription<List<OpenItem>>? _openSub;
 
+  /// Launch update check runs once per process, library launches
+  /// only: an external-open player-only session must never get an
+  /// update popup over the video.
+  static bool _launchUpdateChecked = false;
+  Timer? _launchUpdateTimer;
+
   bool get _playerOnly => widget.initialItems.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
+    if (!_playerOnly && !_launchUpdateChecked) {
+      _launchUpdateChecked = true;
+      // Silent check on every app open (per update channel):
+      // popup only when a newer build exists, no dialog and no
+      // error surface when up to date or offline. Delayed past
+      // first frame so library rendering/scanning wins startup.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _launchUpdateTimer =
+            Timer(const Duration(seconds: 2), () async {
+          try {
+            final update =
+                await UpdateService.check(widget.settings.updateChannel);
+            if (!mounted || update == null || PlayerActivity.isActive) {
+              return;
+            }
+            await showUpdateDialog(context, widget.settings, known: update);
+          } catch (_) {
+            // Silent: manual check in Settings still reports.
+          }
+        });
+      });
+    }
     // Hot requests forwarded to this (library) session: play in a
     // pushed player page; back returns to the library. When a
     // player page is already open it swaps the file itself, and a
@@ -1001,6 +1034,11 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    if (_launchUpdateTimer?.isActive ?? false) {
+      // Disposed before the check ran: let the next shell retry.
+      _launchUpdateChecked = false;
+    }
+    _launchUpdateTimer?.cancel();
     _openSub?.cancel();
     super.dispose();
   }
@@ -1095,6 +1133,221 @@ class _HomeShellState extends State<HomeShell> {
         }
       },
       child: shell,
+    );
+  }
+}
+
+/// Update dialog geometry: one frame, buttons share one height
+/// and split the width evenly, button radius concentric with
+/// the 16dp dialog radius (16 - 6 inset = 10).
+const double updateDialogButtonHeight = 40;
+const double updateDialogButtonRadius = 10;
+
+/// Shows the update popup. With [known] (auto check already
+/// found a build) it opens straight on the version + change
+/// list; without it, it checks first with live status. Never
+/// auto-downloads: the user confirms on the button.
+Future<void> showUpdateDialog(BuildContext context, SettingsStore settings,
+    {UpdateInfo? known}) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => UpdateDialog(settings: settings, known: known),
+  );
+}
+
+/// Popup update window (never the bottom notification bar):
+/// simple version title, scrollable bullet list of the release
+/// notes in the middle, equal-size 關閉 / 下載更新 buttons.
+class UpdateDialog extends StatefulWidget {
+  const UpdateDialog({super.key, required this.settings, this.known});
+
+  final SettingsStore settings;
+
+  /// Update already found by the silent launch check.
+  final UpdateInfo? known;
+
+  @override
+  State<UpdateDialog> createState() => _UpdateDialogState();
+}
+
+enum _UpdatePhase { checking, confirm, latest, downloading, done, failed }
+
+class _UpdateDialogState extends State<UpdateDialog> {
+  _UpdatePhase _phase = _UpdatePhase.checking;
+  UpdateInfo? _update;
+  double? _progress;
+
+  @override
+  void initState() {
+    super.initState();
+    _update = widget.known;
+    if (_update != null) {
+      _phase = _UpdatePhase.confirm;
+    } else {
+      _check();
+    }
+  }
+
+  Future<void> _check() async {
+    try {
+      final update = await UpdateService.check(widget.settings.updateChannel);
+      if (!mounted) return;
+      setState(() {
+        _update = update;
+        _phase =
+            update == null ? _UpdatePhase.latest : _UpdatePhase.confirm;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _phase = _UpdatePhase.failed);
+    }
+  }
+
+  Future<void> _download() async {
+    final update = _update;
+    if (update == null) return;
+    setState(() {
+      _phase = _UpdatePhase.downloading;
+      _progress = 0;
+    });
+    try {
+      await UpdateService.downloadAndInstall(update, onProgress: (p) {
+        if (mounted) setState(() => _progress = p);
+      });
+      if (mounted) {
+        setState(() {
+          _phase = _UpdatePhase.done;
+          _progress = 1;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _phase = _UpdatePhase.failed);
+    }
+  }
+
+  String get _title => switch (_phase) {
+        _UpdatePhase.confirm =>
+          '新版本 ${_update!.version}${_update!.isPreview ? '（預覽版）' : ''}',
+        _UpdatePhase.downloading => '下載更新 ${_update!.version}',
+        _ => '更新',
+      };
+
+  Widget _body() {
+    switch (_phase) {
+      case _UpdatePhase.checking:
+        return const Row(children: [
+          SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 12),
+          Text('檢查更新中…'),
+        ]);
+      case _UpdatePhase.latest:
+        return const Text('已是最新版本');
+      case _UpdatePhase.failed:
+        return const Text('更新失敗，請稍後再試');
+      case _UpdatePhase.downloading:
+        final p = _progress ?? 0;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('下載中… ${(p * 100).round()}%'),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: p),
+          ],
+        );
+      case _UpdatePhase.done:
+        return const Text('下載完成，正在開啟安裝程式…');
+      case _UpdatePhase.confirm:
+        final notes = parseReleaseNotes(_update!.notes);
+        // Scrollable change list: long notes scroll inside the
+        // dialog instead of stretching it off screen.
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 320),
+          child: SingleChildScrollView(
+            key: const Key('updateNotesScroll'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (notes.isEmpty) const Text('（無更新說明）'),
+                for (final note in notes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('•  '),
+                        Expanded(
+                            child: Text(note,
+                                style: const TextStyle(
+                                    fontSize: 13.5, height: 1.4))),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+    }
+  }
+
+  Widget _button(String label, VoidCallback? onPressed,
+      {bool filled = false, required Key key}) {
+    final style = ButtonStyle(
+      minimumSize:
+          const WidgetStatePropertyAll(Size(0, updateDialogButtonHeight)),
+      maximumSize:
+          const WidgetStatePropertyAll(Size(double.infinity, updateDialogButtonHeight)),
+      shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(updateDialogButtonRadius))),
+      textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+    );
+    return SizedBox(
+      height: updateDialogButtonHeight,
+      child: filled
+          ? FilledButton(
+              key: key, style: style, onPressed: onPressed, child: Text(label))
+          : OutlinedButton(
+              key: key, style: style, onPressed: onPressed, child: Text(label)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final downloading = _phase == _UpdatePhase.downloading;
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      title: Text(_title),
+      content: SizedBox(
+        width: 420,
+        child: _body(),
+      ),
+      actions: [
+        Row(
+          children: [
+            Expanded(
+              child: _button(
+                '關閉',
+                downloading ? null : () => Navigator.pop(context),
+                key: const Key('updateCloseButton'),
+              ),
+            ),
+            if (_phase == _UpdatePhase.confirm) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: _button('下載更新', _download,
+                    filled: true, key: const Key('updateDownloadButton')),
+              ),
+            ],
+          ],
+        ),
+      ],
     );
   }
 }
@@ -3782,12 +4035,14 @@ class _SettingsPageState extends State<SettingsPage> {
               onSelectionChanged: (v) => s.updateChannel = v.first,
             )),
         Card(
+          key: const Key('aboutRow-restore'),
           margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
             contentPadding: const EdgeInsets.fromLTRB(
                 14, settingsRowInset, settingsRowInset, settingsRowInset),
             minVerticalPadding: 0,
-            title: const Text('還原預設設定'),
+            minTileHeight: aboutRowHeight,
+            title: const Text('還原預設設定', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             trailing: const Icon(Icons.restart_alt, size: 20),
             onTap: () async {
               final ok = await showDialog<bool>(
@@ -3810,13 +4065,17 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         Card(
+          key: const Key('aboutRow-diagnostics'),
           margin: const EdgeInsets.only(bottom: 8),
           child: ExpansionTile(
+            tilePadding: const EdgeInsets.fromLTRB(
+                14, settingsRowInset, settingsRowInset, settingsRowInset),
+            minTileHeight: aboutRowHeight,
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             collapsedShape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: const Text('診斷資訊'),
+            title: const Text('診斷資訊', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             children: [
               ListTile(
                 subtitle: Text(
@@ -3875,11 +4134,14 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         Card(
+          key: const Key('aboutRow-checkUpdate'),
+          margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
             contentPadding: const EdgeInsets.fromLTRB(
                 14, settingsRowInset, settingsRowInset, settingsRowInset),
             minVerticalPadding: 0,
-            title: const Text('檢查更新'),
+            minTileHeight: aboutRowHeight,
+            title: const Text('檢查更新', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             trailing: const Icon(Icons.system_update_outlined, size: 20),
             onTap: () => _checkUpdate(s),
           ),
@@ -3899,99 +4161,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: Text(ok ? '已註冊，右鍵「開啟方式」或「預設應用程式」可選 WMP' : '註冊失敗，請重試')));
   }
 
-  Future<void> _checkUpdate(SettingsStore s) async {
-    // Popup dialog with live status, never the bottom notification bar.
-    final status = ValueNotifier<String>('檢查更新中…');
-    final progress = ValueNotifier<double?>(null);
-    final pending = ValueNotifier<UpdateInfo?>(null);
-    Completer<bool>? confirm;
-    var dialogOpen = true;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('更新'),
-        content: ValueListenableBuilder<String>(
-          valueListenable: status,
-          builder: (_, text, __) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(text,
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                      height: 1.3)),
-              const SizedBox(height: 14),
-              ValueListenableBuilder<double?>(
-                valueListenable: progress,
-                builder: (_, p, __) => LinearProgressIndicator(value: p),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          ValueListenableBuilder<UpdateInfo?>(
-            valueListenable: pending,
-            builder: (_, update, __) => update == null
-                ? const SizedBox.shrink()
-                : FilledButton(
-                    onPressed: () {
-                      pending.value = null;
-                      confirm?.complete(true);
-                    },
-                    child: const Text('下載更新'),
-                  ),
-          ),
-          ValueListenableBuilder<double?>(
-            valueListenable: progress,
-            builder: (_, p, __) => TextButton(
-              onPressed: p == null || p >= 1
-                  ? () {
-                      dialogOpen = false;
-                      final c = confirm;
-                      if (c != null && !c.isCompleted) c.complete(false);
-                      Navigator.pop(dialogContext);
-                    }
-                  : null,
-              child: const Text('關閉'),
-            ),
-          ),
-        ],
-      ),
-    );
-    try {
-      final update = await UpdateService.check(s.updateChannel);
-      if (!mounted || !dialogOpen) return;
-      if (update == null) {
-        status.value = '已是最新版本';
-        progress.value = 1;
-        return;
-      }
-      // Confirm first: show version and release notes, never auto-download.
-      final notes = update.notes.trim();
-      status.value = '有新版本 ${update.version}'
-          '${update.isPreview ? '（預覽版）' : ''}'
-          '${notes.isEmpty ? '' : '\n\n${notes.length > 300 ? notes.substring(0, 300) : notes}'}';
-      progress.value = 1;
-      final completer = Completer<bool>();
-      confirm = completer;
-      pending.value = update;
-      final ok = await completer.future;
-      if (!ok || !mounted || !dialogOpen) return;
-      status.value = '下載中… 0%';
-      progress.value = 0;
-      await UpdateService.downloadAndInstall(update, onProgress: (p) {
-        progress.value = p;
-        status.value = '下載中… ${(p * 100).round()}%';
-      });
-      status.value = '下載完成，正在開啟安裝程式…';
-      progress.value = 1;
-    } catch (e) {
-      status.value = '更新失敗，請稍後再試';
-      progress.value = 0;
-    }
-  }
+  Future<void> _checkUpdate(SettingsStore s) => showUpdateDialog(context, s);
 
   Widget _row(String title, Widget control) {
     return Card(

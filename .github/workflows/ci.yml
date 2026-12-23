@@ -23,6 +23,8 @@ jobs:
           bash tool/ui_self_check.sh --prepare
       - run: flutter analyze
       - run: flutter test
+      - name: Release-notes extractor tests
+        run: cd tool && python3 -m unittest test_release_notes
       - name: Upload UI self-check contact sheet
         if: always()
         uses: actions/upload-artifact@v4

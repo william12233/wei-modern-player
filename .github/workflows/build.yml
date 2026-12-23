@@ -105,6 +105,11 @@ jobs:
           echo "build_number=$BUILD" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      # Every release ships a written change list: CHANGELOG.md
+      # must have a bullet section for this exact version before
+      # packaging starts (fail fast, never a bare version number).
+      - name: Require changelog bullets for this version
+        run: python3 tool/release_notes.py "${{ steps.v.outputs.version }}"
 
   check:
     runs-on: ubuntu-latest
@@ -244,6 +249,14 @@ jobs:
     needs: [meta, android, windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      # Release notes = the CHANGELOG.md bullet section for this
+      # version (validated in meta). The in-app update dialog
+      # renders the same bullets in a scrollable list.
+      - name: Extract release notes from CHANGELOG.md
+        run: >
+          python3 tool/release_notes.py
+          "${{ needs.meta.outputs.version }}" > release-notes.md
       # Only the installers go into the release. The ui-self-check
       # screenshots stay as a run artifact, not release attachments.
       - uses: actions/download-artifact@v4
@@ -257,7 +270,7 @@ jobs:
           tag_name: ${{ needs.meta.outputs.tag }}
           name: WMP ${{ needs.meta.outputs.version }}
           prerelease: ${{ needs.meta.outputs.prerelease }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: |
             dist/*.apk
             dist/*-setup.exe

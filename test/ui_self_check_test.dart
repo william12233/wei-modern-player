@@ -36,6 +36,7 @@ import 'package:wei_modern_player/main.dart';
 import 'package:wei_modern_player/player_engine.dart';
 import 'package:wei_modern_player/player_page.dart';
 import 'package:wei_modern_player/settings_store.dart';
+import 'package:wei_modern_player/update_service.dart';
 
 const _phone = Size(390, 844);
 
@@ -431,6 +432,12 @@ ThemeData _testTheme() {
       style: base.filledButtonTheme.style?.copyWith(
         textStyle: const WidgetStatePropertyAll(TextStyle(
             fontSize: 13, fontWeight: FontWeight.w600, fontFamily: cjk)),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: base.outlinedButtonTheme.style?.copyWith(
+        textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontSize: 13, fontWeight: FontWeight.w600, fontFamily: cjk)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -987,6 +994,55 @@ void main() {
     }
   });
 
+  testWidgets('update dialog: version, scrollable notes, equal buttons',
+      (tester) async {
+    final settings = await _settings();
+    final notes = [for (var i = 1; i <= 30; i++) '- 更新項目 $i'].join('\n');
+    final key = await _pumpPage(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: FilledButton(
+              onPressed: () => showUpdateDialog(context, settings,
+                  known: UpdateInfo(
+                    version: '0.1.4',
+                    isPreview: false,
+                    notes: notes,
+                    downloadUrl: 'https://example.invalid/WMP.apk',
+                    fileName: 'WMP.apk',
+                  )),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('新版本 0.1.4'), findsOneWidget);
+    expect(find.byKey(const Key('updateNotesScroll')), findsOneWidget);
+    expect(find.text('更新項目 1'), findsOneWidget);
+    // Long notes scroll inside the dialog, dialog stays on screen.
+    final scroll = tester.getRect(find.byKey(const Key('updateNotesScroll')));
+    expect(scroll.height, lessThanOrEqualTo(320));
+    await tester.drag(
+        find.byKey(const Key('updateNotesScroll')), const Offset(0, -600));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('更新項目 30'), findsOneWidget);
+    // 關閉 / 下載更新: same height, same width, one row.
+    final close = tester.getRect(find.byKey(const Key('updateCloseButton')));
+    final download =
+        tester.getRect(find.byKey(const Key('updateDownloadButton')));
+    expect(close.height, updateDialogButtonHeight);
+    expect(download.height, close.height);
+    expect(download.width, closeTo(close.width, 0.5));
+    expect(download.top, close.top);
+    expect(download.left - close.right, closeTo(8, 0.5));
+    _sweep(tester, 'update-dialog');
+    await _capture(tester, '15-update-dialog', key);
+  });
+
   for (final (index, category) in [
     (6, '外觀'),
     (7, '解碼與畫質'),
@@ -1002,6 +1058,22 @@ void main() {
       await tester.tap(find.text(category).first);
       await tester.pump(const Duration(milliseconds: 400));
       await _settleIo(tester);
+      if (category == '關於') {
+        // 還原預設設定 / 診斷資訊 / 檢查更新: one header height
+        // (card rect includes the 8dp bottom margin).
+        final heights = [
+          for (final k in [
+            'aboutRow-restore',
+            'aboutRow-diagnostics',
+            'aboutRow-checkUpdate',
+          ])
+            tester.getRect(find.byKey(Key(k))).height - 8,
+        ];
+        for (final h in heights) {
+          expect(h, closeTo(aboutRowHeight + settingsRowInset * 2, 0.5),
+              reason: 'about rows heights $heights must match');
+        }
+      }
       _sweep(tester, 'settings-$category');
       await _capture(tester,
           '${index.toString().padLeft(2, '0')}-settings-$category', key);
