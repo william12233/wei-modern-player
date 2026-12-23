@@ -979,7 +979,8 @@ void main() {
       expect(rects[i].top, rects.first.top,
           reason: 'caption buttons share one top edge');
       if (i > 0) {
-        // Boxes must not touch/overlap: a clear gap between them.
+        // Boxes must not touch/overlap, but stay close: 3dp gap.
+        expect(WindowCaptionButtons.gap, 3);
         expect(rects[i].left - rects[i - 1].right,
             WindowCaptionButtons.gap);
       }

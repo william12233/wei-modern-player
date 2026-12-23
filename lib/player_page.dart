@@ -81,7 +81,7 @@ class WindowCaptionButtons extends StatelessWidget {
 
   static const double buttonWidth = 40;
   static const double buttonHeight = 30;
-  static const double gap = 6;
+  static const double gap = 3;
 
   Widget _button(IconData icon, String label, VoidCallback onTap,
       {bool danger = false}) {
