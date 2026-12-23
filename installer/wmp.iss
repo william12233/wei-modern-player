@@ -36,8 +36,16 @@ ChangesAssociations=yes
 Name: "chinesetraditional"; MessagesFile: "ChineseTraditional.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+chinesetraditional.DesktopIcon=建立桌面捷徑
+chinesetraditional.Shortcuts=捷徑：
+chinesetraditional.LaunchApp=啟動 WMP
+english.DesktopIcon=Create a desktop shortcut
+english.Shortcuts=Shortcuts:
+english.LaunchApp=Launch WMP
+
 [Tasks]
-Name: "desktopicon"; Description: "建立桌面捷徑"; GroupDescription: "捷徑："
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"
 
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -285,4 +293,4 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "WMP"; ValueData: "Software\WMP\Capabilities"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "啟動 WMP"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent

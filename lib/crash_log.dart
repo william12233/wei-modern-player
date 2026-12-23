@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'l10n.dart';
 
 /// Crash/error log persisted across restarts, exportable from
 /// Settings > About > 診斷資訊.
@@ -73,8 +74,34 @@ class CrashLog {
     }
   }
 
-  static void record(String kind, Object error, [StackTrace? stack]) =>
-      _append(formatEntry(kind, error, stack));
+  static String? _lastRecordKey;
+  static DateTime? _lastRecordAt;
+  static int _suppressed = 0;
+
+  /// Record an error. Identical repeats within 10 seconds are
+  /// collapsed (best-effort fallbacks in loops must not flood the
+  /// log); the suppressed count is noted on the next entry.
+  static void record(String kind, Object error, [StackTrace? stack]) {
+    final key = '$kind|${scrubPaths('$error')}';
+    final now = DateTime.now();
+    if (key == _lastRecordKey &&
+        _lastRecordAt != null &&
+        now.difference(_lastRecordAt!) < const Duration(seconds: 10)) {
+      _suppressed++;
+      return;
+    }
+    _lastRecordKey = key;
+    _lastRecordAt = now;
+    final note =
+        _suppressed > 0 ? ' (previous error repeated $_suppressed times)' : '';
+    _suppressed = 0;
+    _append('${formatEntry(kind, error, stack)}$note');
+  }
+
+  /// A caught, handled error: behaviour continues with the
+  /// fallback, but the failure is on record instead of silent.
+  static void recordCaught(String context, Object error, [StackTrace? stack]) =>
+      record('caught:$context', error, stack);
 
   /// Last-action marker, flushed synchronously so a native crash
   /// right after still leaves it on disk. No file names, ever.
@@ -129,7 +156,7 @@ class CrashLog {
   /// plus the persisted log (or an explicit empty marker).
   static Future<String> exportText(String diagnosticsHeader) async {
     final log = await readAll();
-    return '$diagnosticsHeader\n--- 崩潰/錯誤日誌 ---\n'
-        '${log.trim().isEmpty ? '（無紀錄）' : log.trim()}';
+    return trf('{0}\n--- 崩潰/錯誤日誌 ---\n', [diagnosticsHeader]) +
+        '${log.trim().isEmpty ? tr('（無紀錄）') : log.trim()}';
   }
 }

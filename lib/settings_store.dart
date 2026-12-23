@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'l10n.dart';
 
 enum AppTheme { graphite, blackGold }
 
@@ -37,9 +38,9 @@ RendererMode defaultRendererMode({required bool isWindows}) =>
 
 /// Display name of the native engine on each platform.
 String nativeEngineLabel({required bool isAndroid, required bool isWindows}) {
-  if (isAndroid) return 'ExoPlayer（系統）';
-  if (isWindows) return 'Media Foundation（系統）';
-  return '系統播放器';
+  if (isAndroid) return tr('ExoPlayer（系統）');
+  if (isWindows) return tr('Media Foundation（系統）');
+  return tr('系統播放器');
 }
 
 /// Settings keys that only libmpv can honour. When the native engine
@@ -89,20 +90,21 @@ enum PlayerDisplayItem {
   queue('播放佇列', false),
   frameStep('逐幀', true);
 
-  const PlayerDisplayItem(this.label, this.defaultOn);
-  final String label;
+  const PlayerDisplayItem(this.labelSource, this.defaultOn);
+  final String labelSource;
+  String get label => tr(labelSource);
   final bool defaultOn;
   String get prefKey => 'showPlayer_$name';
 }
 
 /// Fixed player elements, shown in settings as locked rows.
-const List<String> fixedPlayerDisplayLabels = [
-  '影片名字',
-  '進度條',
-  '播放 / 暫停',
-  '上一部 / 下一部',
-  '全螢幕',
-];
+List<String> get fixedPlayerDisplayLabels => [
+      tr('影片名字'),
+      tr('進度條'),
+      tr('播放 / 暫停'),
+      tr('上一部 / 下一部'),
+      tr('全螢幕'),
+    ];
 
 class SettingsStore extends ChangeNotifier {
   SettingsStore(this._prefs);
@@ -137,6 +139,16 @@ class SettingsStore extends ChangeNotifier {
       }
     }
     return SettingsStore(prefs);
+  }
+
+  /// UI language. Default Traditional Chinese; [AppLanguage.system]
+  /// follows the device locale.
+  AppLanguage get language => _enumByName(
+      AppLanguage.values, _prefs.getString('language'), AppLanguage.zhTw);
+  set language(AppLanguage v) {
+    _prefs.setString('language', v.name);
+    L10n.setLanguage(v);
+    notifyListeners();
   }
 
   AppTheme get theme => _enumByName(

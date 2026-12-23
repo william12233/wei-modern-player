@@ -127,6 +127,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk python3-fonttools
           bash tool/ui_self_check.sh --prepare
+      - name: l10n hard-coded string check
+        run: python3 tool/check_l10n.py
       - run: flutter analyze
       - run: flutter test
       - name: Upload UI self-check contact sheet

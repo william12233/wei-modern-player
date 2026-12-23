@@ -7,6 +7,8 @@ import 'dart:ui' as ui;
 
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
+import 'crash_log.dart';
+import 'l10n.dart';
 
 /// Video-fingerprint duplicate detection (Windows library tool).
 ///
@@ -896,10 +898,12 @@ class FingerprintHistory {
       try {
         final file = await _file();
         await file.rename('${file.path}.bak');
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('duplicate_check.dart:899', e, st);
+      }
       return (
         history: FingerprintHistory(),
-        error: '之前的指紋紀錄讀取失敗，已備份為 .bak 並重新開始',
+        error: tr('之前的指紋紀錄讀取失敗，已備份為 .bak 並重新開始'),
       );
     }
   }
@@ -945,7 +949,9 @@ class FingerprintScanner {
           await platform
               .setProperty(k, v)
               .timeout(const Duration(milliseconds: 800));
-        } catch (_) {}
+        } catch (e, st) {
+          CrashLog.recordCaught('duplicate_check.dart:948', e, st);
+        }
       }
 
       await opt('ao', 'null');
@@ -978,10 +984,13 @@ class FingerprintScanner {
       await opt('vf',
           'lavfi=[scale=$scaleSize:$scaleSize:force_original_aspect_ratio=decrease]');
       return (player: player, platform: platform, duration: duration);
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('duplicate_check.dart:981', e, st);
       try {
         await player?.dispose().timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('duplicate_check.dart:984', e, st);
+      }
       return null;
     }
   }
@@ -993,11 +1002,14 @@ class FingerprintScanner {
   }) async {
     final file = File(path);
     final stat = await file.stat();
-    final quick = await quickFileHash(path, stat.size).catchError((_) => '');
+    final quick = await quickFileHash(path, stat.size).catchError((e, st) {
+      CrashLog.recordCaught('duplicate_check.dart:996', e, st);
+      return '';
+    });
     final opened = await _open(path, isCancelled);
     if (opened == null) {
       return FingerprintScanOutcome(
-          error: isCancelled() ? 'cancelled' : '讀不到影片或播放核心不支援擷取');
+          error: isCancelled() ? 'cancelled' : tr('讀不到影片或播放核心不支援擷取'));
     }
     final player = opened.player;
     try {
@@ -1048,18 +1060,20 @@ class FingerprintScanner {
         samples: samples,
       );
       if (samples.isEmpty && quick.isEmpty) {
-        return const FingerprintScanOutcome(error: '無法擷取畫面指紋');
+        return FingerprintScanOutcome(error: tr('無法擷取畫面指紋'));
       }
       return FingerprintScanOutcome(
         record: record,
-        error: record.usable.length < 4 ? '可用畫面太少（太暗或擷取失敗）' : null,
+        error: record.usable.length < 4 ? tr('可用畫面太少（太暗或擷取失敗）') : null,
       );
     } catch (e) {
-      return FingerprintScanOutcome(error: '擷取失敗：$e');
+      return FingerprintScanOutcome(error: trf('擷取失敗：{0}', [e]));
     } finally {
       try {
         await player.dispose().timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('duplicate_check.dart:1062', e, st);
+      }
     }
   }
 
@@ -1086,7 +1100,9 @@ class FingerprintScanner {
     } finally {
       try {
         await opened.player.dispose().timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('duplicate_check.dart:1089', e, st);
+      }
     }
   }
 
@@ -1140,7 +1156,9 @@ class FingerprintScanner {
     } finally {
       try {
         await opened.player.dispose().timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('duplicate_check.dart:1143', e, st);
+      }
     }
   }
 
@@ -1170,7 +1188,9 @@ class FingerprintScanner {
                   .getProperty('time-pos')
                   .timeout(const Duration(milliseconds: 500))) ??
               -1;
-        } catch (_) {}
+        } catch (e, st) {
+          CrashLog.recordCaught('duplicate_check.dart:1173', e, st);
+        }
         if (seeking == 'no' && (pos - t).abs() <= 1.0) break;
         await Future<void>.delayed(const Duration(milliseconds: 75));
       }
@@ -1208,7 +1228,8 @@ class FingerprintScanner {
       } finally {
         codec.dispose();
       }
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('duplicate_check.dart:1211', e, st);
       return null;
     }
   }

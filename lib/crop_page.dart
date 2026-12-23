@@ -9,6 +9,8 @@ import 'duplicate_check.dart' show FingerprintScanner;
 import 'main.dart' show MetaProbe, contentCap;
 import 'open_request.dart';
 import 'settings_store.dart';
+import 'crash_log.dart';
+import 'l10n.dart';
 
 /// One video in the crop list.
 class CropItem {
@@ -19,12 +21,12 @@ class CropItem {
     this.durationSec = 0,
     this.width = 0,
     this.height = 0,
-    this.decision = const CropDecision(),
+    CropDecision? decision,
     this.previewJpeg,
     this.status = '',
     this.exportError,
     this.encoder,
-  });
+  }) : decision = decision ?? CropDecision();
 
   final String path;
   final String name;
@@ -47,7 +49,7 @@ Future<void> pickFolderAndCropBars(
   SettingsStore settings,
 ) async {
   final folderUri = await FilePicker.pickDirectory(
-    dialogTitle: '選擇要去黑邊的資料夾',
+    dialogTitle: tr('選擇要去黑邊的資料夾'),
   );
   if (folderUri == null || !context.mounted) return;
   await Navigator.of(context).push(MaterialPageRoute(
@@ -144,13 +146,13 @@ class _CropBarsPageState extends State<CropBarsPage> {
           final name = parts.last;
           if (name.startsWith('.')) continue;
           // Never re-scan our own output folder.
-          if (parts.contains('裁切結果')) continue;
+          if (parts.contains(tr('裁切結果'))) continue;
           if (!isVideoExtension(extensionOf(entity.path))) continue;
           files.add(entity);
         }
       } catch (e) {
         if (mounted && generation == _generation) {
-          setState(() => _notice = '讀不到這個資料夾：$e');
+          setState(() => _notice = trf('讀不到這個資料夾：{0}', [e]));
         }
         return;
       }
@@ -176,7 +178,9 @@ class _CropBarsPageState extends State<CropBarsPage> {
           var size = 0;
           try {
             size = await file.length();
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('crop_page.dart:179', e, st);
+          }
           final item = CropItem(path: file.path, name: name, size: size);
           try {
             final extracted = await scanner.extractFramesAtFractions(
@@ -185,8 +189,8 @@ class _CropBarsPageState extends State<CropBarsPage> {
               isCancelled: () => _cancelRequested || generation != _generation,
             );
             if (extracted == null) {
-              item.decision = const CropDecision(
-                  kind: CropKind.review, note: '讀不到影片，請手動確認');
+              item.decision =
+                  CropDecision(kind: CropKind.review, note: tr('讀不到影片，請手動確認'));
             } else {
               item.durationSec = extracted.duration;
               item.width = extracted.width;
@@ -224,7 +228,7 @@ class _CropBarsPageState extends State<CropBarsPage> {
             }
           } catch (e) {
             item.decision =
-                CropDecision(kind: CropKind.review, note: '偵測失敗：$e');
+                CropDecision(kind: CropKind.review, note: trf('偵測失敗：{0}', [e]));
           }
           items.add(item);
           if (mounted && generation == _generation) {
@@ -239,7 +243,7 @@ class _CropBarsPageState extends State<CropBarsPage> {
       await Future.wait([worker(), worker()]);
       if (generation != _generation) return;
       if (_cancelRequested) {
-        _notice = '已取消，以下是取消前偵測完的結果';
+        _notice = tr('已取消，以下是取消前偵測完的結果');
       }
     } finally {
       MetaProbe.setSuspended(false);
@@ -255,13 +259,13 @@ class _CropBarsPageState extends State<CropBarsPage> {
   Future<void> _exportSelected() async {
     final targets = _selected;
     if (targets.isEmpty || _exporting) return;
-    final outDir = Directory('${widget.folderPath}/裁切結果');
+    final outDir = Directory(trf('{0}/裁切結果', [widget.folderPath]));
     try {
       await outDir.create(recursive: true);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('無法建立裁切結果資料夾：$e')));
+            .showSnackBar(SnackBar(content: Text(trf('無法建立裁切結果資料夾：{0}', [e]))));
       }
       return;
     }
@@ -282,10 +286,10 @@ class _CropBarsPageState extends State<CropBarsPage> {
         final base = item.name.contains('.')
             ? item.name.substring(0, item.name.lastIndexOf('.'))
             : item.name;
-        var output = '${outDir.path}/${base}_直立.mp4';
+        var output = trf('{0}/{1}_直立.mp4', [outDir.path, base]);
         var suffix = 2;
         while (await File(output).exists()) {
-          output = '${outDir.path}/${base}_直立_$suffix.mp4';
+          output = trf('{0}/{1}_直立_{2}.mp4', [outDir.path, base, suffix]);
           suffix++;
         }
         setState(() {
@@ -336,9 +340,12 @@ class _CropBarsPageState extends State<CropBarsPage> {
         setState(() => _exporting = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(_exportCancel
-              ? '已取消輸出，完成 $done 支'
-              : '輸出完成 $done 支${failed > 0 ? '，失敗 $failed 支' : ''}，'
-                  '放在「裁切結果」資料夾'),
+              ? trf('已取消輸出，完成 {0} 支', [done])
+              : trf('輸出完成 {0} 支{1}，', [
+                    done,
+                    failed > 0 ? trf('，失敗 {0} 支', [failed]) : ''
+                  ]) +
+                  tr('放在「裁切結果」資料夾')),
         ));
       }
     }
@@ -407,7 +414,7 @@ class _CropBarsPageState extends State<CropBarsPage> {
                       ),
                     ),
                   const SizedBox(height: 12),
-                  Text('左黑邊 ${(left * 100).toStringAsFixed(1)}%',
+                  Text(trf('左黑邊 {0}%', [(left * 100).toStringAsFixed(1)]),
                       style: const TextStyle(fontSize: 12.5)),
                   Slider(
                     value: left.clamp(0, 0.45),
@@ -415,7 +422,7 @@ class _CropBarsPageState extends State<CropBarsPage> {
                     max: 0.45,
                     onChanged: (v) => setDialogState(() => left = v),
                   ),
-                  Text('右黑邊 ${(right * 100).toStringAsFixed(1)}%',
+                  Text(trf('右黑邊 {0}%', [(right * 100).toStringAsFixed(1)]),
                       style: const TextStyle(fontSize: 12.5)),
                   Slider(
                     value: right.clamp(0, 0.45),
@@ -424,9 +431,9 @@ class _CropBarsPageState extends State<CropBarsPage> {
                     onChanged: (v) => setDialogState(() => right = v),
                   ),
                   Text(
-                    '裁切後 ${crop.w}×${item.height}'
-                    '${item.height > 0 && crop.w < item.height ? '（直立）' : ''}'
-                    '，重新編碼 H.264 MP4，原檔不動',
+                    trf('裁切後 {0}×{1}', [crop.w, item.height]) +
+                        '${item.height > 0 && crop.w < item.height ? tr('（直立）') : ''}' +
+                        tr('，重新編碼 H.264 MP4，原檔不動'),
                     style:
                         TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                   ),
@@ -436,10 +443,10 @@ class _CropBarsPageState extends State<CropBarsPage> {
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(dialogContext, false),
-                  child: const Text('取消')),
+                  child: Text(tr('取消'))),
               FilledButton(
                   onPressed: () => Navigator.pop(dialogContext, true),
-                  child: const Text('用這個範圍')),
+                  child: Text(tr('用這個範圍'))),
             ],
           );
         },
@@ -451,7 +458,7 @@ class _CropBarsPageState extends State<CropBarsPage> {
           left: left,
           right: right,
           kind: CropKind.review,
-          note: '已手動調整裁切範圍',
+          note: tr('已手動調整裁切範圍'),
           selected: true,
         );
         item.status = '';
@@ -544,8 +551,8 @@ class _CropBarsPageState extends State<CropBarsPage> {
                     _sizeLabel(item.size),
                     if (item.width > 0) '${item.width}×${item.height}',
                     if (decision.cropped)
-                      '左 ${(decision.left * 100).round()}% / '
-                          '右 ${(decision.right * 100).round()}%',
+                      trf('左 {0}% / ', [(decision.left * 100).round()]) +
+                          trf('右 {0}%', [(decision.right * 100).round()]),
                   ].join(' · '),
                   style:
                       TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
@@ -553,13 +560,14 @@ class _CropBarsPageState extends State<CropBarsPage> {
                 const SizedBox(height: 4),
                 Wrap(spacing: 6, runSpacing: 4, children: [
                   if (decision.kind == CropKind.auto)
-                    _badge('建議裁切', strong: true),
-                  if (decision.kind == CropKind.review) _badge('需確認'),
+                    _badge(tr('建議裁切'), strong: true),
+                  if (decision.kind == CropKind.review) _badge(tr('需確認')),
                   if (item.status == 'exported')
                     _badge(
-                        '已輸出${item.encoder != null ? '（${item.encoder}）' : ''}',
+                        trf('已輸出{0}',
+                            [item.encoder != null ? '（${item.encoder}）' : '']),
                         strong: true),
-                  if (item.status == 'failed') _badge('輸出失敗'),
+                  if (item.status == 'failed') _badge(tr('輸出失敗')),
                 ]),
                 const SizedBox(height: 2),
                 Text(
@@ -588,7 +596,7 @@ class _CropBarsPageState extends State<CropBarsPage> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-          child: Text('$title（${items.length}）',
+          child: Text(trf('{0}（{1}）', [title, items.length]),
               style:
                   const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         ),
@@ -624,12 +632,12 @@ class _CropBarsPageState extends State<CropBarsPage> {
     final none = _items.where((i) => i.decision.kind == CropKind.none).toList();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('去黑邊轉直立', style: TextStyle(fontSize: 16)),
+        title: Text(tr('去黑邊轉直立'), style: TextStyle(fontSize: 16)),
         actions: [
           if (_scanning)
             TextButton(
               onPressed: () => setState(() => _cancelRequested = true),
-              child: const Text('取消'),
+              child: Text(tr('取消')),
             )
           else
             IconButton(
@@ -658,9 +666,9 @@ class _CropBarsPageState extends State<CropBarsPage> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      const Expanded(
-                          child:
-                              Text('包含子資料夾', style: TextStyle(fontSize: 13))),
+                      Expanded(
+                          child: Text(tr('包含子資料夾'),
+                              style: TextStyle(fontSize: 13))),
                       Switch(
                         value: _includeSubfolders,
                         onChanged: _scanning || _exporting
@@ -673,8 +681,8 @@ class _CropBarsPageState extends State<CropBarsPage> {
                     ],
                   ),
                   Text(
-                    '抽 13 個時間點偵測左右純黑邊，一致性高的自動勾選；'
-                    '輸出重新編碼 H.264 MP4 到「裁切結果」資料夾，原檔不動。',
+                    tr('抽 13 個時間點偵測左右純黑邊，一致性高的自動勾選；') +
+                        tr('輸出重新編碼 H.264 MP4 到「裁切結果」資料夾，原檔不動。'),
                     style:
                         TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                   ),
@@ -693,24 +701,24 @@ class _CropBarsPageState extends State<CropBarsPage> {
             LinearProgressIndicator(value: _total > 0 ? _done / _total : null),
             const SizedBox(height: 8),
             Text(
-                '偵測中 $_done/$_total'
-                '${_currentName.isEmpty ? '' : ' · $_currentName'}',
+                trf('偵測中 {0}/{1}', [_done, _total]) +
+                    '${_currentName.isEmpty ? '' : ' · $_currentName'}',
                 style: const TextStyle(fontSize: 12.5)),
           ] else if (_items.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
-              '檢查 ${_items.length} 支 · 建議裁切 ${auto.length} 支 · '
-              '需確認 ${review.length} 支 · 無黑邊 ${none.length} 支',
+              trf('檢查 {0} 支 · 建議裁切 {1} 支 · ', [_items.length, auto.length]) +
+                  trf('需確認 {0} 支 · 無黑邊 {1} 支', [review.length, none.length]),
               style: const TextStyle(fontSize: 12.5),
             ),
           ],
-          _section('建議裁切', auto),
-          _section('需確認', review),
-          _section('無黑邊', none),
+          _section(tr('建議裁切'), auto),
+          _section(tr('需確認'), review),
+          _section(tr('無黑邊'), none),
           if (!_scanning && _items.isEmpty && _notice == null)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 48),
-              child: Center(child: Text('這個資料夾沒有影片')),
+              child: Center(child: Text(tr('這個資料夾沒有影片'))),
             ),
         ],
       )),
@@ -723,8 +731,9 @@ class _CropBarsPageState extends State<CropBarsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '輸出 ${_exportIndex + 1}/$_exportTotal · $_exportName'
-                      '${_exportEncoder.isEmpty ? '' : ' · $_exportEncoder'}',
+                      trf('輸出 {0}/{1} · {2}',
+                              [_exportIndex + 1, _exportTotal, _exportName]) +
+                          '${_exportEncoder.isEmpty ? '' : ' · $_exportEncoder'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12.5),
@@ -741,7 +750,7 @@ class _CropBarsPageState extends State<CropBarsPage> {
                         const SizedBox(width: 8),
                         TextButton(
                           onPressed: () => setState(() => _exportCancel = true),
-                          child: const Text('取消'),
+                          child: Text(tr('取消')),
                         ),
                       ],
                     ),
@@ -757,13 +766,13 @@ class _CropBarsPageState extends State<CropBarsPage> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Text('已選 ${_selected.length} 支',
+                          child: Text(trf('已選 {0} 支', [_selected.length]),
                               style: const TextStyle(fontSize: 13)),
                         ),
                         FilledButton.icon(
                           onPressed: _debug ? null : _exportSelected,
                           icon: const Icon(Icons.crop, size: 18),
-                          label: const Text('輸出勾選影片'),
+                          label: Text(tr('輸出勾選影片')),
                         ),
                       ],
                     ),

@@ -10,6 +10,8 @@ import 'package:video_player/video_player.dart' as vp;
 import 'path_diagnostics.dart';
 import 'settings_store.dart';
 import 'video_zoom.dart';
+import 'crash_log.dart';
+import 'l10n.dart';
 
 /// Engine bridge: one interface over libmpv (default, full-featured)
 /// and the platform-native player (opt-in).
@@ -129,7 +131,7 @@ String? rendererLabel({
     final api = (gpuApi ?? '').trim();
     return api.isEmpty ? 'gpu-next' : 'gpu-next · $api';
   }
-  return '$vo（gpu-next 未啟用）';
+  return trf('{0}（gpu-next 未啟用）', [vo]);
 }
 
 // --- Settings bridge mapping (pure) ---
@@ -338,7 +340,7 @@ class LibmpvEngine extends PlayerEngine {
           ? await _hdrController!.attach()
           : HdrAttachResult.unavailable;
       if (attach != HdrAttachResult.attached) {
-        await _fallbackToStandard('gpu-next 無法啟用，已改用標準渲染器');
+        await _fallbackToStandard(tr('gpu-next 無法啟用，已改用標準渲染器'));
         await player.open(Media(path), play: true);
         return;
       }
@@ -348,7 +350,7 @@ class LibmpvEngine extends PlayerEngine {
     final start = await _hdrController!.awaitVideoOutput();
     if (start != HdrOutputStart.started) {
       final pos = player.state.position;
-      await _fallbackToStandard('gpu-next 沒有畫面輸出，已改用標準渲染器');
+      await _fallbackToStandard(tr('gpu-next 沒有畫面輸出，已改用標準渲染器'));
       await player.open(Media(path, start: pos), play: true);
     }
   }
@@ -362,7 +364,9 @@ class LibmpvEngine extends PlayerEngine {
     if (hdr != null) {
       try {
         await hdr.detach().timeout(const Duration(seconds: 7));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('player_engine.dart:365', e, st);
+      }
     }
     // Creating the VideoController writes vo=libmpv back, restoring
     // the standard texture path on the same player.
@@ -394,7 +398,8 @@ class LibmpvEngine extends PlayerEngine {
           .command([forward ? 'frame-step' : 'frame-back-step']).timeout(
               const Duration(seconds: 2));
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('player_engine.dart:397', e, st);
       return false;
     }
   }
@@ -439,12 +444,18 @@ class LibmpvEngine extends PlayerEngine {
         readback = await platform
             .getProperty('video-zoom')
             .timeout(const Duration(milliseconds: 800));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('player_engine.dart:442', e, st);
+      }
       lastZoomDiag = zoomDiagText(
-          scale: scale, zoom: v.zoom, panX: v.panX, panY: v.panY,
+          scale: scale,
+          zoom: v.zoom,
+          panX: v.panX,
+          panY: v.panY,
           readbackZoom: readback);
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('player_engine.dart:447', e, st);
       lastZoomDiag = zoomDiagText(
           scale: scale, zoom: v.zoom, panX: v.panX, panY: v.panY, ok: false);
       return false;
@@ -486,13 +497,17 @@ class LibmpvEngine extends PlayerEngine {
       // Detach before disposing the player (package contract).
       try {
         await hdr.detach().timeout(const Duration(seconds: 7));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('player_engine.dart:489', e, st);
+      }
     }
     try {
       // Bounded: a hung native teardown must not trap the user in
       // the player, but the normal path waits for real release.
       await player.dispose().timeout(const Duration(seconds: 3));
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('player_engine.dart:495', e, st);
+    }
   }
 
   @override
@@ -562,7 +577,7 @@ class NativeEngine extends PlayerEngine {
       _completed.add(true);
     }
     _wasCompleted = v.isCompleted;
-    final error = v.hasError ? (v.errorDescription ?? '原生引擎播放失敗') : null;
+    final error = v.hasError ? (v.errorDescription ?? tr('原生引擎播放失敗')) : null;
     if (error != null && error != _lastError) {
       _errors.add(error);
     }
@@ -592,8 +607,8 @@ class NativeEngine extends PlayerEngine {
       // user can switch back to libmpv.
       await controller.initialize().timeout(const Duration(seconds: 20));
     } catch (e) {
-      throw StateError('原生引擎無法開啟這個檔案（格式可能不支援，'
-          '可切回 libmpv）：$e');
+      throw StateError(
+          tr('原生引擎無法開啟這個檔案（格式可能不支援，') + trf('可切回 libmpv）：{0}', [e]));
     }
     if (_disposed || _controller != controller) return;
     await controller.setVolume(nativeVolumeFrom100(_volume100));
@@ -669,7 +684,9 @@ class NativeEngine extends PlayerEngine {
       c.removeListener(_onValue);
       try {
         await c.dispose().timeout(const Duration(seconds: 3));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('player_engine.dart:672', e, st);
+      }
     }
     _playing.close();
     _position.close();

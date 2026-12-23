@@ -13,3 +13,9 @@ android/local.properties
 windows/flutter/ephemeral/
 android/.gradle/
 *.iml
+.flutter-plugins-dependencies
+*.p12
+*.pfx
+*.pem
+.env
+.env.*

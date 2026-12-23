@@ -14,6 +14,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   # Playback core: libmpv on both platforms.
   # Windows: OpenGL render API + ANGLE (dxva2-copy internally); Android: MediaCodec.
   media_kit: ^1.2.6

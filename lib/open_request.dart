@@ -9,6 +9,8 @@
 /// lists so they can never silently drift apart.
 library;
 
+import 'crash_log.dart';
+
 /// Video extensions WMP registers / accepts. libmpv plays far more
 /// than this; these are the ones worth claiming as a default player.
 const List<String> videoExtensions = [
@@ -223,7 +225,8 @@ String titleForSource(String source) {
       // name must not throw here.
       try {
         return Uri.decodeComponent(last);
-      } catch (_) {
+      } catch (e, st) {
+        CrashLog.recordCaught('open_request.dart:226', e, st);
         return last;
       }
     }
@@ -239,7 +242,8 @@ String fileUriToPath(String uri) {
   if (parsed == null || parsed.scheme != 'file') return uri;
   try {
     return parsed.toFilePath();
-  } catch (_) {
+  } catch (e, st) {
+    CrashLog.recordCaught('open_request.dart:242', e, st);
     return Uri.decodeComponent(parsed.path);
   }
 }

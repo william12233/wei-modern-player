@@ -776,7 +776,7 @@ void main() {
         debugItems: [
           item(
               'pillarbox.mp4',
-              const CropDecision(
+              CropDecision(
                   left: 0.34,
                   right: 0.34,
                   kind: CropKind.auto,
@@ -784,12 +784,12 @@ void main() {
                   selected: true)),
           item(
               'uncertain.mp4',
-              const CropDecision(
+              CropDecision(
                   left: 0.2,
                   right: 0.38,
                   kind: CropKind.review,
                   note: '偵測到黑邊，但一致性不足，請預覽確認')),
-          item('landscape.mp4', const CropDecision(note: '沒有找到穩定的左右純黑邊')),
+          item('landscape.mp4', CropDecision(note: '沒有找到穩定的左右純黑邊')),
         ],
       ),
       realIo: true,

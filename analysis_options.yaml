@@ -4,3 +4,10 @@ analyzer:
     - android/**
     - windows/**
 include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # Localized strings compose with + (tr(...) + tr(...)); string
+    # interpolation cannot express per-fragment translation.
+    prefer_interpolation_to_compose_strings: false
+    unnecessary_string_interpolations: false

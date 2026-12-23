@@ -19,9 +19,11 @@ import 'open_coordinator.dart';
 import 'path_diagnostics.dart';
 import 'perf_tuning.dart';
 import 'open_request.dart';
+import 'playback_error.dart';
 import 'player_engine.dart';
 import 'settings_store.dart';
 import 'video_zoom.dart';
+import 'l10n.dart';
 
 /// Player page.
 ///
@@ -111,14 +113,14 @@ class WindowCaptionButtons extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _button(Icons.remove, '縮小視窗', onMinimize),
+        _button(Icons.remove, tr('縮小視窗'), onMinimize),
         const SizedBox(width: gap),
         _button(
             maximized ? Icons.filter_none_outlined : Icons.crop_square_outlined,
-            maximized ? '還原視窗' : '最大化視窗',
+            maximized ? tr('還原視窗') : tr('最大化視窗'),
             onToggleMaximize),
         const SizedBox(width: gap),
-        _button(Icons.close, '關閉視窗', onClose, danger: true),
+        _button(Icons.close, tr('關閉視窗'), onClose, danger: true),
       ],
     );
   }
@@ -186,12 +188,12 @@ String? playbackWatchdogMessage({
 }) {
   if (durationSeconds > 0 && (playing || positionSeconds > 0)) {
     if (!isAudio && !hasVideoParams && playing) {
-      return '有聲音但沒有畫面';
+      return tr('有聲音但沒有畫面');
     }
     return null;
   }
   if (!playing && durationSeconds == 0) {
-    return '無法開始播放';
+    return tr('無法開始播放');
   }
   return null;
 }
@@ -224,14 +226,14 @@ String? bottomInfoText(String? bitrate, int? droppedFrames,
   final parts = [
     if (bitrate != null) bitrate,
     if (droppedFrames != null)
-      '掉幀 $droppedFrames'
+      trf('掉幀 {0}', [droppedFrames])
     else if (droppedUnknown)
       // Native engines (ExoPlayer / Media Foundation) do track
       // dropped frames internally, but neither video_player_android
       // nor video_player_win exposes the count, and the engine
       // object is private to the plugin. Say unknown instead of
       // showing nothing (looks like zero) or faking a number.
-      '掉幀 未知',
+      tr('掉幀 未知'),
   ];
   return parts.isEmpty ? null : parts.join(' · ');
 }
@@ -556,7 +558,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       unawaited(windowManager.setTitleBarStyle(TitleBarStyle.hidden));
       unawaited(windowManager.isMaximized().then((v) {
         if (mounted) setState(() => _windowMaximized = v);
-      }).catchError((_) {}));
+      }).catchError((e, st) {
+        CrashLog.recordCaught('player_page.dart:559', e, st);
+      }));
     }
     // Hot open request (Android onNewIntent / Windows single-instance
     // forwarding): swap to the new file in this player instead of
@@ -612,7 +616,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _retryViaCopy();
         return;
       }
-      setState(() => _error = e);
+      CrashLog.record('playback', e);
+      setState(() => _error = playbackErrorMessage(e, source: _current.source));
     }));
     _subs.add(_engine.playingStream.listen((playing) {
       if (playing) _frameStepping = false;
@@ -693,7 +698,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           hasNext: _index + 1 < _items.length,
           hasPrev: _index > 0,
         )
-        .then((_) => widget.settings.setStringSilent(diagBackgroundKey,
+        .then((_) => widget.settings.setStringSilent(
+            diagBackgroundKey,
             backgroundDiagText(
                 OpenCoordinator.instance.lastBackgroundStatus))));
   }
@@ -730,7 +736,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       } else {
         await floating.cancelOnLeavePiP();
       }
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('player_page.dart:733', e, st);
       // PiP is best-effort; never break playback for it.
     }
   }
@@ -823,7 +830,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _preparingCopy = false);
     if (prepared.source == _current.source) {
-      setState(() => _error = '無法開啟這個檔案（來源應用未授權或格式不支援）');
+      setState(() => _error = tr('無法開啟這個檔案（來源應用未授權或格式不支援）'));
       return;
     }
     _items[_index] = prepared;
@@ -938,7 +945,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     });
     _dropTracker.markSeek(DateTime.now());
     final engineLabel = _engine.kind == PlaybackEngine.native
-        ? (Platform.isAndroid ? 'ExoPlayer（系統）' : 'Media Foundation（系統）')
+        ? (Platform.isAndroid
+            ? tr('ExoPlayer（系統）')
+            : tr('Media Foundation（系統）'))
         : 'libmpv';
     try {
       await _engine.open(_currentPath);
@@ -949,7 +958,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               engineLabel: engineLabel,
               ok: false,
               error: CrashLog.scrubPaths('$e')));
-      if (mounted) setState(() => _error = '$e');
+      CrashLog.record('playback-open', e);
+      if (mounted) {
+        setState(
+            () => _error = playbackErrorMessage(e, source: _current.source));
+      }
       return;
     }
     widget.settings.setStringSilent(
@@ -1042,16 +1055,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       // say once if mpv fell back from gpu-next to gpu.
       if (widget.settings.rendererMode != RendererMode.standard &&
           voName.trim().isNotEmpty) {
-        widget.settings.setStringSilent('rendererDiag',
-            '渲染器 要求 ${widget.settings.rendererMode.name} · 實際 vo=$voName gpu-api=$gpuApi hwdec=$hw');
+        widget.settings.setStringSilent(
+            'rendererDiag',
+            trf('渲染器 要求 {0} · 實際 vo={1} gpu-api={2} hwdec={3}',
+                [widget.settings.rendererMode.name, voName, gpuApi, hw]));
         if (voName.trim() != 'gpu-next' && !_rendererFallbackNoted) {
           _rendererFallbackNoted = true;
           if (mounted) {
-            setState(() => _gestureHint = 'gpu-next 未啟用，已用標準渲染器播放');
+            setState(() => _gestureHint = tr('gpu-next 未啟用，已用標準渲染器播放'));
           }
         }
       }
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('player_page.dart:1054', e, st);
       // Stats are best-effort; never break playback for them.
     }
   }
@@ -1086,7 +1102,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         await platform
             .setProperty(k, v)
             .timeout(const Duration(milliseconds: 800));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('player_page.dart:1089', e, st);
+      }
     }
 
     final extreme = s.qualityPreset == QualityPreset.extreme;
@@ -1364,7 +1382,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     PlayerActivity.exit();
     OpenCoordinator.instance.stopMediaSession();
     if (Platform.isAndroid) {
-      Floating().cancelOnLeavePiP().catchError((_) {});
+      Floating().cancelOnLeavePiP().catchError((e, st) {
+        CrashLog.recordCaught('player_page.dart:1367', e, st);
+      });
     }
     _sessionTimer?.cancel();
     _pipTimer?.cancel();
@@ -1434,7 +1454,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             if (isSubtitleExtension(ext)) {
               await _player?.setSubtitleTrack(SubtitleTrack.uri(f.path));
               if (mounted) {
-                setState(() => _gestureHint = '已載入字幕');
+                setState(() => _gestureHint = tr('已載入字幕'));
                 Future.delayed(const Duration(milliseconds: 1200), () {
                   if (mounted) setState(() => _gestureHint = null);
                 });
@@ -1512,7 +1532,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       .clamp(0, 100)
                       .toDouble();
                   _setVolumeUnified(vol);
-                  setState(() => _gestureHint = '音量 ${vol.round()}%');
+                  setState(() => _gestureHint = trf('音量 {0}%', [vol.round()]));
                   Future.delayed(const Duration(milliseconds: 800), () {
                     if (mounted) setState(() => _gestureHint = null);
                   });
@@ -1526,7 +1546,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   onTap: _frameStepMode
                       ? _exitFrameStepMode
                       : _locked
-                          ? () => setState(() => _gestureHint = '已鎖定，點鎖頭解鎖')
+                          ? () => setState(() => _gestureHint = tr('已鎖定，點鎖頭解鎖'))
                           : s.boolOf('gTap', true)
                               ? () {
                                   if (_seekSuppressed) return;
@@ -1619,17 +1639,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                             try {
                               await ScreenBrightness()
                                   .setApplicationScreenBrightness(_brightness);
-                            } catch (_) {}
+                            } catch (e, st) {
+                              CrashLog.recordCaught(
+                                  'player_page.dart:1622', e, st);
+                            }
                             if (mounted) {
-                              setState(() => _gestureHint =
-                                  '亮度 ${(_brightness * 100).round()}%');
+                              setState(() => _gestureHint = trf(
+                                  '亮度 {0}%', [(_brightness * 100).round()]));
                             }
                           } else {
                             final vol = (_displayVolume + dy * 100)
                                 .clamp(0, 100)
                                 .toDouble();
                             _setVolumeUnified(vol);
-                            setState(() => _gestureHint = '音量 ${vol.round()}%');
+                            setState(() =>
+                                _gestureHint = trf('音量 {0}%', [vol.round()]));
                           }
                         }
                       : null,
@@ -1690,8 +1714,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               const SizedBox(height: 12),
                               Text(
                                   _copyRatio == null
-                                      ? '正在複製檔案…'
-                                      : '正在複製檔案 ${(_copyRatio! * 100).round()}%',
+                                      ? tr('正在複製檔案…')
+                                      : trf('正在複製檔案 {0}%',
+                                          [(_copyRatio! * 100).round()]),
                                   style: const TextStyle(
                                       color: Colors.white70, fontSize: 13)),
                             ],
@@ -1704,7 +1729,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text('播放失敗',
+                                Text(tr('播放失敗'),
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                         color: Colors.white,
@@ -1724,14 +1749,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     FilledButton(
                                       onPressed: () =>
                                           _openAt(_index, resume: true),
-                                      child: const Text('重試'),
+                                      child: Text(tr('重試')),
                                     ),
                                     if (classifySource(_resumeKey) ==
                                         OpenSourceKind.contentUri) ...[
                                       const SizedBox(width: 10),
                                       FilledButton(
                                         onPressed: _retryViaCopy,
-                                        child: const Text('複製檔案後播放'),
+                                        child: Text(tr('複製檔案後播放')),
                                       ),
                                     ],
                                   ],
@@ -1778,7 +1803,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           left: 16,
                           bottom: 16,
                           child: _bareIcon(Icons.lock_outline,
-                              label: '解鎖',
+                              label: tr('解鎖'),
                               onTap: () => setState(() {
                                     _locked = false;
                                     _gestureHint = null;
@@ -2044,7 +2069,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             child: Row(
               children: [
                 _bareIcon(Icons.arrow_back_ios_new,
-                    label: '返回', size: 18, onTap: _exitPlayer),
+                    label: tr('返回'), size: 18, onTap: _exitPlayer),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Platform.isWindows
@@ -2091,7 +2116,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           key: const Key('decoderChip'),
                           borderRadius: BorderRadius.circular(6),
                           onTap: _native ? null : _showDecoderPanel,
-                          child: _chip(stats.hwdec == 'no' ? '軟解' : '硬解'),
+                          child:
+                              _chip(stats.hwdec == 'no' ? tr('軟解') : tr('硬解')),
                         ),
                         const SizedBox(width: 6),
                       ],
@@ -2143,18 +2169,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return [
       if (_show(PlayerDisplayItem.audio) && !_native)
         _bareIcon(Icons.audiotrack_outlined,
-            label: '音軌', onTap: () => _showTrackMenu(subtitle: false)),
+            label: tr('音軌'), onTap: () => _showTrackMenu(subtitle: false)),
       if (_show(PlayerDisplayItem.queue) && _hasQueue)
-        _bareIcon(Icons.playlist_play, label: '播放佇列', onTap: _showQueueMenu),
+        _bareIcon(Icons.playlist_play,
+            label: tr('播放佇列'), onTap: _showQueueMenu),
       if (_show(PlayerDisplayItem.frameStep) && !_native)
         _bareIcon(Icons.slow_motion_video,
-            label: '逐幀模式', onTap: _enterFrameStepMode),
+            label: tr('逐幀模式'), onTap: _enterFrameStepMode),
       if (_show(PlayerDisplayItem.abLoop) && !_native)
-        _bareIcon(Icons.repeat, label: 'A-B 循環', onTap: _toggleAbLoop),
+        _bareIcon(Icons.repeat, label: tr('A-B 循環'), onTap: _toggleAbLoop),
       if (_show(PlayerDisplayItem.screenshot) && !_native)
-        _bareIcon(Icons.photo_camera_outlined, label: '截圖', onTap: _screenshot),
+        _bareIcon(Icons.photo_camera_outlined,
+            label: tr('截圖'), onTap: _screenshot),
       if (_show(PlayerDisplayItem.lock))
-        _bareIcon(Icons.lock_outline, label: '鎖定控制', onTap: () {
+        _bareIcon(Icons.lock_outline, label: tr('鎖定控制'), onTap: () {
           setState(() {
             _locked = true;
             _overlayVisible = false;
@@ -2172,7 +2200,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // (2026-12-23: do not cram functions into the seek bar).
     final transport = <Widget>[
       _bareIcon(Icons.skip_previous,
-          label: '上一部', size: 21, enabled: _index > 0, onTap: () {
+          label: tr('上一部'), size: 21, enabled: _index > 0, onTap: () {
         if (_index > 0) _openAt(_index - 1, resume: true);
         _wake();
       }),
@@ -2180,7 +2208,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         valueListenable: _engine.snapshot,
         builder: (_, snap, __) => _bareIcon(
           snap.playing ? Icons.pause : Icons.play_arrow,
-          label: snap.playing ? '暫停' : '播放',
+          label: snap.playing ? tr('暫停') : tr('播放'),
           size: 24,
           onTap: () {
             _engine.playOrPause();
@@ -2189,7 +2217,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ),
       ),
       _bareIcon(Icons.skip_next,
-          label: '下一部',
+          label: tr('下一部'),
           size: 21,
           enabled: _index + 1 < _items.length, onTap: () {
         if (_index + 1 < _items.length) {
@@ -2203,10 +2231,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (_show(PlayerDisplayItem.speed)) _speedButton(),
       if (_show(PlayerDisplayItem.subtitle) && !_native)
         _bareIcon(Icons.closed_caption_outlined,
-            label: '字幕', onTap: () => _showTrackMenu(subtitle: true)),
+            label: tr('字幕'), onTap: () => _showTrackMenu(subtitle: true)),
       if (_show(PlayerDisplayItem.pip) && Platform.isAndroid)
         _bareIcon(Icons.picture_in_picture_alt_outlined,
-            label: '子母畫面', onTap: _togglePip),
+            label: tr('子母畫面'), onTap: _togglePip),
     ];
     return Positioned(
       left: narrow ? 8 : 12,
@@ -2291,7 +2319,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 _fullscreen
                                     ? Icons.fullscreen_exit
                                     : Icons.fullscreen,
-                                label: _fullscreen ? '離開全螢幕' : '全螢幕',
+                                label: _fullscreen ? tr('離開全螢幕') : tr('全螢幕'),
                                 onTap: _toggleFullscreen),
                           ],
                         ),
@@ -2320,7 +2348,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _volumeWidgetValue = vol;
         return _volumeWidget = Row(mainAxisSize: MainAxisSize.min, children: [
           _bareIcon(vol <= 0 ? Icons.volume_off : Icons.volume_up,
-              label: vol <= 0 ? '取消靜音' : '靜音', onTap: () {
+              label: vol <= 0 ? tr('取消靜音') : tr('靜音'), onTap: () {
             _toggleMute();
             _wake();
           }),
@@ -2561,9 +2589,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (!ok) _frameStepping = false;
       if (!mounted) return;
       if (!ok) {
-        setState(() => _gestureHint = '逐幀失敗（此格式不支援）');
+        setState(() => _gestureHint = tr('逐幀失敗（此格式不支援）'));
         Future.delayed(const Duration(milliseconds: 900), () {
-          if (mounted && _gestureHint == '逐幀失敗（此格式不支援）') {
+          if (mounted && _gestureHint == tr('逐幀失敗（此格式不支援）')) {
             setState(() => _gestureHint = null);
           }
         });
@@ -2618,13 +2646,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         key: const Key('frameStepArrows'),
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          arrow(Icons.chevron_left, '上一幀', () => _frameStep(false)),
+          arrow(Icons.chevron_left, tr('上一幀'), () => _frameStep(false)),
           if (_show(PlayerDisplayItem.screenshot) && !_native) ...[
             const SizedBox(width: 10),
-            arrow(Icons.photo_camera_outlined, '截圖', _screenshot),
+            arrow(Icons.photo_camera_outlined, tr('截圖'), _screenshot),
           ],
           const SizedBox(width: 10),
-          arrow(Icons.chevron_right, '下一幀', () => _frameStep(true)),
+          arrow(Icons.chevron_right, tr('下一幀'), () => _frameStep(true)),
         ],
       ),
     );
@@ -2646,9 +2674,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           .substring(0, 19);
       final file = File('${dir.path}/WMP_$stamp.png');
       await file.writeAsBytes(bytes);
-      if (mounted) setState(() => _gestureHint = '截圖已存');
-    } catch (_) {
-      if (mounted) setState(() => _gestureHint = '截圖失敗');
+      if (mounted) setState(() => _gestureHint = tr('截圖已存'));
+    } catch (e, st) {
+      CrashLog.recordCaught('player_page.dart:2650', e, st);
+      if (mounted) setState(() => _gestureHint = tr('截圖失敗'));
     }
     Future.delayed(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _gestureHint = null);
@@ -2664,18 +2693,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (_abA == null) {
         _abA = pos;
         await platform.setProperty('ab-loop-a', '$pos');
-        if (mounted) setState(() => _gestureHint = 'A 點已設，再按設 B');
+        if (mounted) setState(() => _gestureHint = tr('A 點已設，再按設 B'));
       } else if (_abA! >= 0) {
         await platform.setProperty('ab-loop-b', '$pos');
         _abA = -1;
-        if (mounted) setState(() => _gestureHint = 'A-B 循環中');
+        if (mounted) setState(() => _gestureHint = tr('A-B 循環中'));
       } else {
         await platform.setProperty('ab-loop-a', 'no');
         await platform.setProperty('ab-loop-b', 'no');
         _abA = null;
-        if (mounted) setState(() => _gestureHint = 'A-B 循環已取消');
+        if (mounted) setState(() => _gestureHint = tr('A-B 循環已取消'));
       }
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('player_page.dart:2678', e, st);
+    }
     Future.delayed(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _gestureHint = null);
     });
@@ -2728,21 +2759,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       position: RelativeRect.fromLTRB(
           position.dx, position.dy, position.dx, position.dy),
       items: [
-        const PopupMenuItem(value: 'play', child: Text('播放 / 暫停')),
+        PopupMenuItem(value: 'play', child: Text(tr('播放 / 暫停'))),
         if (!_native) ...[
-          const PopupMenuItem(value: 'subtitle', child: Text('字幕')),
-          const PopupMenuItem(value: 'audio', child: Text('音軌')),
-          const PopupMenuItem(value: 'decoder', child: Text('解碼')),
-          const PopupMenuItem(value: 'framePrev', child: Text('上一幀')),
-          const PopupMenuItem(value: 'frameNext', child: Text('下一幀')),
-          const PopupMenuItem(value: 'screenshot', child: Text('截圖')),
-          const PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
+          PopupMenuItem(value: 'subtitle', child: Text(tr('字幕'))),
+          PopupMenuItem(value: 'audio', child: Text(tr('音軌'))),
+          PopupMenuItem(value: 'decoder', child: Text(tr('解碼'))),
+          PopupMenuItem(value: 'framePrev', child: Text(tr('上一幀'))),
+          PopupMenuItem(value: 'frameNext', child: Text(tr('下一幀'))),
+          PopupMenuItem(value: 'screenshot', child: Text(tr('截圖'))),
+          PopupMenuItem(value: 'abLoop', child: Text(tr('A-B 循環'))),
         ],
-        if (_hasQueue) const PopupMenuItem(value: 'queue', child: Text('播放佇列')),
-        PopupMenuItem(value: 'fit', child: Text('畫面比例')),
+        if (_hasQueue) PopupMenuItem(value: 'queue', child: Text(tr('播放佇列'))),
+        PopupMenuItem(value: 'fit', child: Text(tr('畫面比例'))),
         if (Platform.isAndroid)
-          PopupMenuItem(value: 'lock', child: Text('鎖定控制')),
-        PopupMenuItem(value: 'fullscreen', child: Text('全螢幕')),
+          PopupMenuItem(value: 'lock', child: Text(tr('鎖定控制'))),
+        PopupMenuItem(value: 'fullscreen', child: Text(tr('全螢幕'))),
       ],
     );
     switch (picked) {
@@ -2779,9 +2810,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             _ => BoxFit.contain,
           };
           _gestureHint = switch (_fit) {
-            BoxFit.cover => '填滿裁切',
-            BoxFit.fill => '拉伸填滿',
-            _ => '原始比例',
+            BoxFit.cover => tr('填滿裁切'),
+            BoxFit.fill => tr('拉伸填滿'),
+            _ => tr('原始比例'),
           };
         });
         _applyNativeZoom();
@@ -2824,7 +2855,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               children: [
                 Row(
                   children: [
-                    const Text('倍速',
+                    Text(tr('倍速'),
                         style: TextStyle(
                             fontSize: 13.5, fontWeight: FontWeight.w600)),
                     const Spacer(),
@@ -2874,8 +2905,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             final tracks = snap.data ?? _player!.state.tracks;
             final current = _player!.state.track;
             String label(dynamic t) {
-              if (t.id == 'auto') return '自動';
-              if (t.id == 'no') return '關閉';
+              if (t.id == 'auto') return tr('自動');
+              if (t.id == 'no') return tr('關閉');
               return t.title ?? t.language ?? t.id;
             }
 
@@ -2885,14 +2916,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               shrinkWrap: true,
               children: [
                 ListTile(
-                  title: Text(subtitle ? '字幕' : '音軌',
+                  title: Text(subtitle ? tr('字幕') : tr('音軌'),
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
-                if (items.length <= 2) const ListTile(title: Text('沒有其他軌道')),
+                if (items.length <= 2) ListTile(title: Text(tr('沒有其他軌道'))),
                 if (subtitle)
                   ListTile(
                     leading: const Icon(Icons.folder_open_outlined, size: 18),
-                    title: const Text('載入外部字幕'),
+                    title: Text(tr('載入外部字幕')),
                     onTap: () {
                       Navigator.pop(context);
                       _loadExternalSubtitle();
@@ -2942,27 +2973,27 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('解碼',
+                Text(tr('解碼'),
                     style:
                         TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                 // Actual renderer lives here and in diagnostics,
                 // not as a permanent chip on the player.
                 if (_stats.value.renderer != null) ...[
-                  const SizedBox(height: 4),
-                  Text('渲染器 ${_stats.value.renderer}',
+                  SizedBox(height: 4),
+                  Text(trf('渲染器 {0}', [_stats.value.renderer]),
                       style: TextStyle(
                           fontSize: 12,
                           color: Theme.of(sheetContext)
                               .colorScheme
                               .onSurfaceVariant)),
                 ],
-                const SizedBox(height: 10),
+                SizedBox(height: 10),
                 SegmentedButton<String>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'auto', label: Text('硬解')),
-                    ButtonSegment(value: 'force', label: Text('強制硬解')),
-                    ButtonSegment(value: 'software', label: Text('軟解')),
+                  segments: [
+                    ButtonSegment(value: 'auto', label: Text(tr('硬解'))),
+                    ButtonSegment(value: 'force', label: Text(tr('強制硬解'))),
+                    ButtonSegment(value: 'software', label: Text(tr('軟解'))),
                   ],
                   selected: {s.decodeMode},
                   onSelectionChanged: (v) {
@@ -2977,8 +3008,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     contentPadding: EdgeInsets.zero,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(9)),
-                    title:
-                        const Text('零拷貝硬解', style: TextStyle(fontSize: 13.5)),
+                    title: Text(tr('零拷貝硬解'), style: TextStyle(fontSize: 13.5)),
                     value: s.boolOf('zeroCopyHwdec', true),
                     onChanged: (v) {
                       s.setBool('zeroCopyHwdec', v);
@@ -2988,7 +3018,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     },
                   ),
                 const SizedBox(height: 6),
-                Text('畫質調整在「設定」裡',
+                Text(tr('畫質調整在「設定」裡'),
                     style: TextStyle(
                         fontSize: 12,
                         color: Theme.of(sheetContext)

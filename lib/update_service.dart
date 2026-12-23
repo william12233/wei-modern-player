@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'settings_store.dart';
+import 'l10n.dart';
 
 /// In-app updates from GitHub Releases.
 ///
@@ -143,8 +144,7 @@ class UpdateService {
           _pickAsset((rel['assets'] as List).cast<Map<String, dynamic>>());
       if (asset == null) continue;
       String? checksumsUrl;
-      for (final a
-          in (rel['assets'] as List).cast<Map<String, dynamic>>()) {
+      for (final a in (rel['assets'] as List).cast<Map<String, dynamic>>()) {
         if ((a['name'] as String).toLowerCase() == 'sha256sums.txt') {
           checksumsUrl = a['browser_download_url'] as String;
         }
@@ -196,7 +196,7 @@ class UpdateService {
     }
     await sink.close();
     if (total > 0 && received != total) {
-      throw StateError('下載不完整：$received / $total');
+      throw StateError(trf('下載不完整：{0} / {1}', [received, total]));
     }
     await _verifyChecksum(update, file);
     if (isPortable) {
@@ -205,7 +205,7 @@ class UpdateService {
     }
     final result = await OpenFilex.open(file.path);
     if (result.type != ResultType.done) {
-      throw StateError('無法開啟安裝檔：${result.message}');
+      throw StateError(trf('無法開啟安裝檔：{0}', [result.message]));
     }
   }
 
@@ -215,21 +215,20 @@ class UpdateService {
   static Future<void> _verifyChecksum(UpdateInfo update, File file) async {
     final url = update.checksumsUrl;
     if (url == null) {
-      throw StateError('此版本沒有 SHA-256 校驗檔，拒絕安裝未驗證的更新');
+      throw StateError(tr('此版本沒有 SHA-256 校驗檔，拒絕安裝未驗證的更新'));
     }
-    final res = await http
-        .get(Uri.parse(url))
-        .timeout(const Duration(seconds: 20));
+    final res =
+        await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
-      throw StateError('校驗檔下載失敗：${res.statusCode}');
+      throw StateError(trf('校驗檔下載失敗：{0}', [res.statusCode]));
     }
     final expected = parseChecksums(res.body)[update.fileName];
     if (expected == null) {
-      throw StateError('校驗檔裡沒有 ${update.fileName}，拒絕安裝');
+      throw StateError(trf('校驗檔裡沒有 {0}，拒絕安裝', [update.fileName]));
     }
     final digest = await sha256.bind(file.openRead()).first;
     if (digest.toString() != expected) {
-      throw StateError('SHA-256 不符，檔案可能損壞或被竄改，已取消安裝');
+      throw StateError(tr('SHA-256 不符，檔案可能損壞或被竄改，已取消安裝'));
     }
   }
 
@@ -244,7 +243,7 @@ class UpdateService {
           "-DestinationPath '${staging.path}' -Force",
     ]);
     if (unzip.exitCode != 0) {
-      throw StateError('解壓更新失敗：${unzip.stderr}');
+      throw StateError(trf('解壓更新失敗：{0}', [unzip.stderr]));
     }
     // The zip contains a single top-level folder; flatten it.
     final inner = staging.listSync().whereType<Directory>().firstOrNull;

@@ -27,6 +27,7 @@ import 'path_diagnostics.dart';
 import 'player_page.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
+import 'l10n.dart';
 
 /// Settings option rows: concentric corners. The card (outer)
 /// radius minus the uniform inset around the inner control
@@ -46,29 +47,8 @@ const double aboutRowHeight = 42; // + 6+6 tile padding = 54 total
 /// on Windows, so the combined work is distributed under GPLv3;
 /// the full text is in the repo LICENSE file and every component's
 /// source is reachable from the links below.
-const String thirdPartyLicensesText = '''
-WMP — Wei Modern Player
-本程式以 GNU General Public License v3.0 (GPLv3) 授權。
-原始碼：https://github.com/william12233/wei-modern-player
-授權全文：repo 根目錄 LICENSE
-
-第三方元件
-• libmpv / mpv（播放核心）— GPLv3（Windows 版）/ LGPLv2.1+（Android 版建置）
-  https://github.com/mpv-player/mpv
-• FFmpeg（libmpv 內含）— LGPLv2.1+ / GPLv3（依建置選項）
-  https://ffmpeg.org
-• media_kit / media_kit_video / media_kit_hdr — MIT
-  https://github.com/media-kit/media-kit
-• Flutter — BSD-3-Clause
-  https://github.com/flutter/flutter
-• ExoPlayer / AndroidX Media3（系統引擎）— Apache-2.0
-  https://github.com/androidx/media
-• 其餘 Dart/Flutter 套件（file_picker、http、crypto 等）— MIT / BSD，
-  各套件授權見 pub.dev 對應頁面。
-
-GPLv3 元件的對應原始碼可由上方連結取得；WMP 本身的完整
-原始碼即公開於 GitHub repo，release 對應的 commit 可由 tag 查得。
-''';
+String get thirdPartyLicensesText => tr(
+    '\nWMP — Wei Modern Player\n本程式以 GNU General Public License v3.0 (GPLv3) 授權。\n原始碼：https://github.com/william12233/wei-modern-player\n授權全文：repo 根目錄 LICENSE\n\n第三方元件\n• libmpv / mpv（播放核心）— GPLv3（Windows 版）/ LGPLv2.1+（Android 版建置）\n  https://github.com/mpv-player/mpv\n• FFmpeg（libmpv 內含）— LGPLv2.1+ / GPLv3（依建置選項）\n  https://ffmpeg.org\n• media_kit / media_kit_video / media_kit_hdr — MIT\n  https://github.com/media-kit/media-kit\n• Flutter — BSD-3-Clause\n  https://github.com/flutter/flutter\n• ExoPlayer / AndroidX Media3（系統引擎）— Apache-2.0\n  https://github.com/androidx/media\n• 其餘 Dart/Flutter 套件（file_picker、http、crypto 等）— MIT / BSD，\n  各套件授權見 pub.dev 對應頁面。\n\nGPLv3 元件的對應原始碼可由上方連結取得；WMP 本身的完整\n原始碼即公開於 GitHub repo，release 對應的 commit 可由 tag 查得。\n');
 
 final _startupWatch = Stopwatch()..start();
 
@@ -80,7 +60,7 @@ Future<void> main(List<String> args) async {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: SingleChildScrollView(
-            child: Text('畫面錯誤：${details.exception}',
+            child: Text(trf('畫面錯誤：{0}', [details.exception]),
                 style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
           ),
         ),
@@ -90,6 +70,7 @@ Future<void> main(List<String> args) async {
   // Settings > About). Never blocks startup.
   unawaited(CrashLog.install());
   final settings = await SettingsStore.load();
+  L10n.setLanguage(settings.language);
   OpenCoordinator.instance.start();
 
   // External open (Windows file association / Android VIEW-SEND) =
@@ -114,8 +95,8 @@ Future<void> main(List<String> args) async {
       // Handed to the running instance (library session plays it and
       // back returns to the library; player-only session swaps the
       // file and still exits on close). Exit before any window.
-      await associationRegistration
-          .timeout(const Duration(seconds: 5), onTimeout: () {});
+      await associationRegistration.timeout(const Duration(seconds: 5),
+          onTimeout: () {});
       exit(0);
     }
     unawaited(associationRegistration);
@@ -133,17 +114,17 @@ Future<void> main(List<String> args) async {
   // Automatic perf + GPU diagnostics (About > 診斷資訊): measured
   // in-app, no manual benchmarking. First frame = startup done.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    settings.setStringSilent(
-        diagPerfKey, perfDiagText(startupMs: _startupWatch.elapsedMilliseconds));
+    settings.setStringSilent(diagPerfKey,
+        perfDiagText(startupMs: _startupWatch.elapsedMilliseconds));
   });
   if (Platform.isWindows) {
     unawaited(() async {
       try {
         final adapters =
             await _windowChannel.invokeListMethod<String>('gpuAdapters');
-        settings.setStringSilent(
-            diagGpuKey, gpuDiagText(adapters ?? const []));
-      } catch (_) {
+        settings.setStringSilent(diagGpuKey, gpuDiagText(adapters ?? const []));
+      } catch (e, st) {
+        CrashLog.recordCaught('main.dart:146', e, st);
         settings.setStringSilent(diagGpuKey, gpuDiagText(const []));
       }
     }());
@@ -177,10 +158,13 @@ const _windowChannel = MethodChannel('wmp/window');
 Future<void> bringWmpWindowToFront() async {
   try {
     await _windowChannel.invokeMethod<void>('bringToFront');
-  } catch (_) {
+  } catch (e, st) {
+    CrashLog.recordCaught('main.dart:180', e, st);
     try {
       await windowManager.focus();
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:183', e, st);
+    }
   }
 }
 
@@ -208,15 +192,16 @@ Future<bool> registerWindowsAssociations() async {
       r'HKCU\Software\Classes\WMP.Video',
       '/ve',
     ]);
-    if (check.exitCode != 0 ||
-        !'${check.stdout}'.contains('WMP Video')) {
+    if (check.exitCode != 0 || !'${check.stdout}'.contains('WMP Video')) {
       CrashLog.record('assoc-register',
           'readback mismatch exit ${check.exitCode}: ${check.stdout} ${check.stderr}');
       return false;
     }
     // Ask Explorer to refresh association icons/lists.
-    unawaited(Process.run('ie4uinit.exe', ['-show'])
-        .catchError((_) => ProcessResult(0, 0, '', '')));
+    unawaited(Process.run('ie4uinit.exe', ['-show']).catchError((e, st) {
+      CrashLog.recordCaught('main.dart:219', e, st);
+      return ProcessResult(0, 0, '', '');
+    }));
     return true;
   } catch (e) {
     CrashLog.record('assoc-register', e);
@@ -324,6 +309,9 @@ class WmpApp extends StatelessWidget {
         title: 'WMP',
         debugShowCheckedModeBanner: false,
         theme: wmpTheme(settings.theme),
+        locale: L10n.locale,
+        supportedLocales: const [Locale('zh', 'TW'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         navigatorObservers: [_NavObserver()],
         builder: (context, child) => Listener(
           onPointerDown: (event) {
@@ -648,7 +636,7 @@ String folderLocationLabel(String dirPath) {
   // Android internal storage root: /storage/emulated/<userId>/<folder>
   // (0 for the primary user, another id inside Secure Folder).
   if (int.tryParse(parent) != null && parts.contains('emulated')) {
-    return '內部儲存空間';
+    return tr('內部儲存空間');
   }
   return parent;
 }
@@ -673,7 +661,7 @@ class VideoThumb extends StatefulWidget {
 
   static int diagOk = 0;
   static int diagFailed = 0;
-  static String lastDiagnostic = '尚未生成';
+  static String lastDiagnostic = tr('尚未生成');
 
   @override
   State<VideoThumb> createState() => _VideoThumbState();
@@ -748,7 +736,7 @@ class _VideoThumbState extends State<VideoThumb> {
     }, onError: (Object e) {
       _inFlight.remove(path);
       VideoThumb.diagFailed++;
-      VideoThumb.lastDiagnostic = '生成失敗：$e';
+      VideoThumb.lastDiagnostic = trf('生成失敗：{0}', [e]);
       _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
       return null;
     });
@@ -793,12 +781,12 @@ class _VideoThumbState extends State<VideoThumb> {
         final grabbed = await _grabFrameWithLibmpv(path, dest, slot);
         if (grabbed == null) {
           VideoThumb.diagFailed++;
-          VideoThumb.lastDiagnostic = '生成失敗（libmpv 抓幀失敗）';
+          VideoThumb.lastDiagnostic = tr('生成失敗（libmpv 抓幀失敗）');
           _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
           return null;
         }
         VideoThumb.diagOk++;
-        VideoThumb.lastDiagnostic = '成功 ${grabbed ~/ 1024}KB（libmpv）';
+        VideoThumb.lastDiagnostic = trf('成功 {0}KB（libmpv）', [grabbed ~/ 1024]);
         _retryAt.remove(path);
         return dest;
       }
@@ -818,7 +806,8 @@ class _VideoThumbState extends State<VideoThumb> {
                 at: FcVideoThumbnailTime(sec, FcVideoThumbnailTimeUnit.seconds),
               )
               .timeout(const Duration(seconds: 8));
-        } catch (_) {
+        } catch (e, st) {
+          CrashLog.recordCaught('main.dart:821', e, st);
           ok = false;
         }
         final file = File(attempt);
@@ -827,7 +816,9 @@ class _VideoThumbState extends State<VideoThumb> {
           // Partial/empty output must never become a cache hit.
           try {
             if (file.existsSync()) file.deleteSync();
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:830', e, st);
+          }
           // 3s failing may be a short clip (try 1s); failing at 1s
           // too means the retriever cannot read this format at all,
           // so later timestamps would only waste decoder time.
@@ -838,35 +829,40 @@ class _VideoThumbState extends State<VideoThumb> {
           if (bestFile != null) {
             try {
               File(bestFile).deleteSync();
-            } catch (_) {}
+            } catch (e, st) {
+              CrashLog.recordCaught('main.dart:841', e, st);
+            }
           }
           bestFile = attempt;
           bestBytes = bytes;
         } else {
           try {
             file.deleteSync();
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:848', e, st);
+          }
         }
         if (!isProbablyBlankThumb(bestBytes)) break;
       }
       if (bestFile == null) {
         VideoThumb.diagFailed++;
-        VideoThumb.lastDiagnostic = '生成失敗（格式不支援或無權限）';
+        VideoThumb.lastDiagnostic = tr('生成失敗（格式不支援或無權限）');
         _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
         return null;
       }
       try {
         File(bestFile).renameSync(dest);
-      } catch (_) {
+      } catch (e, st) {
+        CrashLog.recordCaught('main.dart:860', e, st);
         return bestFile;
       }
       VideoThumb.diagOk++;
-      VideoThumb.lastDiagnostic = '成功 ${bestBytes ~/ 1024}KB';
+      VideoThumb.lastDiagnostic = trf('成功 {0}KB', [bestBytes ~/ 1024]);
       _retryAt.remove(path);
       return dest;
     } catch (e) {
       VideoThumb.diagFailed++;
-      VideoThumb.lastDiagnostic = '生成失敗：$e';
+      VideoThumb.lastDiagnostic = trf('生成失敗：{0}', [e]);
       _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
       return null;
     } finally {
@@ -901,7 +897,9 @@ class _VideoThumbState extends State<VideoThumb> {
           await platform
               .setProperty(k, v)
               .timeout(const Duration(milliseconds: 800));
-        } catch (_) {}
+        } catch (e, st) {
+          CrashLog.recordCaught('main.dart:904', e, st);
+        }
       }
 
       if (fresh) {
@@ -932,7 +930,8 @@ class _VideoThumbState extends State<VideoThumb> {
           await player
               .seek(Duration(milliseconds: (t * 1000).round()))
               .timeout(const Duration(seconds: 3));
-        } catch (_) {
+        } catch (e, st) {
+          CrashLog.recordCaught('main.dart:935', e, st);
           continue;
         }
         for (var i = 0; i < 40; i++) {
@@ -946,14 +945,19 @@ class _VideoThumbState extends State<VideoThumb> {
                     .getProperty('time-pos')
                     .timeout(const Duration(milliseconds: 500))) ??
                 -1;
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:949', e, st);
+          }
           if (seeking == 'no' && (pos - t).abs() <= 1.0) break;
           await Future<void>.delayed(const Duration(milliseconds: 75));
         }
         var bytes = await player
             .screenshot(format: 'image/jpeg')
             .timeout(const Duration(seconds: 4))
-            .catchError((_) => null);
+            .catchError((e, st) {
+          CrashLog.recordCaught('main.dart:956', e, st);
+          return null;
+        });
         if (bytes == null || bytes.isEmpty) {
           // Paused seek sometimes has no frame ready until playback
           // runs briefly (audio is null, nothing is heard).
@@ -964,7 +968,9 @@ class _VideoThumbState extends State<VideoThumb> {
             bytes = await player
                 .screenshot(format: 'image/jpeg')
                 .timeout(const Duration(seconds: 4));
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:967', e, st);
+          }
         }
         if (bytes == null || bytes.isEmpty) {
           if (sec == 1) break;
@@ -977,20 +983,25 @@ class _VideoThumbState extends State<VideoThumb> {
       if (best == null || best.isEmpty) return null;
       await File(dest).writeAsBytes(best, flush: true);
       return best.length;
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:980', e, st);
       // A wedged shared player must not poison later thumbnails:
       // drop it, the next grab in this slot creates a fresh one.
       _thumbPlayers[slot] = null;
       try {
         await player?.dispose().timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('main.dart:986', e, st);
+      }
       return null;
     } finally {
       // Release the decoder between files; the player itself is
       // reused for the next thumbnail in this slot.
       try {
         await player?.stop().timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('main.dart:993', e, st);
+      }
     }
   }
 
@@ -1049,8 +1060,7 @@ class _HomeShellState extends State<HomeShell> {
       // error surface when up to date or offline. Delayed past
       // first frame so library rendering/scanning wins startup.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _launchUpdateTimer =
-            Timer(const Duration(seconds: 2), () async {
+        _launchUpdateTimer = Timer(const Duration(seconds: 2), () async {
           try {
             final update =
                 await UpdateService.check(widget.settings.updateChannel);
@@ -1058,7 +1068,8 @@ class _HomeShellState extends State<HomeShell> {
               return;
             }
             await showUpdateDialog(context, widget.settings, known: update);
-          } catch (_) {
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:1061', e, st);
             // Silent: manual check in Settings still reports.
           }
         });
@@ -1126,7 +1137,7 @@ class _HomeShellState extends State<HomeShell> {
       Icons.folder_outlined,
       Icons.history,
     ];
-    const labels = ['媒體庫', '紀錄'];
+    final labels = [tr('媒體庫'), tr('紀錄')];
     final shell = Scaffold(
       body: Row(
         children: [
@@ -1244,10 +1255,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
       if (!mounted) return;
       setState(() {
         _update = update;
-        _phase =
-            update == null ? _UpdatePhase.latest : _UpdatePhase.confirm;
+        _phase = update == null ? _UpdatePhase.latest : _UpdatePhase.confirm;
       });
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:1250', e, st);
       if (mounted) setState(() => _phase = _UpdatePhase.failed);
     }
   }
@@ -1269,46 +1280,47 @@ class _UpdateDialogState extends State<UpdateDialog> {
           _progress = 1;
         });
       }
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:1272', e, st);
       if (mounted) setState(() => _phase = _UpdatePhase.failed);
     }
   }
 
   String get _title => switch (_phase) {
-        _UpdatePhase.confirm =>
-          '新版本 ${_update!.version}${_update!.isPreview ? '（預覽版）' : ''}',
-        _UpdatePhase.downloading => '下載更新 ${_update!.version}',
-        _ => '更新',
+        _UpdatePhase.confirm => trf('新版本 {0}{1}',
+            [_update!.version, _update!.isPreview ? tr('（預覽版）') : '']),
+        _UpdatePhase.downloading => trf('下載更新 {0}', [_update!.version]),
+        _ => tr('更新'),
       };
 
   Widget _body() {
     switch (_phase) {
       case _UpdatePhase.checking:
-        return const Row(children: [
+        return Row(children: [
           SizedBox(
               width: 18,
               height: 18,
               child: CircularProgressIndicator(strokeWidth: 2)),
           SizedBox(width: 12),
-          Text('檢查更新中…'),
+          Text(tr('檢查更新中…')),
         ]);
       case _UpdatePhase.latest:
-        return const Text('已是最新版本');
+        return Text(tr('已是最新版本'));
       case _UpdatePhase.failed:
-        return const Text('更新失敗，請稍後再試');
+        return Text(tr('更新失敗，請稍後再試'));
       case _UpdatePhase.downloading:
         final p = _progress ?? 0;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('下載中… ${(p * 100).round()}%'),
+            Text(trf('下載中… {0}%', [(p * 100).round()])),
             const SizedBox(height: 12),
             LinearProgressIndicator(value: p),
           ],
         );
       case _UpdatePhase.done:
-        return const Text('下載完成，正在開啟安裝程式…');
+        return Text(tr('下載完成，正在開啟安裝程式…'));
       case _UpdatePhase.confirm:
         final notes = parseReleaseNotes(_update!.notes);
         // Scrollable change list: long notes scroll inside the
@@ -1320,7 +1332,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (notes.isEmpty) const Text('（無更新說明）'),
+                if (notes.isEmpty) Text(tr('（無更新說明）')),
                 for (final note in notes)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -1347,8 +1359,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
     final style = ButtonStyle(
       minimumSize:
           const WidgetStatePropertyAll(Size(0, updateDialogButtonHeight)),
-      maximumSize:
-          const WidgetStatePropertyAll(Size(double.infinity, updateDialogButtonHeight)),
+      maximumSize: const WidgetStatePropertyAll(
+          Size(double.infinity, updateDialogButtonHeight)),
       shape: WidgetStatePropertyAll(RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(updateDialogButtonRadius))),
       textStyle: const WidgetStatePropertyAll(
@@ -1382,7 +1394,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           children: [
             Expanded(
               child: _button(
-                '關閉',
+                tr('關閉'),
                 downloading ? null : () => Navigator.pop(context),
                 key: const Key('updateCloseButton'),
               ),
@@ -1390,7 +1402,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
             if (_phase == _UpdatePhase.confirm) ...[
               const SizedBox(width: 8),
               Expanded(
-                child: _button('下載更新', _download,
+                child: _button(tr('下載更新'), _download,
                     filled: true, key: const Key('updateDownloadButton')),
               ),
             ],
@@ -1580,7 +1592,7 @@ class MetaProbe {
 
   /// Visible probe diagnostics (settings > about). Never silent:
   /// the last probe outcome is always readable on device.
-  static String lastDiagnostic = '尚未探測';
+  static String lastDiagnostic = tr('尚未探測');
   static int diagComplete = 0;
   static int diagPartial = 0;
   static int diagFailed = 0;
@@ -1709,7 +1721,8 @@ class MetaProbe {
         return await platform
             .getProperty(name)
             .timeout(const Duration(milliseconds: 800));
-      } catch (_) {
+      } catch (e, st) {
+        CrashLog.recordCaught('main.dart:1712', e, st);
         return '';
       }
     }
@@ -1748,7 +1761,8 @@ class MetaProbe {
           .getProperty(name)
           .timeout(const Duration(milliseconds: 800)));
       return (v != null && v > 0) ? v : null;
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:1751', e, st);
       return null;
     }
   }
@@ -1759,7 +1773,9 @@ class MetaProbe {
       await platform
           .setProperty(name, value)
           .timeout(const Duration(milliseconds: 800));
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:1762', e, st);
+    }
   }
 
   static Future<VideoMeta?> _probe(SettingsStore settings, String path) async {
@@ -1829,11 +1845,17 @@ class MetaProbe {
             directW = int.tryParse(await platform
                 .getProperty('dwidth')
                 .timeout(const Duration(milliseconds: 800))
-                .catchError((_) => ''));
+                .catchError((e, st) {
+              CrashLog.recordCaught('main.dart:1832', e, st);
+              return '';
+            }));
             directH = int.tryParse(await platform
                 .getProperty('dheight')
                 .timeout(const Duration(milliseconds: 800))
-                .catchError((_) => ''));
+                .catchError((e, st) {
+              CrashLog.recordCaught('main.dart:1836', e, st);
+              return '';
+            }));
           }
           final track = _videoTrack(player);
           final v = player.state.videoParams;
@@ -1848,10 +1870,10 @@ class MetaProbe {
             containerFps: containerFps,
             estimatedFps: estimatedFps,
           );
-          lastDiagnostic =
-              '時長=${meta.durationSec} 解析度=${meta.width}x${meta.height} '
+          lastDiagnostic = trf('時長={0} 解析度={1}x{2} ',
+                  [meta.durationSec, meta.width, meta.height]) +
               'fps=${meta.fps} trackList=${trackProps.h} stateTrack=${track?.h} '
-              'params=${v.dh} containerFps=$containerFps';
+                  'params=${v.dh} containerFps=$containerFps';
           debugPrint('[MetaProbe] $lastDiagnostic');
           if (!meta.hasAny) {
             diagFailed++;
@@ -1881,14 +1903,16 @@ class MetaProbe {
         } finally {
           try {
             await player.dispose().timeout(const Duration(seconds: 2));
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:1884', e, st);
+          }
         }
       } finally {
         _release();
       }
     } catch (e) {
       diagFailed++;
-      lastDiagnostic = '探測失敗：$e';
+      lastDiagnostic = trf('探測失敗：{0}', [e]);
       debugPrint('[MetaProbe] $lastDiagnostic');
       _failedAt[path] = DateTime.now();
       _retryAt[path] = DateTime.now().add(_retryCooldown);
@@ -1999,8 +2023,8 @@ class _LibraryPageState extends State<LibraryPage> {
         // Folder). Scanning another profile's root is unreadable.
         androidRoot = await OpenCoordinator.instance.androidStorageRoot();
         if (mediaDenied) {
-          _scanError = '沒有影片與音訊權限，無法掃描媒體庫。'
-              '請在系統設定允許 WMP 存取影片與音訊後再試。';
+          _scanError =
+              tr('沒有影片與音訊權限，無法掃描媒體庫。') + tr('請在系統設定允許 WMP 存取影片與音訊後再試。');
           if (mounted) setState(() => _folders = []);
           return;
         }
@@ -2042,7 +2066,9 @@ class _LibraryPageState extends State<LibraryPage> {
           if (_modified.containsKey(v.path)) continue;
           try {
             _modified[v.path] = v.statSync().modified;
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:2045', e, st);
+          }
         }
       }
       _modified.removeWhere((path, _) => !livePaths.contains(path));
@@ -2075,7 +2101,7 @@ class _LibraryPageState extends State<LibraryPage> {
       }
     } catch (e) {
       if (generation == _scanGeneration) {
-        _scanError = '掃描失敗：$e';
+        _scanError = trf('掃描失敗：{0}', [e]);
       }
     } finally {
       // Whatever happened above, the spinner always stops.
@@ -2134,7 +2160,8 @@ class _LibraryPageState extends State<LibraryPage> {
       final stat = await dir.stat().timeout(const Duration(seconds: 5));
       if (stat.type == FileSystemEntityType.notFound) return;
       dirModified = stat.modified;
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:2137', e, st);
       return;
     }
     final cached = _scanCache[dir.path];
@@ -2171,7 +2198,9 @@ class _LibraryPageState extends State<LibraryPage> {
             len = await e
                 .length()
                 .timeout(const Duration(seconds: 3), onTimeout: () => 0);
-          } catch (_) {}
+          } catch (e, st) {
+            CrashLog.recordCaught('main.dart:2174', e, st);
+          }
           sizes[e.path] = len;
           bytes += len;
         } else if (e is Directory && depth < 2) {
@@ -2186,12 +2215,12 @@ class _LibraryPageState extends State<LibraryPage> {
           sizes: Map.of(sizes),
           bytes: bytes,
           subdirs: List.of(subdirs));
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('main.dart:2189', e, st);
       // A failed listing is never cached as "empty".
       _scanCache.remove(dir.path);
       if (depth == 0 && videos.isEmpty && subdirs.isEmpty) {
-        _scanError = '讀不到儲存空間（${dir.path}），'
-            '可能是權限不足或此資料夾無法存取。';
+        _scanError = trf('讀不到儲存空間（{0}），', [dir.path]) + tr('可能是權限不足或此資料夾無法存取。');
       }
     }
     if (videos.isNotEmpty) {
@@ -2289,22 +2318,22 @@ class _LibraryPageState extends State<LibraryPage> {
           if (Platform.isWindows)
             ListTile(
               leading: const Icon(Icons.file_copy_outlined, size: 20),
-              title: const Text('檢查重複影片', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('用畫面指紋找重複與長短版'),
+              title: Text(tr('檢查重複影片'), style: TextStyle(fontSize: 14)),
+              subtitle: Text(tr('用畫面指紋找重複與長短版')),
               onTap: () => Navigator.pop(context, 'duplicates'),
             ),
           if (Platform.isWindows)
             ListTile(
               leading: const Icon(Icons.crop, size: 20),
-              title: const Text('去黑邊轉直立', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('批次偵測左右黑邊，輸出直立影片到裁切結果'),
+              title: Text(tr('去黑邊轉直立'), style: TextStyle(fontSize: 14)),
+              subtitle: Text(tr('批次偵測左右黑邊，輸出直立影片到裁切結果')),
               onTap: () => Navigator.pop(context, 'crop'),
             ),
           if (isCustomRoot)
             ListTile(
               leading: const Icon(Icons.folder_off_outlined, size: 20),
-              title: const Text('移除資料夾', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('只從媒體庫移除，不刪除檔案'),
+              title: Text(tr('移除資料夾'), style: TextStyle(fontSize: 14)),
+              subtitle: Text(tr('只從媒體庫移除，不刪除檔案')),
               onTap: () => Navigator.pop(context, 'remove'),
             ),
           const SizedBox(height: 8),
@@ -2331,15 +2360,15 @@ class _LibraryPageState extends State<LibraryPage> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
-          title: const Text('移除資料夾'),
+          title: Text(tr('移除資料夾')),
           content: Text(f.dir.path),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消')),
+                child: Text(tr('取消'))),
             FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('移除')),
+                child: Text(tr('移除'))),
           ],
         ),
       );
@@ -2365,7 +2394,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final url = await showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('開啟網路影片'),
+        title: Text(tr('開啟網路影片')),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -2375,10 +2404,10 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context), child: const Text('取消')),
+              onPressed: () => Navigator.pop(context), child: Text(tr('取消'))),
           FilledButton(
               onPressed: () => Navigator.pop(context, controller.text.trim()),
-              child: const Text('播放')),
+              child: Text(tr('播放'))),
         ],
       ),
     );
@@ -2387,7 +2416,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final uri = Uri.tryParse(url);
     if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('網址格式不正確')));
+          .showSnackBar(SnackBar(content: Text(tr('網址格式不正確'))));
       return;
     }
     Navigator.of(context).push(MaterialPageRoute(
@@ -2437,15 +2466,15 @@ class _LibraryPageState extends State<LibraryPage> {
               title: _searching
                   ? TextField(
                       autofocus: true,
-                      decoration: const InputDecoration(
-                        hintText: '搜尋影片',
+                      decoration: InputDecoration(
+                        hintText: tr('搜尋影片'),
                         border: InputBorder.none,
                       ),
                       style: const TextStyle(fontSize: 14),
                       onChanged: (v) => setState(() => _query = v.trim()),
                     )
                   : Text(_openFolder == null
-                      ? '媒體庫'
+                      ? tr('媒體庫')
                       : _openFolder!.path.split(Platform.pathSeparator).last),
               leading: _openFolder == null
                   ? null
@@ -2518,11 +2547,11 @@ class _LibraryPageState extends State<LibraryPage> {
                                   style: const TextStyle(fontSize: 13)),
                               const SizedBox(height: 12),
                               FilledButton(
-                                  onPressed: _scan, child: const Text('重新掃描')),
+                                  onPressed: _scan, child: Text(tr('重新掃描'))),
                             ],
                           ),
                         )
-                      : const Text('尚未找到影片')),
+                      : Text(tr('尚未找到影片'))),
         ),
       ]);
     }
@@ -2533,7 +2562,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 _matches(f.name) || f.videos.any((v) => _matches(v.path)))
             .toList();
     if (shown.isEmpty) {
-      return const Center(child: Text('找不到符合的影片'));
+      return Center(child: Text(tr('找不到符合的影片')));
     }
     final watched = widget.settings.recentFiles.toSet();
     final showThumb = _field('fieldThumb', true);
@@ -2605,7 +2634,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         fontSize: 12.5, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Wrap(spacing: 5, runSpacing: 5, children: [
-                  _metaChip('${f.videos.length} 部'),
+                  _metaChip(trf('{0} 部', [f.videos.length])),
                   if (showSize) _metaChip(_size(f.totalBytes)),
                 ]),
               ],
@@ -2672,7 +2701,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               fontSize: 11, color: scheme.onSurfaceVariant)),
                       const SizedBox(height: 5),
                       Wrap(spacing: 5, runSpacing: 5, children: [
-                        _metaChip('${f.videos.length} 部'),
+                        _metaChip(trf('{0} 部', [f.videos.length])),
                         if (showSize) _metaChip(_size(f.totalBytes)),
                       ]),
                     ],
@@ -2697,7 +2726,7 @@ class _LibraryPageState extends State<LibraryPage> {
           child: Center(
               child: _scanning
                   ? const CircularProgressIndicator()
-                  : const Text('找不到符合的影片')),
+                  : Text(tr('找不到符合的影片'))),
         ),
       ]);
     }
@@ -2783,7 +2812,7 @@ class _LibraryPageState extends State<LibraryPage> {
           '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}'));
     }
     if (_field('fieldSubtitle', true) && _hasSidecarSubtitle(v.path)) {
-      chips.add(_metaChip('字幕'));
+      chips.add(_metaChip(tr('字幕')));
     }
     return chips;
   }
@@ -2809,7 +2838,7 @@ class _LibraryPageState extends State<LibraryPage> {
           ListTile(
             leading: Icon(Icons.delete_outline,
                 size: 20, color: Theme.of(context).colorScheme.error),
-            title: Text('刪除檔案',
+            title: Text(tr('刪除檔案'),
                 style: TextStyle(
                     fontSize: 14, color: Theme.of(context).colorScheme.error)),
             onTap: () => Navigator.pop(context, 'delete'),
@@ -2826,18 +2855,18 @@ class _LibraryPageState extends State<LibraryPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('刪除檔案'),
-        content: Text('「$name」會從裝置上刪除，不可復原。'
-            '${Platform.isAndroid ? '系統可能會再問一次確認。' : ''}'),
+        title: Text(tr('刪除檔案')),
+        content: Text(trf('「{0}」會從裝置上刪除，不可復原。', [name]) +
+            '${Platform.isAndroid ? tr('系統可能會再問一次確認。') : ''}'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消')),
+              child: Text(tr('取消'))),
           FilledButton(
               style: FilledButton.styleFrom(
                   backgroundColor: Theme.of(context).colorScheme.error),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('刪除')),
+              child: Text(tr('刪除'))),
         ],
       ),
     );
@@ -2850,10 +2879,10 @@ class _LibraryPageState extends State<LibraryPage> {
       _removeFromLibrary(v.path);
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('檔案已刪除')));
+          .showSnackBar(SnackBar(content: Text(tr('檔案已刪除'))));
     } else if (result.reason != 'cancelled') {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(result.reason ?? '刪除失敗')));
+          .showSnackBar(SnackBar(content: Text(result.reason ?? tr('刪除失敗'))));
     }
   }
 
@@ -3035,7 +3064,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
           final settings = widget.settings;
           return AlertDialog(
-            title: const Text('排序與檢視', style: TextStyle(fontSize: 17)),
+            title: Text(tr('排序與檢視'), style: TextStyle(fontSize: 17)),
             content: SizedBox(
               width: 420,
               child: SingleChildScrollView(
@@ -3043,11 +3072,12 @@ class _LibraryPageState extends State<LibraryPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    sectionTitle('排序依據'),
+                    sectionTitle(tr('排序依據')),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        optionTile(Icons.text_fields, '名稱', _sortMode == 'name',
+                        optionTile(
+                            Icons.text_fields, tr('名稱'), _sortMode == 'name',
                             () {
                           settings.setString('librarySort', 'name');
                           settings.setBool('librarySortAsc', true);
@@ -3055,21 +3085,22 @@ class _LibraryPageState extends State<LibraryPage> {
                         }),
                         const SizedBox(width: 8),
                         optionTile(
-                            Icons.schedule, '時長', _sortMode == 'duration', () {
+                            Icons.schedule, tr('時長'), _sortMode == 'duration',
+                            () {
                           settings.setString('librarySort', 'duration');
                           settings.setBool('librarySortAsc', false);
                           _applySort();
                         }),
                         const SizedBox(width: 8),
-                        optionTile(Icons.calendar_month_outlined, '日期',
+                        optionTile(Icons.calendar_month_outlined, tr('日期'),
                             _sortMode == 'date', () {
                           settings.setString('librarySort', 'date');
                           settings.setBool('librarySortAsc', false);
                           _applySort();
                         }),
                         const SizedBox(width: 8),
-                        optionTile(Icons.swap_vert, '大小', _sortMode == 'size',
-                            () {
+                        optionTile(
+                            Icons.swap_vert, tr('大小'), _sortMode == 'size', () {
                           settings.setString('librarySort', 'size');
                           settings.setBool('librarySortAsc', false);
                           _applySort();
@@ -3086,8 +3117,10 @@ class _LibraryPageState extends State<LibraryPage> {
                         borderRadius: BorderRadius.circular(9),
                         child: Row(
                           children: [
-                            directionBox(_sortMode == 'date' ? '由舊到新' : '升序',
-                                Icons.keyboard_arrow_up, _sortAsc, () {
+                            directionBox(
+                                _sortMode == 'date' ? tr('由舊到新') : tr('升序'),
+                                Icons.keyboard_arrow_up,
+                                _sortAsc, () {
                               settings.setBool('librarySortAsc', true);
                               _applySort();
                             }),
@@ -3095,8 +3128,10 @@ class _LibraryPageState extends State<LibraryPage> {
                                 width: 1,
                                 height: 36,
                                 color: scheme.outlineVariant),
-                            directionBox(_sortMode == 'date' ? '由新到舊' : '降序',
-                                Icons.keyboard_arrow_down, !_sortAsc, () {
+                            directionBox(
+                                _sortMode == 'date' ? tr('由新到舊') : tr('降序'),
+                                Icons.keyboard_arrow_down,
+                                !_sortAsc, () {
                               settings.setBool('librarySortAsc', false);
                               _applySort();
                             }),
@@ -3111,17 +3146,17 @@ class _LibraryPageState extends State<LibraryPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              sectionTitle('檢視模式'),
+                              sectionTitle(tr('檢視模式')),
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  optionTile(Icons.folder_outlined, '資料夾',
+                                  optionTile(Icons.folder_outlined, tr('資料夾'),
                                       _viewMode == 'folder', () {
                                     settings.setString(
                                         'libraryViewMode', 'folder');
                                   }),
                                   const SizedBox(width: 8),
-                                  optionTile(Icons.movie_outlined, '全部影片',
+                                  optionTile(Icons.movie_outlined, tr('全部影片'),
                                       _viewMode == 'all', () {
                                     settings.setString(
                                         'libraryViewMode', 'all');
@@ -3136,16 +3171,16 @@ class _LibraryPageState extends State<LibraryPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              sectionTitle('版面'),
+                              sectionTitle(tr('版面')),
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  optionTile(Icons.view_list_outlined, '列表',
+                                  optionTile(Icons.view_list_outlined, tr('列表'),
                                       _layout == 'list', () {
                                     settings.setString('libraryLayout', 'list');
                                   }),
                                   const SizedBox(width: 8),
-                                  optionTile(Icons.grid_view_outlined, '網格',
+                                  optionTile(Icons.grid_view_outlined, tr('網格'),
                                       _layout == 'grid', () {
                                     settings.setString('libraryLayout', 'grid');
                                   }),
@@ -3156,19 +3191,19 @@ class _LibraryPageState extends State<LibraryPage> {
                         ),
                       ],
                     ),
-                    sectionTitle('顯示欄位'),
+                    sectionTitle(tr('顯示欄位')),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
                         for (final (key, label, fallback) in [
-                          ('fieldThumb', '預覽圖', true),
-                          ('fieldSubtitle', '字幕標示', true),
-                          ('fieldFullName', '完整檔名', false),
-                          ('fieldSize', '大小', true),
-                          ('fieldResolution', '解析度', true),
-                          ('fieldFramerate', '幀率', true),
-                          ('fieldDate', '日期', false),
+                          ('fieldThumb', tr('預覽圖'), true),
+                          ('fieldSubtitle', tr('字幕標示'), true),
+                          ('fieldFullName', tr('完整檔名'), false),
+                          ('fieldSize', tr('大小'), true),
+                          ('fieldResolution', tr('解析度'), true),
+                          ('fieldFramerate', tr('幀率'), true),
+                          ('fieldDate', tr('日期'), false),
                         ])
                           FilterChip(
                             label: Text(label,
@@ -3194,7 +3229,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         horizontal: 20, vertical: 10),
                   ),
                   onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('完成')),
+                  child: Text(tr('完成'))),
             ],
           );
         },
@@ -3230,7 +3265,7 @@ class HistoryPage extends StatelessWidget {
         final rest = recent.where((p) => !continuing.contains(p)).toList();
         return Scaffold(
           appBar: AppBar(
-            title: const Text('紀錄'),
+            title: Text(tr('紀錄')),
             actions: [
               if (recent.isNotEmpty)
                 TextButton(
@@ -3239,20 +3274,20 @@ class HistoryPage extends StatelessWidget {
                     minimumSize: const Size(0, 36),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text('全部刪除', style: TextStyle(fontSize: 13)),
+                  child: Text(tr('全部刪除'), style: TextStyle(fontSize: 13)),
                   onPressed: () async {
                     final ok = await showDialog<bool>(
                       context: context,
                       builder: (_) => AlertDialog(
-                        title: const Text('清除紀錄'),
-                        content: const Text('繼續觀看與最近播放都會清除，續播位置一併刪除。'),
+                        title: Text(tr('清除紀錄')),
+                        content: Text(tr('繼續觀看與最近播放都會清除，續播位置一併刪除。')),
                         actions: [
                           TextButton(
                               onPressed: () => Navigator.pop(context, false),
-                              child: const Text('取消')),
+                              child: Text(tr('取消'))),
                           FilledButton(
                               onPressed: () => Navigator.pop(context, true),
-                              child: const Text('清除')),
+                              child: Text(tr('清除'))),
                         ],
                       ),
                     );
@@ -3266,17 +3301,19 @@ class HistoryPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             children: [
               if (continuing.isNotEmpty) ...[
-                const _SectionTitle('繼續觀看'),
+                _SectionTitle(tr('繼續觀看')),
                 for (final p in continuing)
                   _historyTile(context, p,
-                      subtitle:
-                          '看到 ${(resume[p]! ~/ 60)}:${(resume[p]! % 60).toString().padLeft(2, '0')}',
+                      subtitle: trf('看到 {0}:{1}', [
+                        (resume[p]! ~/ 60),
+                        (resume[p]! % 60).toString().padLeft(2, '0')
+                      ]),
                       progress: (settings.resumeDurations[p] ?? 0) > 0
                           ? resume[p]! / settings.resumeDurations[p]!
                           : null),
                 const SizedBox(height: 10),
               ],
-              if (rest.isNotEmpty) const _SectionTitle('最近播放'),
+              if (rest.isNotEmpty) _SectionTitle(tr('最近播放')),
               if (recent.isEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 48, 12, 12),
@@ -3288,7 +3325,7 @@ class HistoryPage extends StatelessWidget {
                             .onSurfaceVariant
                             .withValues(alpha: 0.5)),
                     const SizedBox(height: 12),
-                    Text('尚無紀錄',
+                    Text(tr('尚無紀錄'),
                         style: TextStyle(
                             fontSize: 13,
                             color: Theme.of(context)
@@ -3312,10 +3349,10 @@ class HistoryPage extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
-      content: const Text('已刪除紀錄'),
+      content: Text(tr('已刪除紀錄')),
       duration: const Duration(seconds: 4),
       action: SnackBarAction(
-        label: '復原',
+        label: tr('復原'),
         onPressed: () => settings.restoreHistoryEntry(path,
             index: index < 0 ? 0 : index,
             resumeSeconds: resumeSeconds,
@@ -3506,13 +3543,13 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   List<(String, String)> get _categories => [
-        ('appearance', '外觀'),
-        ('quality', '解碼與畫質'),
-        ('playback', '播放'),
-        ('playerDisplay', '播放器顯示'),
-        ('subtitle', '字幕與音訊'),
-        ('keys', _isAndroid ? '手勢' : '快捷鍵'),
-        ('about', '關於'),
+        ('appearance', tr('外觀')),
+        ('quality', tr('解碼與畫質')),
+        ('playback', tr('播放')),
+        ('playerDisplay', tr('播放器顯示')),
+        ('subtitle', tr('字幕與音訊')),
+        ('keys', _isAndroid ? tr('手勢') : tr('快捷鍵')),
+        ('about', tr('關於')),
       ];
 
   @override
@@ -3529,7 +3566,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(selected == null
-              ? '設定'
+              ? tr('設定')
               : _categories.firstWhere((c) => c.$1 == selected).$2),
           leading: narrow && selected != null
               ? IconButton(
@@ -3569,8 +3606,8 @@ class _SettingsPageState extends State<SettingsPage> {
               contentPadding: const EdgeInsets.fromLTRB(
                   14, settingsRowInset, settingsRowInset, settingsRowInset),
               minVerticalPadding: 0,
-              title: Text(label, style: const TextStyle(fontSize: 14)),
-              trailing: const Icon(Icons.chevron_right, size: 18),
+              title: Text(label, style: TextStyle(fontSize: 14)),
+              trailing: Icon(Icons.chevron_right, size: 18),
               onTap: () => setState(() => _category = id),
             ),
           ),
@@ -3583,7 +3620,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return ListenableBuilder(
       listenable: s,
       builder: (_, __) => contentCap(ListView(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.all(12),
         children: switch (id) {
           'appearance' => _appearance(s),
           'quality' => _quality(s),
@@ -3599,44 +3636,59 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<Widget> _appearance(SettingsStore s) => [
         _row(
-            '主題',
+            tr('語言'),
+            SegmentedButton<AppLanguage>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                    value: AppLanguage.system, label: Text(tr('跟隨系統'))),
+                ButtonSegment(value: AppLanguage.zhTw, label: Text(tr('繁體中文'))),
+                ButtonSegment(value: AppLanguage.en, label: Text('English')),
+              ],
+              selected: {s.language},
+              onSelectionChanged: (v) => s.language = v.first,
+            )),
+        _row(
+            tr('主題'),
             SegmentedButton<AppTheme>(
               showSelectedIcon: false,
-              segments: const [
+              segments: [
                 ButtonSegment(
                     value: AppTheme.graphite,
                     label: Row(mainAxisSize: MainAxisSize.min, children: [
                       _ThemeDot(Color(0xFFB8C4CE)),
                       SizedBox(width: 6),
-                      Text('石墨柔和'),
+                      Text(tr('石墨柔和')),
                     ])),
                 ButtonSegment(
                     value: AppTheme.blackGold,
                     label: Row(mainAxisSize: MainAxisSize.min, children: [
                       _ThemeDot(Color(0xFFD8B36A)),
                       SizedBox(width: 6),
-                      Text('影院黑金'),
+                      Text(tr('影院黑金')),
                     ])),
               ],
               selected: {s.theme},
               onSelectionChanged: (v) => s.theme = v.first,
             )),
         _row(
-            '媒體庫樣式',
+            tr('媒體庫樣式'),
             SegmentedButton<LibraryStyle>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: LibraryStyle.folder, label: Text('資料夾')),
-                ButtonSegment(value: LibraryStyle.poster, label: Text('海報')),
+              segments: [
+                ButtonSegment(
+                    value: LibraryStyle.folder, label: Text(tr('資料夾'))),
+                ButtonSegment(
+                    value: LibraryStyle.poster, label: Text(tr('海報'))),
               ],
               selected: {s.libraryStyle},
               onSelectionChanged: (v) => s.libraryStyle = v.first,
             )),
         _sliderRow(
-          '控制欄自動隱藏',
+          tr('控制欄自動隱藏'),
           s.autoHideSeconds > 10
-              ? '不隱藏'
-              : '${s.autoHideSeconds.toStringAsFixed(1)} 秒',
+              ? tr('不隱藏')
+              : trf('{0} 秒', [s.autoHideSeconds.toStringAsFixed(1)]),
           s.autoHideSeconds,
           1,
           10.5,
@@ -3650,7 +3702,7 @@ class _SettingsPageState extends State<SettingsPage> {
   // Decode & quality: dropdown rows (name left, ? help, option right).
   List<Widget> _quality(SettingsStore s) => [
         _explainDropdownRow(
-          title: '播放引擎',
+          title: tr('播放引擎'),
           value: s.playbackEngine.name,
           options: [
             ('libmpv', 'libmpv'),
@@ -3660,103 +3712,97 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
           onChanged: (v) => s.playbackEngine = PlaybackEngine.values.byName(v),
-          what: '決定影片由哪個播放核心播放。libmpv是內建的播放核心，'
-              '功能最完整；系統播放器是裝置內建的播放器。'
-              '切換後要離開播放器、重新進入才會生效，播放中不會即時切換。',
-          diff: 'libmpv：格式支援最廣（mkv、各種字幕與音軌都行），'
-              '縮放演算法、HDR 映射、去色帶、補幀、字幕大小與延遲等'
-              '本頁與字幕頁的設定都能用。'
-              '系統播放器：解碼走系統硬解，'
-              '但只支援系統認得的格式（Windows 上 mkv／HEVC 等可能播不出來，'
-              '要看系統裝了什麼解碼器），而且不支援縮放演算法、HDR 映射、'
-              '去色帶、補幀、字幕／音軌切換、字幕延遲、截圖與 A-B 循環，'
-              '相關設定會標示「系統播放器不支援」。'
-              '倍速、音量、續播、佇列與自動下一部兩邊都能用。',
-          who: '一般保持 libmpv就好。想試系統播放器的解碼表現、'
-              '或 libmpv在某支影片有問題時，再切系統播放器試試；'
-              '系統播放器播不出來的格式切回 libmpv即可。',
-          perf: '兩邊都用硬解時效能接近。系統播放器少了畫面處理，'
-              '理論上更省電，但畫質調整也完全交給系統；'
-              '實際差異要看裝置與影片格式。',
+          what: tr('決定影片由哪個播放核心播放。libmpv是內建的播放核心，') +
+              tr('功能最完整；系統播放器是裝置內建的播放器。') +
+              tr('切換後要離開播放器、重新進入才會生效，播放中不會即時切換。'),
+          diff: tr('libmpv：格式支援最廣（mkv、各種字幕與音軌都行），') +
+              tr('縮放演算法、HDR 映射、去色帶、補幀、字幕大小與延遲等') +
+              tr('本頁與字幕頁的設定都能用。') +
+              tr('系統播放器：解碼走系統硬解，') +
+              tr('但只支援系統認得的格式（Windows 上 mkv／HEVC 等可能播不出來，') +
+              tr('要看系統裝了什麼解碼器），而且不支援縮放演算法、HDR 映射、') +
+              tr('去色帶、補幀、字幕／音軌切換、字幕延遲、截圖與 A-B 循環，') +
+              tr('相關設定會標示「系統播放器不支援」。') +
+              tr('倍速、音量、續播、佇列與自動下一部兩邊都能用。'),
+          who: tr('一般保持 libmpv就好。想試系統播放器的解碼表現、') +
+              tr('或 libmpv在某支影片有問題時，再切系統播放器試試；') +
+              tr('系統播放器播不出來的格式切回 libmpv即可。'),
+          perf: tr('兩邊都用硬解時效能接近。系統播放器少了畫面處理，') +
+              tr('理論上更省電，但畫質調整也完全交給系統；') +
+              tr('實際差異要看裝置與影片格式。'),
         ),
         if (_isWindows)
           _explainDropdownRow(
-            title: '渲染器',
+            title: tr('渲染器'),
             unsupported: _unsupported(s, 'rendererMode'),
             value: s.rendererMode.name,
-            options: const [
-              ('standard', '標準'),
+            options: [
+              ('standard', tr('標準')),
               ('gpuNext', 'gpu-next（D3D11）'),
               ('gpuNextVulkan', 'gpu-next + Vulkan'),
             ],
             onChanged: (v) => s.rendererMode = RendererMode.values.byName(v),
-            what: '決定 libmpv 用哪個渲染器把畫面畫出來。Windows 預設'
-                'gpu-next + Vulkan（實測 4K 播放與快轉最穩）；gpu-next 是'
-                'mpv 新一代渲染器（libplacebo），色彩管理與 HDR 色調映射'
-                '更完整。切換後要離開播放器、重新進入才會生效。'
-                '你自己選過的設定不會被預設覆蓋。',
-            diff: '標準：OpenGL 經 ANGLE 畫進視窗。'
-                'gpu-next（D3D11）：mpv 直接畫在原生視窗，HDR 能保持'
-                '原始範圍；快轉瞬間可能掉幾幀。'
-                'gpu-next + Vulkan（預設）：同上，圖形 API 換 Vulkan，'
-                '相容性看顯示卡驅動。三種模式都支援雙指/Ctrl+滾輪'
-                '縮放與拖移平移（gpu-next 由 mpv 本身縮放）。PiP 是'
-                'Android 功能、Windows 本來就沒有，不受影響。'
-                '啟用失敗會自動改回標準並提示；實際在跑的渲染器'
-                '看解碼面板（點右上角硬解）或診斷資訊，播放頁不'
-                '常駐顯示。Android 暫不提供：目前內建 libmpv '
-                '未編入 libplacebo/Vulkan，做了也只會假裝切換。',
-            who: '保持預設 Vulkan 就好。遇到黑畫面、掉幀變多或驅動'
-                '相容問題，切標準。',
-            perf: 'gpu-next 的色彩處理比標準重，低階裝置可能更耗電；'
-                'Vulkan 在支援好的裝置上通常較省電、幀率較穩，'
-                '驅動不好的裝置反而可能卡頓。播放頁下方掉幀數字'
-                '三種渲染器都是真實統計、同一算法（快轉後短暫'
-                '重同步掉的幀不計），可以直接對比。',
+            what: tr('決定 libmpv 用哪個渲染器把畫面畫出來。Windows 預設') +
+                tr('gpu-next + Vulkan（實測 4K 播放與快轉最穩）；gpu-next 是') +
+                tr('mpv 新一代渲染器（libplacebo），色彩管理與 HDR 色調映射') +
+                tr('更完整。切換後要離開播放器、重新進入才會生效。') +
+                tr('你自己選過的設定不會被預設覆蓋。'),
+            diff: tr('標準：OpenGL 經 ANGLE 畫進視窗。') +
+                tr('gpu-next（D3D11）：mpv 直接畫在原生視窗，HDR 能保持') +
+                tr('原始範圍；快轉瞬間可能掉幾幀。') +
+                tr('gpu-next + Vulkan（預設）：同上，圖形 API 換 Vulkan，') +
+                tr('相容性看顯示卡驅動。三種模式都支援雙指/Ctrl+滾輪') +
+                tr('縮放與拖移平移（gpu-next 由 mpv 本身縮放）。PiP 是') +
+                tr('Android 功能、Windows 本來就沒有，不受影響。') +
+                tr('啟用失敗會自動改回標準並提示；實際在跑的渲染器') +
+                tr('看解碼面板（點右上角硬解）或診斷資訊，播放頁不') +
+                tr('常駐顯示。Android 暫不提供：目前內建 libmpv ') +
+                tr('未編入 libplacebo/Vulkan，做了也只會假裝切換。'),
+            who: tr('保持預設 Vulkan 就好。遇到黑畫面、掉幀變多或驅動') + tr('相容問題，切標準。'),
+            perf: tr('gpu-next 的色彩處理比標準重，低階裝置可能更耗電；') +
+                tr('Vulkan 在支援好的裝置上通常較省電、幀率較穩，') +
+                tr('驅動不好的裝置反而可能卡頓。播放頁下方掉幀數字') +
+                tr('三種渲染器都是真實統計、同一算法（快轉後短暫') +
+                tr('重同步掉的幀不計），可以直接對比。'),
           ),
         _explainDropdownRow(
-          title: '畫質預設',
+          title: tr('畫質預設'),
           unsupported: _unsupported(s, 'qualityPreset'),
           value: s.qualityPreset.name,
-          options: const [
-            ('saver', '省電'),
-            ('balanced', '平衡'),
-            ('high', '高畫質'),
-            ('extreme', '極致'),
+          options: [
+            ('saver', tr('省電')),
+            ('balanced', tr('平衡')),
+            ('high', tr('高畫質')),
+            ('extreme', tr('極致')),
           ],
           onChanged: (v) => s.qualityPreset = QualityPreset.values.byName(v),
-          what: '一組打包好的畫質設定，選了之後會連帶調整下面的縮放演算法、'
-              '去色帶與補幀，之後還是可以再逐項改。',
-          diff: '省電：縮放最簡單、不做去色帶與補幀，最省電。'
-              '平衡：縮放品質與耗電取中間，一般影片夠用。'
-              '高畫質：用更銳利的縮放並開啟去色帶。'
-              '極致：在高畫質之上再開補幀，畫面處理最重。',
-          who: '不確定就選平衡。手機發熱、掉幀或想省電選省電；'
-              '接大螢幕看高畫質影片、裝置效能夠好，再往上選。',
-          perf: '越往上越吃 GPU，耗電與發熱也越高；裝置不夠力時反而會掉幀變卡。',
+          what: tr('一組打包好的畫質設定，選了之後會連帶調整下面的縮放演算法、') + tr('去色帶與補幀，之後還是可以再逐項改。'),
+          diff: tr('省電：縮放最簡單、不做去色帶與補幀，最省電。') +
+              tr('平衡：縮放品質與耗電取中間，一般影片夠用。') +
+              tr('高畫質：用更銳利的縮放並開啟去色帶。') +
+              tr('極致：在高畫質之上再開補幀，畫面處理最重。'),
+          who: tr('不確定就選平衡。手機發熱、掉幀或想省電選省電；') + tr('接大螢幕看高畫質影片、裝置效能夠好，再往上選。'),
+          perf: tr('越往上越吃 GPU，耗電與發熱也越高；裝置不夠力時反而會掉幀變卡。'),
         ),
         _explainDropdownRow(
-          title: '解碼方式',
+          title: tr('解碼方式'),
           unsupported: _unsupported(s, 'decodeMode'),
           value: s.decodeMode,
-          options: const [
-            ('auto', '自動硬解'),
-            ('force', '強制硬解'),
-            ('software', '軟解'),
+          options: [
+            ('auto', tr('自動硬解')),
+            ('force', tr('強制硬解')),
+            ('software', tr('軟解')),
           ],
           onChanged: (v) => s.decodeMode = v,
-          what: '決定影片由誰解碼：硬解是交給裝置的專用解碼晶片，'
-              '軟解是交給 CPU 用軟體算。',
-          diff: '自動硬解：優先用硬解，行不通時自動換備援方式，最不容易出問題。'
-              '強制硬解：只走硬解路徑，不給備援，少數格式可能播不出來或黑畫面。'
-              '軟解：完全不用硬解，相容性最高，但最耗電。',
-          who: '一般選自動硬解就好。硬解出現花屏、綠屏或播不出來時，'
-              '先改軟解確認是不是硬解的問題。',
-          perf: '硬解最省電、CPU 幾乎沒負擔；軟解播高解析度或高碼率影片時'
-              'CPU 會很忙，容易發熱掉幀。',
+          what: tr('決定影片由誰解碼：硬解是交給裝置的專用解碼晶片，') + tr('軟解是交給 CPU 用軟體算。'),
+          diff: tr('自動硬解：優先用硬解，行不通時自動換備援方式，最不容易出問題。') +
+              tr('強制硬解：只走硬解路徑，不給備援，少數格式可能播不出來或黑畫面。') +
+              tr('軟解：完全不用硬解，相容性最高，但最耗電。'),
+          who: tr('一般選自動硬解就好。硬解出現花屏、綠屏或播不出來時，') + tr('先改軟解確認是不是硬解的問題。'),
+          perf: tr('硬解最省電、CPU 幾乎沒負擔；軟解播高解析度或高碼率影片時') + tr('CPU 會很忙，容易發熱掉幀。'),
         ),
         _explainDropdownRow(
-          title: '縮放演算法',
+          title: tr('縮放演算法'),
           unsupported: _unsupported(s, 'scaleAlgo'),
           value: s.scaleAlgo,
           options: const [
@@ -3766,19 +3812,18 @@ class _SettingsPageState extends State<SettingsPage> {
             ('ewa_lanczos', 'ewa_lanczos'),
           ],
           onChanged: (v) => s.scaleAlgo = v,
-          what: '影片解析度跟螢幕不一樣時，要把畫面放大或縮小，'
-              '這個選項決定用什麼方法計算，影響銳利度與邊緣乾不乾淨。',
-          diff: 'bilinear：最快，畫面偏柔、細節少。'
-              'spline36：銳利與速度平衡，日常看不出明顯缺點。'
-              'ewa_lanczossharp：最銳利，低解析度放大時細節保留較好。'
-              'ewa_lanczos：同樣是高品質放大，銳利程度比 sharp 版收斂一點。',
-          who: '影片解析度本來就跟螢幕接近時差別很小，選 spline36 即可。'
-              '常把 720p／1080p 放大到大螢幕、又在意銳利度，再選 ewa 開頭的。',
-          perf: 'bilinear 幾乎不吃效能；ewa 系列最吃 GPU，'
-              '高解析度影片在效能弱的裝置上可能掉幀。',
+          what:
+              tr('影片解析度跟螢幕不一樣時，要把畫面放大或縮小，') + tr('這個選項決定用什麼方法計算，影響銳利度與邊緣乾不乾淨。'),
+          diff: tr('bilinear：最快，畫面偏柔、細節少。') +
+              tr('spline36：銳利與速度平衡，日常看不出明顯缺點。') +
+              tr('ewa_lanczossharp：最銳利，低解析度放大時細節保留較好。') +
+              tr('ewa_lanczos：同樣是高品質放大，銳利程度比 sharp 版收斂一點。'),
+          who: tr('影片解析度本來就跟螢幕接近時差別很小，選 spline36 即可。') +
+              tr('常把 720p／1080p 放大到大螢幕、又在意銳利度，再選 ewa 開頭的。'),
+          perf: tr('bilinear 幾乎不吃效能；ewa 系列最吃 GPU，') + tr('高解析度影片在效能弱的裝置上可能掉幀。'),
         ),
         _explainDropdownRow(
-          title: 'HDR 色調映射',
+          title: tr('HDR 色調映射'),
           unsupported: _unsupported(s, 'toneMapping'),
           value: s.toneMapping,
           options: const [
@@ -3787,93 +3832,88 @@ class _SettingsPageState extends State<SettingsPage> {
             ('hable', 'Hable'),
           ],
           onChanged: (v) => s.toneMapping = v,
-          what: 'HDR 影片的亮度範圍比一般螢幕能顯示的還大，'
-              '播放時要把過亮的部分壓回螢幕能顯示的範圍，'
-              '這個選項決定怎麼壓。非 HDR 影片不受影響。',
-          diff: 'BT.2390：業界標準做法，整體亮度與顏色最自然。'
-              'Mobius：盡量保留亮部細節，畫面通常比較亮。'
-              'Hable：電影感的壓法，亮部收得比較多，畫面偏暗、對比感強。',
-          who: '選 BT.2390 就好。覺得 HDR 影片太暗可以試 Mobius；'
-              '覺得亮部太刺眼、想要電影感，試 Hable。',
-          perf: '三種的效能差異很小，只在播 HDR 影片時才會用到。',
+          what: tr('HDR 影片的亮度範圍比一般螢幕能顯示的還大，') +
+              tr('播放時要把過亮的部分壓回螢幕能顯示的範圍，') +
+              tr('這個選項決定怎麼壓。非 HDR 影片不受影響。'),
+          diff: tr('BT.2390：業界標準做法，整體亮度與顏色最自然。') +
+              tr('Mobius：盡量保留亮部細節，畫面通常比較亮。') +
+              tr('Hable：電影感的壓法，亮部收得比較多，畫面偏暗、對比感強。'),
+          who: tr('選 BT.2390 就好。覺得 HDR 影片太暗可以試 Mobius；') +
+              tr('覺得亮部太刺眼、想要電影感，試 Hable。'),
+          perf: tr('三種的效能差異很小，只在播 HDR 影片時才會用到。'),
         ),
         if (_isAndroid)
           _explainSwitchRow(
-            title: '零拷貝硬解',
+            title: tr('零拷貝硬解'),
             unsupported: _unsupported(s, 'zeroCopyHwdec'),
             value: s.boolOf('zeroCopyHwdec', true),
             onChanged: (v) => s.setBool('zeroCopyHwdec', v),
-            what: '硬解解出來的每一幀畫面，直接交給顯示晶片上螢幕，'
-                '中間不經過記憶體複製，所以叫零拷貝。',
-            diff: '開啟：少一次複製，播放更順、更省電，'
-                '行不通時會自動退回一般硬解。'
-                '關閉：走一般硬解路徑，畫面要多複製一次，相容性最保守。',
-            who: '保持開啟即可。遇到特定影片黑畫面、花屏或播不出來，'
-                '可以關掉再試一次確認。',
-            perf: '開啟時 CPU 與記憶體負擔較低，高解析度、高碼率影片差別較明顯。',
+            what: tr('硬解解出來的每一幀畫面，直接交給顯示晶片上螢幕，') + tr('中間不經過記憶體複製，所以叫零拷貝。'),
+            diff: tr('開啟：少一次複製，播放更順、更省電，') +
+                tr('行不通時會自動退回一般硬解。') +
+                tr('關閉：走一般硬解路徑，畫面要多複製一次，相容性最保守。'),
+            who: tr('保持開啟即可。遇到特定影片黑畫面、花屏或播不出來，') + tr('可以關掉再試一次確認。'),
+            perf: tr('開啟時 CPU 與記憶體負擔較低，高解析度、高碼率影片差別較明顯。'),
           ),
         _explainSwitchRow(
-          title: '去色帶',
+          title: tr('去色帶'),
           unsupported: _unsupported(s, 'deband'),
           value: s.deband,
           onChanged: (v) => s.deband = v,
-          what: '夜空、漸層背景這類慢慢變色的畫面，有時會一圈一圈分層，'
-              '像等高線一樣，這叫色帶。去色帶會把這些分層抹平。',
-          diff: '開啟：漸層比較平順自然，代價是畫面會稍微柔一點。'
-              '關閉：完全不處理，畫面最銳利，但色帶會原樣出現。',
-          who: '常看動畫、夜景或低碼率影片、又在意漸層乾淨度的人適合開啟；'
-              '沒注意到色帶問題就不用開。',
-          perf: '會多用一點 GPU，一般裝置負擔不大；效能吃緊、已經掉幀時先關掉。',
+          what: tr('夜空、漸層背景這類慢慢變色的畫面，有時會一圈一圈分層，') +
+              tr('像等高線一樣，這叫色帶。去色帶會把這些分層抹平。'),
+          diff: tr('開啟：漸層比較平順自然，代價是畫面會稍微柔一點。') + tr('關閉：完全不處理，畫面最銳利，但色帶會原樣出現。'),
+          who: tr('常看動畫、夜景或低碼率影片、又在意漸層乾淨度的人適合開啟；') + tr('沒注意到色帶問題就不用開。'),
+          perf: tr('會多用一點 GPU，一般裝置負擔不大；效能吃緊、已經掉幀時先關掉。'),
         ),
         _explainSwitchRow(
-          title: '補幀',
+          title: tr('補幀'),
           unsupported: _unsupported(s, 'interpolation'),
           value: s.interpolation,
           onChanged: (v) => s.interpolation = v,
-          what: '把影片的幀率對齊螢幕的更新率重新取樣，'
-              '讓鏡頭移動的畫面看起來比較順。'
-              '這不是 AI 生成新畫面，只是把現有的幀混合重排。',
-          diff: '開啟：平移鏡頭、捲動字幕比較滑順，'
-              '但少數畫面可能有殘影或不自然的頓挫感。'
-              '關閉：照影片原本的幀率播放，最忠實原作。',
-          who: '看 24 幀電影覺得平移畫面一格一格跳的人可以試著開啟；'
-              '不喜歡加工過的感覺就保持關閉。',
-          perf: '開啟後 GPU 負擔明顯增加，也比較耗電；'
-              '裝置不夠力時反而更卡。',
+          what: tr('把影片的幀率對齊螢幕的更新率重新取樣，') +
+              tr('讓鏡頭移動的畫面看起來比較順。') +
+              tr('這不是 AI 生成新畫面，只是把現有的幀混合重排。'),
+          diff: tr('開啟：平移鏡頭、捲動字幕比較滑順，') +
+              tr('但少數畫面可能有殘影或不自然的頓挫感。') +
+              tr('關閉：照影片原本的幀率播放，最忠實原作。'),
+          who: tr('看 24 幀電影覺得平移畫面一格一格跳的人可以試著開啟；') + tr('不喜歡加工過的感覺就保持關閉。'),
+          perf: tr('開啟後 GPU 負擔明顯增加，也比較耗電；') + tr('裝置不夠力時反而更卡。'),
         ),
       ];
 
   List<Widget> _playback(SettingsStore s) => [
-        _switchRow('記住播放進度', s.boolOf('rememberPos', true),
+        _switchRow(tr('記住播放進度'), s.boolOf('rememberPos', true),
             (v) => s.setBool('rememberPos', v)),
-        _switchRow('記錄播放歷史', s.recordHistory, (v) => s.recordHistory = v,
-            subtitleText: '關閉後不記錄最近播放與續播位置，'
-                '也不會用舊進度續播；既有紀錄保留，可在紀錄頁清除'),
-        _switchRow('自動播放下一部', s.boolOf('autoNext', false),
+        _switchRow(tr('記錄播放歷史'), s.recordHistory, (v) => s.recordHistory = v,
+            subtitleText:
+                tr('關閉後不記錄最近播放與續播位置，') + tr('也不會用舊進度續播；既有紀錄保留，可在紀錄頁清除')),
+        _switchRow(tr('自動播放下一部'), s.boolOf('autoNext', false),
             (v) => s.setBool('autoNext', v)),
         if (_isAndroid)
-          _switchRow('音量控制系統音量', s.boolOf('systemVolume', true),
+          _switchRow(tr('音量控制系統音量'), s.boolOf('systemVolume', true),
               (v) => s.setBool('systemVolume', v))
         else
-          _switchRow('音量控制系統音量', false, (_) {},
-              subtitleText: 'Windows 維持應用內音量', enabled: false),
+          _switchRow(tr('音量控制系統音量'), false, (_) {},
+              subtitleText: tr('Windows 維持應用內音量'), enabled: false),
         if (_isAndroid) ...[
-          _switchRow('背景播放', s.boolOf('backgroundPlay', true), (v) {
+          _switchRow(tr('背景播放'), s.boolOf('backgroundPlay', true), (v) {
             s.setBool('backgroundPlay', v);
             if (v) {
               OpenCoordinator.instance.requestNotificationPermission();
             }
           }),
-          _switchRow('子母畫面', s.boolOf('pip', true), (v) => s.setBool('pip', v)),
+          _switchRow(
+              tr('子母畫面'), s.boolOf('pip', true), (v) => s.setBool('pip', v)),
         ],
         if (_isWindows) ...[
-          _switchRow('視窗永遠置頂', s.boolOf('alwaysOnTop', false), (v) {
+          _switchRow(tr('視窗永遠置頂'), s.boolOf('alwaysOnTop', false), (v) {
             s.setBool('alwaysOnTop', v);
             windowManager.setAlwaysOnTop(v);
           }),
-          _switchRow('拖放開啟檔案', s.boolOf('dragDrop', true),
+          _switchRow(tr('拖放開啟檔案'), s.boolOf('dragDrop', true),
               (v) => s.setBool('dragDrop', v)),
-          _switchRow('單一實例', s.boolOf('singleInstance', true),
+          _switchRow(tr('單一實例'), s.boolOf('singleInstance', true),
               (v) => s.setBool('singleInstance', v)),
           Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -3883,12 +3923,12 @@ class _SettingsPageState extends State<SettingsPage> {
               minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
-              title: const Text('註冊檔案關聯',
+              title: Text(tr('註冊檔案關聯'),
                   style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       height: 1.3)),
-              subtitle: const Text('可攜版啟動時自動註冊，點此重新註冊'),
+              subtitle: Text(tr('可攜版啟動時自動註冊，點此重新註冊')),
               trailing: const Icon(Icons.link_outlined, size: 20),
               onTap: () => _registerAssociations(),
             ),
@@ -3901,12 +3941,12 @@ class _SettingsPageState extends State<SettingsPage> {
               minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
-              title: const Text('檢查重複影片',
+              title: Text(tr('檢查重複影片'),
                   style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       height: 1.3)),
-              subtitle: const Text('選資料夾，用畫面指紋找重複與長短版；掃描過的會記住'),
+              subtitle: Text(tr('選資料夾，用畫面指紋找重複與長短版；掃描過的會記住')),
               trailing: const Icon(Icons.file_copy_outlined, size: 20),
               onTap: () => pickFolderAndCheckDuplicates(context, s),
             ),
@@ -3919,12 +3959,12 @@ class _SettingsPageState extends State<SettingsPage> {
               minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
-              title: const Text('去黑邊轉直立',
+              title: Text(tr('去黑邊轉直立'),
                   style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       height: 1.3)),
-              subtitle: const Text('選資料夾，批次偵測左右黑邊並輸出直立影片'),
+              subtitle: Text(tr('選資料夾，批次偵測左右黑邊並輸出直立影片')),
               trailing: const Icon(Icons.crop, size: 20),
               onTap: () => pickFolderAndCropBars(context, s),
             ),
@@ -3937,13 +3977,13 @@ class _SettingsPageState extends State<SettingsPage> {
               minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
-              title: const Text('開啟 Windows 預設應用程式設定',
+              title: Text(tr('開啟 Windows 預設應用程式設定'),
                   style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       height: 1.3)),
-              subtitle: const Text('把影音格式的預設播放器選成 WMP'),
-              trailing: const Icon(Icons.open_in_new_outlined, size: 20),
+              subtitle: Text(tr('把影音格式的預設播放器選成 WMP')),
+              trailing: Icon(Icons.open_in_new_outlined, size: 20),
               onTap: () =>
                   Process.start('explorer.exe', ['ms-settings:defaultapps']),
             ),
@@ -3955,15 +3995,15 @@ class _SettingsPageState extends State<SettingsPage> {
   /// other element is a switch. Turning one off removes it from
   /// the player page and the control bar closes ranks.
   List<Widget> _playerDisplay(SettingsStore s) => [
-        const _SectionTitle('固定顯示（不可關）'),
+        _SectionTitle(tr('固定顯示（不可關）')),
         for (final label in fixedPlayerDisplayLabels)
           _boolRow(
             title: label,
             value: true,
             onChanged: null,
-            subtitleText: '固定',
+            subtitleText: tr('固定'),
           ),
-        const _SectionTitle('可選擇顯示'),
+        _SectionTitle(tr('可選擇顯示')),
         for (final item in PlayerDisplayItem.values)
           _switchRow(item.label, s.showPlayerItem(item),
               (v) => s.setShowPlayerItem(item, v)),
@@ -3971,18 +4011,18 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<Widget> _subtitle(SettingsStore s) => [
         _sliderRow(
-            '字幕大小',
+            tr('字幕大小'),
             s.doubleOf('subtitleSize', 100).round().toString(),
             s.doubleOf('subtitleSize', 100),
             60,
             160,
             (v) => s.setDouble('subtitleSize', v),
             unsupported: _unsupported(s, 'subtitleSize')),
-        _switchRow('優先繁體字幕', s.boolOf('preferZhTw', true),
+        _switchRow(tr('優先繁體字幕'), s.boolOf('preferZhTw', true),
             (v) => s.setBool('preferZhTw', v),
             unsupported: _unsupported(s, 'preferZhTw')),
         _sliderRow(
-            '字幕延遲（秒）',
+            tr('字幕延遲（秒）'),
             s.doubleOf('subDelay', 0).toStringAsFixed(1),
             s.doubleOf('subDelay', 0),
             -5,
@@ -3990,62 +4030,62 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setDouble('subDelay', (v * 10).round() / 10),
             unsupported: _unsupported(s, 'subDelay')),
         _sliderRow(
-            '音訊延遲（秒）',
+            tr('音訊延遲（秒）'),
             s.doubleOf('audioDelay', 0).toStringAsFixed(1),
             s.doubleOf('audioDelay', 0),
             -5,
             5,
             (v) => s.setDouble('audioDelay', (v * 10).round() / 10),
             unsupported: _unsupported(s, 'audioDelay')),
-        _switchRow('音量正規化', s.boolOf('loudnorm', false),
+        _switchRow(tr('音量正規化'), s.boolOf('loudnorm', false),
             (v) => s.setBool('loudnorm', v),
             unsupported: _unsupported(s, 'loudnorm')),
         if (_isWindows)
-          _switchRow('音訊直通', s.boolOf('passthrough', false),
+          _switchRow(tr('音訊直通'), s.boolOf('passthrough', false),
               (v) => s.setBool('passthrough', v),
               unsupported: _unsupported(s, 'passthrough')),
       ];
 
   List<Widget> _gestures(SettingsStore s) => [
-        _switchRow('單擊畫面升起 / 收起控制欄', s.boolOf('gTap', true),
+        _switchRow(tr('單擊畫面升起 / 收起控制欄'), s.boolOf('gTap', true),
             (v) => s.setBool('gTap', v)),
-        _switchRow('雙擊左右側快退 / 快進（正中間播放 / 暫停）', s.boolOf('gDouble', true),
+        _switchRow(tr('雙擊左右側快退 / 快進（正中間播放 / 暫停）'), s.boolOf('gDouble', true),
             (v) => s.setBool('gDouble', v)),
         _sliderRow(
-            '快退 / 快進秒數',
-            '${s.doubleOf('seekStepSeconds', 10).round()} 秒',
+            tr('快退 / 快進秒數'),
+            trf('{0} 秒', [s.doubleOf('seekStepSeconds', 10).round()]),
             s.doubleOf('seekStepSeconds', 10),
             1,
             60,
             (v) => s.setDouble('seekStepSeconds', v.roundToDouble())),
-        _switchRow(
-            '左右滑動調整進度', s.boolOf('gSeek', true), (v) => s.setBool('gSeek', v)),
-        _switchRow('上下滑動亮度 / 音量', s.boolOf('gVolume', true),
+        _switchRow(tr('左右滑動調整進度'), s.boolOf('gSeek', true),
+            (v) => s.setBool('gSeek', v)),
+        _switchRow(tr('上下滑動亮度 / 音量'), s.boolOf('gVolume', true),
             (v) => s.setBool('gVolume', v)),
-        _switchRow('長按暫時倍速', s.boolOf('gLongPress', true),
+        _switchRow(tr('長按暫時倍速'), s.boolOf('gLongPress', true),
             (v) => s.setBool('gLongPress', v)),
       ];
 
   List<Widget> _shortcuts(SettingsStore s) => [
         _sliderRow(
-            '方向鍵快退 / 快進秒數',
-            '${s.doubleOf('seekStepSeconds', 10).round()} 秒',
+            tr('方向鍵快退 / 快進秒數'),
+            trf('{0} 秒', [s.doubleOf('seekStepSeconds', 10).round()]),
             s.doubleOf('seekStepSeconds', 10),
             1,
             60,
             (v) => s.setDouble('seekStepSeconds', v.roundToDouble())),
-        for (final (label, key) in const [
-          ('播放 / 暫停', '空白鍵'),
-          ('快退 / 快進', '← →'),
-          ('音量', '↑ ↓'),
-          ('全螢幕', 'F'),
-          ('字幕開關', 'V'),
-          ('解碼面板', 'Q'),
-          ('靜音', 'M'),
-          ('截圖', 'S'),
-          ('上一部 / 下一部', 'P / N'),
-          ('播放速度', '+ / -'),
-          ('離開全螢幕', 'Esc'),
+        for (final (label, key) in [
+          (tr('播放 / 暫停'), tr('空白鍵')),
+          (tr('快退 / 快進'), '← →'),
+          (tr('音量'), '↑ ↓'),
+          (tr('全螢幕'), 'F'),
+          (tr('字幕開關'), 'V'),
+          (tr('解碼面板'), 'Q'),
+          (tr('靜音'), 'M'),
+          (tr('截圖'), 'S'),
+          (tr('上一部 / 下一部'), 'P / N'),
+          (tr('播放速度'), '+ / -'),
+          (tr('離開全螢幕'), 'Esc'),
         ])
           Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -4073,20 +4113,21 @@ class _SettingsPageState extends State<SettingsPage> {
               contentPadding: const EdgeInsets.fromLTRB(
                   14, settingsRowInset, settingsRowInset, settingsRowInset),
               minVerticalPadding: 0,
-              title: const Text('WMP — Wei Modern Player'),
-              subtitle: Text('版本 ${snap.data?.version ?? '…'}'
-                  '${UpdateService.isPortable ? ' · 可攜式' : ''}'),
+              title: Text('WMP — Wei Modern Player'),
+              subtitle: Text(trf('版本 {0}', [snap.data?.version ?? '…']) +
+                  '${UpdateService.isPortable ? tr(' · 可攜式') : ''}'),
             ),
           ),
         ),
         _row(
-            '更新通道',
+            tr('更新通道'),
             SegmentedButton<UpdateChannel>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: UpdateChannel.stable, label: Text('正式版')),
+              segments: [
                 ButtonSegment(
-                    value: UpdateChannel.preview, label: Text('正式＋預覽')),
+                    value: UpdateChannel.stable, label: Text(tr('正式版'))),
+                ButtonSegment(
+                    value: UpdateChannel.preview, label: Text(tr('正式＋預覽'))),
               ],
               selected: {s.updateChannel},
               onSelectionChanged: (v) => s.updateChannel = v.first,
@@ -4099,21 +4140,23 @@ class _SettingsPageState extends State<SettingsPage> {
                 14, settingsRowInset, settingsRowInset, settingsRowInset),
             minVerticalPadding: 0,
             minTileHeight: aboutRowHeight,
-            title: const Text('還原預設設定', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            title: Text(tr('還原預設設定'),
+                style: TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             trailing: const Icon(Icons.restart_alt, size: 20),
             onTap: () async {
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (_) => AlertDialog(
-                  title: const Text('還原預設設定'),
-                  content: const Text('所有設定回到預設，紀錄與播放進度保留。'),
+                  title: Text(tr('還原預設設定')),
+                  content: Text(tr('所有設定回到預設，紀錄與播放進度保留。')),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(context, false),
-                        child: const Text('取消')),
+                        child: Text(tr('取消'))),
                     FilledButton(
                         onPressed: () => Navigator.pop(context, true),
-                        child: const Text('還原')),
+                        child: Text(tr('還原'))),
                   ],
                 ),
               );
@@ -4132,33 +4175,48 @@ class _SettingsPageState extends State<SettingsPage> {
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             collapsedShape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: const Text('診斷資訊', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            title: Text(tr('診斷資訊'),
+                style: TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             children: [
               ListTile(
-                subtitle: Text(
-                    '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
-                    '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}\n'
+                subtitle: Text(trf('媒體資訊 完整 {0} · 部分 {1} · 失敗 {2}\n{3}\n', [
+                      MetaProbe.diagComplete,
+                      MetaProbe.diagPartial,
+                      MetaProbe.diagFailed,
+                      MetaProbe.lastDiagnostic
+                    ]) +
+                    trf('預覽圖 成功 {0} · 失敗 {1} · {2}\n', [
+                      VideoThumb.diagOk,
+                      VideoThumb.diagFailed,
+                      VideoThumb.lastDiagnostic
+                    ]) +
                     '${pathDiagnosticsText((k) => s.stringOf(k, ''))}'),
               ),
               ListTile(
                 leading: const Icon(Icons.copy_outlined, size: 20),
-                title: const Text('複製診斷與崩潰日誌'),
-                subtitle: const Text('不含檔名與路徑'),
+                title: Text(tr('複製診斷與崩潰日誌')),
+                subtitle: Text(tr('不含檔名與路徑')),
                 onTap: () async {
-                  final text = await CrashLog.exportText(
-                      '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n'
-                      '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed}\n'
+                  final text = await CrashLog.exportText(trf(
+                          '媒體資訊 完整 {0} · 部分 {1} · 失敗 {2}\n', [
+                        MetaProbe.diagComplete,
+                        MetaProbe.diagPartial,
+                        MetaProbe.diagFailed
+                      ]) +
+                      trf('預覽圖 成功 {0} · 失敗 {1}\n',
+                          [VideoThumb.diagOk, VideoThumb.diagFailed]) +
                       '${pathDiagnosticsText((k) => s.stringOf(k, ''))}');
                   await Clipboard.setData(ClipboardData(text: text));
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已複製診斷與崩潰日誌')));
+                        SnackBar(content: Text(tr('已複製診斷與崩潰日誌'))));
                   }
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.save_alt_outlined, size: 20),
-                title: const Text('匯出診斷與崩潰日誌'),
+                title: Text(tr('匯出診斷與崩潰日誌')),
                 onTap: () async {
                   final text = await CrashLog.exportText(
                       pathDiagnosticsText((k) => s.stringOf(k, '')));
@@ -4172,18 +4230,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   await file.writeAsString(text);
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('已匯出：${file.path}')));
+                        SnackBar(content: Text(trf('已匯出：{0}', [file.path]))));
                   }
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.delete_outline, size: 20),
-                title: const Text('清除崩潰日誌'),
+                title: Text(tr('清除崩潰日誌')),
                 onTap: () async {
                   await CrashLog.clear();
                   if (mounted) {
                     ScaffoldMessenger.of(context)
-                        .showSnackBar(const SnackBar(content: Text('崩潰日誌已清除')));
+                        .showSnackBar(SnackBar(content: Text(tr('崩潰日誌已清除'))));
                   }
                 },
               ),
@@ -4198,7 +4256,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 14, settingsRowInset, settingsRowInset, settingsRowInset),
             minVerticalPadding: 0,
             minTileHeight: aboutRowHeight,
-            title: const Text('檢查更新', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            title: Text(tr('檢查更新'),
+                style: TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             trailing: const Icon(Icons.system_update_outlined, size: 20),
             onTap: () => _checkUpdate(s),
           ),
@@ -4211,20 +4271,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 14, settingsRowInset, settingsRowInset, settingsRowInset),
             minVerticalPadding: 0,
             minTileHeight: aboutRowHeight,
-            title: const Text('授權與第三方元件', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            title: Text(tr('授權與第三方元件'),
+                style: TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             trailing: const Icon(Icons.description_outlined, size: 20),
             onTap: () => showDialog<void>(
               context: context,
               builder: (_) => AlertDialog(
-                title: const Text('授權與第三方元件'),
-                content: const SingleChildScrollView(
+                title: Text(tr('授權與第三方元件')),
+                content: SingleChildScrollView(
                   child: Text(thirdPartyLicensesText,
                       style: TextStyle(fontSize: 12.5, height: 1.5)),
                 ),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('關閉')),
+                      child: Text(tr('關閉'))),
                 ],
               ),
             ),
@@ -4242,7 +4304,8 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok ? '已註冊，右鍵「開啟方式」或「預設應用程式」可選 WMP' : '註冊失敗，請重試')));
+        content:
+            Text(ok ? tr('已註冊，右鍵「開啟方式」或「預設應用程式」可選 WMP') : tr('註冊失敗，請重試'))));
   }
 
   Future<void> _checkUpdate(SettingsStore s) => showUpdateDialog(context, s);
@@ -4352,7 +4415,7 @@ class _SettingsPageState extends State<SettingsPage> {
       title: title,
       value: value,
       onChanged: (unsupported || !enabled) ? null : onChanged,
-      subtitleText: unsupported ? '系統播放器不支援' : subtitleText,
+      subtitleText: unsupported ? tr('系統播放器不支援') : subtitleText,
     );
   }
 
@@ -4372,7 +4435,7 @@ class _SettingsPageState extends State<SettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (unsupported)
-              const Text('系統播放器不支援', style: TextStyle(fontSize: 11.5)),
+              Text(tr('系統播放器不支援'), style: TextStyle(fontSize: 11.5)),
             Slider(
               value: value.clamp(min, max),
               min: min,
@@ -4427,7 +4490,7 @@ class _SettingsPageState extends State<SettingsPage> {
       title: title,
       value: value,
       onChanged: unsupported ? null : onChanged,
-      subtitleText: unsupported ? '系統播放器不支援' : null,
+      subtitleText: unsupported ? tr('系統播放器不支援') : null,
       onHelp: () => _showSettingHelp(title, what, diff, who, perf),
     );
   }
@@ -4459,10 +4522,10 @@ class _SettingsPageState extends State<SettingsPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                section('是什麼', what),
-                section('選項差別', diff),
-                section('適合誰', who),
-                section('效能影響', perf),
+                section(tr('是什麼'), what),
+                section(tr('選項差別'), diff),
+                section(tr('適合誰'), who),
+                section(tr('效能影響'), perf),
               ],
             ),
           ),
@@ -4470,7 +4533,7 @@ class _SettingsPageState extends State<SettingsPage> {
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('知道了'),
+            child: Text(tr('知道了')),
           ),
         ],
       ),
@@ -4534,7 +4597,7 @@ class _ExplainDropdownRowState extends State<_ExplainDropdownRow> {
                               fontWeight: FontWeight.w500,
                               height: 1.3)),
                       if (widget.unsupported)
-                        Text('系統播放器不支援',
+                        Text(tr('系統播放器不支援'),
                             style: TextStyle(
                                 fontSize: 11.5,
                                 color: scheme.onSurfaceVariant)),

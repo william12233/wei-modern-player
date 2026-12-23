@@ -206,7 +206,7 @@ open class MainActivity : FlutterActivity() {
             } else {
                 result.success(mapOf(
                     "deleted" to false,
-                    "reason" to "找不到這個檔案的系統紀錄，無法刪除"))
+                    "reason" to "no_record"))
             }
             return
         }
@@ -220,7 +220,7 @@ open class MainActivity : FlutterActivity() {
             } catch (e: IntentSender.SendIntentException) {
                 pendingDeleteResult = null
                 result.success(mapOf(
-                    "deleted" to false, "reason" to "無法開啟系統刪除確認"))
+                    "deleted" to false, "reason" to "confirm_failed"))
             }
         } else {
             val rows = try {
@@ -230,7 +230,7 @@ open class MainActivity : FlutterActivity() {
                 result.success(mapOf("deleted" to true))
             } else {
                 result.success(mapOf(
-                    "deleted" to false, "reason" to "刪除失敗，檔案還在"))
+                    "deleted" to false, "reason" to "still_exists"))
             }
         }
     }
@@ -459,7 +459,7 @@ open class MainActivity : FlutterActivity() {
                     return@Thread
                 }
                 val input = contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("無法開啟來源")
+                    ?: throw IllegalStateException("cannot open source")
                 var copied = 0L
                 input.use { ins ->
                     FileOutputStream(dest).use { out ->
@@ -569,6 +569,10 @@ open class MainActivity : FlutterActivity() {
         val durationMs = (args["durationMs"] as? Number)?.toLong() ?: 0L
         val hasNext = args["hasNext"] as? Boolean ?: false
         val hasPrev = args["hasPrev"] as? Boolean ?: false
+        // Notification text is localized in Dart (app language
+        // setting) and passed in; native holds no display strings.
+        val labels = args["labels"] as? Map<*, *> ?: emptyMap<String, String>()
+        fun label(key: String) = labels[key] as? String ?: key
         val session = ensureMediaSession()
         session.setMetadata(
             MediaMetadata.Builder()
@@ -596,7 +600,7 @@ open class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    "wmp_playback", "播放控制",
+                    "wmp_playback", label("channel"),
                     NotificationManager.IMPORTANCE_LOW
                 )
             )
@@ -615,7 +619,7 @@ open class MainActivity : FlutterActivity() {
         }
         builder
             .setContentTitle(title)
-            .setContentText(if (playing) "播放中" else "已暫停")
+            .setContentText(if (playing) label("playing") else label("paused"))
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(contentIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -623,19 +627,19 @@ open class MainActivity : FlutterActivity() {
         var actionCount = 0
         if (hasPrev) {
             builder.addAction(
-                android.R.drawable.ic_media_previous, "上一部",
+                android.R.drawable.ic_media_previous, label("prev"),
                 actionIntent("prev", 1))
             actionCount++
         }
         builder.addAction(
             if (playing) android.R.drawable.ic_media_pause
             else android.R.drawable.ic_media_play,
-            if (playing) "暫停" else "播放",
+            if (playing) label("pause") else label("play"),
             actionIntent(if (playing) "pause" else "play", 2))
         actionCount++
         if (hasNext) {
             builder.addAction(
-                android.R.drawable.ic_media_next, "下一部",
+                android.R.drawable.ic_media_next, label("next"),
                 actionIntent("next", 3))
             actionCount++
         }

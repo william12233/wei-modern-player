@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'crash_log.dart';
 
 /// Demuxer cache sizing by device memory (pure tiers, unit-tested).
 ///
@@ -44,7 +45,8 @@ int? totalMemoryBytes() {
         }
       }
     }
-  } catch (_) {
+  } catch (e, st) {
+    CrashLog.recordCaught('perf_tuning.dart:47', e, st);
     _cachedTotalMemory = null;
   }
   return _cachedTotalMemory;

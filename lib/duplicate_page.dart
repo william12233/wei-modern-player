@@ -10,6 +10,7 @@ import 'main.dart' show MetaProbe, VideoThumb, contentCap;
 import 'open_request.dart';
 import 'player_page.dart';
 import 'settings_store.dart';
+import 'l10n.dart';
 
 /// One current file that duplicates a record from an earlier scan.
 class HistoryDuplicate {
@@ -33,7 +34,7 @@ Future<void> pickFolderAndCheckDuplicates(
   VoidCallback? onDeleted,
 }) async {
   final folderUri = await FilePicker.pickDirectory(
-    dialogTitle: '選擇要檢查重複的資料夾',
+    dialogTitle: tr('選擇要檢查重複的資料夾'),
   );
   if (folderUri == null || !context.mounted) return;
   final folder = folderUri.toFilePath();
@@ -167,7 +168,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
         }
       } catch (e) {
         if (mounted && generation == _generation) {
-          setState(() => _notice = '讀不到這個資料夾：$e');
+          setState(() => _notice = trf('讀不到這個資料夾：{0}', [e]));
         }
         return;
       }
@@ -217,7 +218,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
               }
             }
           } catch (e) {
-            error = '讀取失敗：$e';
+            error = trf('讀取失敗：{0}', [e]);
           }
           if (error == 'cancelled') return;
           if (record != null) {
@@ -262,13 +263,12 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
         ..addAll([for (final g in _groups) ...g.suggestedDeletePaths]);
       _scanCompleted = !cancelled;
       if (cancelled) {
-        _notice = '已取消，以下是取消前檢查完的結果；'
-            '已完成的指紋都已記錄，下次會直接沿用';
+        _notice = tr('已取消，以下是取消前檢查完的結果；') + tr('已完成的指紋都已記錄，下次會直接沿用');
       }
       try {
         await _history.save(protectPaths: records.map((r) => r.path).toSet());
       } catch (e) {
-        _notice = '指紋紀錄存檔失敗：$e';
+        _notice = trf('指紋紀錄存檔失敗：{0}', [e]);
       }
     } finally {
       MetaProbe.setSuspended(false);
@@ -293,7 +293,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
     final usable = shorter.usable;
     if (usable.length < 5) return evidence;
     if (mounted && generation == _generation) {
-      setState(() => _currentName = '驗證疑似重複：${shorter.name}');
+      setState(() => _currentName = trf('驗證疑似重複：{0}', [shorter.name]));
     }
     final scanner = FingerprintScanner();
     bool cancelled() => _cancelRequested || generation != _generation;
@@ -473,7 +473,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('刪除 ${targets.length} 支影片'),
+        title: Text(trf('刪除 {0} 支影片', [targets.length])),
         content: SizedBox(
           width: 460,
           child: SingleChildScrollView(
@@ -488,12 +488,12 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                         style: const TextStyle(fontSize: 12.5)),
                   ),
                 if (targets.length > 12)
-                  Text('…還有 ${targets.length - 12} 支',
+                  Text(trf('…還有 {0} 支', [targets.length - 12]),
                       style: const TextStyle(fontSize: 12.5)),
                 const SizedBox(height: 10),
                 Text(
-                  '共 ${_sizeLabel(totalBytes)}，刪除後不可復原。'
-                  '指紋紀錄會保留，之後又出現相同影片時會提醒你。',
+                  trf('共 {0}，刪除後不可復原。', [_sizeLabel(totalBytes)]) +
+                      tr('指紋紀錄會保留，之後又出現相同影片時會提醒你。'),
                   style: const TextStyle(fontSize: 12.5),
                 ),
               ],
@@ -503,12 +503,12 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('取消')),
+              child: Text(tr('取消'))),
           FilledButton(
             style: FilledButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.error),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('刪除'),
+            child: Text(tr('刪除')),
           ),
         ],
       ),
@@ -527,7 +527,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
         // The fingerprint record stays: if this content comes back,
         // the next scan should say it was seen (and deleted) before.
       } else if (result.reason != 'cancelled') {
-        failed.add('${target.name}：${result.reason ?? '刪除失敗'}');
+        failed.add('${target.name}：${result.reason ?? tr('刪除失敗')}');
       }
     }
     if (!mounted) return;
@@ -539,8 +539,9 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
     if (deleted > 0) widget.onDeleted?.call();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(failed.isEmpty
-          ? '已刪除 $deleted 支影片'
-          : '已刪除 $deleted 支，${failed.length} 支失敗：${failed.first}'),
+          ? trf('已刪除 {0} 支影片', [deleted])
+          : trf(
+              '已刪除 {0} 支，{1} 支失敗：{2}', [deleted, failed.length, failed.first])),
     ));
   }
 
@@ -555,7 +556,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
     if (!_debug) await _history.save();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('已忽略這組，之後不再提醒')));
+        .showSnackBar(SnackBar(content: Text(tr('已忽略這組，之後不再提醒'))));
   }
 
   Future<void> _ignoreHistory(HistoryDuplicate item) async {
@@ -564,23 +565,22 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
     if (!_debug) await _history.save();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('已忽略這組，之後不再提醒')));
+        .showSnackBar(SnackBar(content: Text(tr('已忽略這組，之後不再提醒'))));
   }
 
   Future<void> _clearHistory() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('清除指紋紀錄'),
-        content: const Text('之後掃描過的影片不會再被記住，'
-            '新出現的相同影片也不會提醒。影片檔案本身不受影響。'),
+        title: Text(tr('清除指紋紀錄')),
+        content: Text(tr('之後掃描過的影片不會再被記住，') + tr('新出現的相同影片也不會提醒。影片檔案本身不受影響。')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('取消')),
+              child: Text(tr('取消'))),
           FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('清除')),
+              child: Text(tr('清除'))),
         ],
       ),
     );
@@ -591,7 +591,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
     if (!mounted) return;
     setState(() => _historyMatches = []);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('指紋紀錄已清除')));
+        .showSnackBar(SnackBar(content: Text(tr('指紋紀錄已清除'))));
   }
 
   Future<void> _play(VideoFingerprint record) async {
@@ -626,7 +626,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
   }
 
   String _dateLabel(int ms) {
-    if (ms <= 0) return '未知日期';
+    if (ms <= 0) return tr('未知日期');
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${d.year}-${d.month.toString().padLeft(2, '0')}-'
         '${d.day.toString().padLeft(2, '0')}';
@@ -635,24 +635,30 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
   String _matchLine(DuplicateMatch match) {
     final short = match.shorter;
     final long = match.longer;
-    final evidence = '匹配 ${match.matched}/${match.usable} 個取樣畫面，'
-        '覆蓋短版 ${(match.coverage * 100).round()}%';
+    final evidence = trf('匹配 {0}/{1} 個取樣畫面，', [match.matched, match.usable]) +
+        trf('覆蓋短版 {0}%', [(match.coverage * 100).round()]);
     return switch (match.kind) {
-      DuplicateKind.exactFile => '「${short.name}」與「${long.name}」檔案內容完全相同',
+      DuplicateKind.exactFile =>
+        trf('「{0}」與「{1}」檔案內容完全相同', [short.name, long.name]),
       DuplicateKind.sameContent =>
-        '同內容重複（長度 ${_durationLabel(short.durationSec)} / '
+        trf('同內容重複（長度 {0} / ', [_durationLabel(short.durationSec)]) +
             '${_durationLabel(long.durationSec)}），$evidence',
       DuplicateKind.contained =>
-        '短版「${short.name}」（${_durationLabel(short.durationSec)}）'
-            '被長版「${long.name}」（${_durationLabel(long.durationSec)}）包含；'
-            '短版從長版 ${_durationLabel(match.offsetSec.clamp(0, long.durationSec))} 開始，'
-            '長版多出 ${_durationLabel(long.durationSec - short.durationSec)}。$evidence',
-      DuplicateKind.speedVariant => '同內容，速度不同：短版「${short.name}」'
-          '（${_durationLabel(short.durationSec)}）與長版「${long.name}」'
+        trf('短版「{0}」（{1}）', [short.name, _durationLabel(short.durationSec)]) +
+            trf('被長版「{0}」（{1}）包含；',
+                [long.name, _durationLabel(long.durationSec)]) +
+            trf('短版從長版 {0} 開始，',
+                [_durationLabel(match.offsetSec.clamp(0, long.durationSec))]) +
+            trf('長版多出 {0}。{1}', [
+              _durationLabel(long.durationSec - short.durationSec),
+              evidence
+            ]),
+      DuplicateKind.speedVariant => trf('同內容，速度不同：短版「{0}」', [short.name]) +
+          trf('（{0}）與長版「{1}」', [_durationLabel(short.durationSec), long.name]) +
           '（${_durationLabel(long.durationSec)}）。$evidence',
       DuplicateKind.suspected =>
-        '疑似重複：短版「${short.name}」與「${long.name}」，$evidence。'
-            '證據未達確認門檻，刪除前請先播放確認',
+        trf('疑似重複：短版「{0}」與「{1}」，{2}。', [short.name, long.name, evidence]) +
+            tr('證據未達確認門檻，刪除前請先播放確認'),
     };
   }
 
@@ -681,15 +687,15 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
     final badges = <Widget>[];
     if (group != null) {
       if (record.path == group.keepPath) {
-        badges.add(_badge('建議保留', strong: true));
+        badges.add(_badge(tr('建議保留'), strong: true));
       }
       if (group.suggestedDeletePaths.contains(record.path)) {
-        badges.add(_badge('建議刪除'));
+        badges.add(_badge(tr('建議刪除')));
       }
       final isShorter = group.matches.any((m) => m.shorter.path == record.path);
       final isLonger = group.matches.any((m) => m.longer.path == record.path);
-      if (isShorter && !isLonger) badges.add(_badge('短版'));
-      if (isLonger && !isShorter) badges.add(_badge('長版'));
+      if (isShorter && !isLonger) badges.add(_badge(tr('短版')));
+      if (isLonger && !isShorter) badges.add(_badge(tr('長版')));
     }
     final parent =
         record.path.split(RegExp(r'[/\\]')).reversed.skip(1).firstOrNull;
@@ -771,7 +777,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
         .fold<int>(0, (sum, r) => sum + r.size);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('檢查重複影片'),
+        title: Text(tr('檢查重複影片')),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh, size: 20),
@@ -798,8 +804,9 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      const Expanded(
-                        child: Text('包含子資料夾', style: TextStyle(fontSize: 13)),
+                      Expanded(
+                        child:
+                            Text(tr('包含子資料夾'), style: TextStyle(fontSize: 13)),
                       ),
                       Switch(
                         value: _includeSubfolders,
@@ -813,10 +820,10 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                     ],
                   ),
                   Text(
-                    '用影片畫面指紋比對：重新壓縮、不同解析度也認得出來；'
-                    '長版包含短版時會標出短版檔名。'
-                    '掃描過的影片會記住指紋（每支約 1–5 KB），'
-                    '之後又出現相同影片會提醒。',
+                    tr('用影片畫面指紋比對：重新壓縮、不同解析度也認得出來；') +
+                        tr('長版包含短版時會標出短版檔名。') +
+                        tr('掃描過的影片會記住指紋（每支約 1–5 KB），') +
+                        tr('之後又出現相同影片會提醒。'),
                     style: TextStyle(
                         fontSize: 11.5,
                         height: 1.45,
@@ -840,9 +847,11 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                     const SizedBox(height: 10),
                     Text(
                       _total > 0
-                          ? '已檢查 $_done / $_total 支'
-                              '${_fromCache > 0 ? '（$_fromCache 支沿用指紋紀錄）' : ''}'
-                          : '正在列出影片…',
+                          ? trf('已檢查 {0} / {1} 支', [_done, _total]) +
+                              '${_fromCache > 0 ? trf('（{0} 支沿用指紋紀錄）', [
+                                      _fromCache
+                                    ]) : ''}'
+                          : tr('正在列出影片…'),
                       style: const TextStyle(fontSize: 13),
                     ),
                     if (_currentName.isNotEmpty) ...[
@@ -860,7 +869,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                         onPressed: _cancelRequested
                             ? null
                             : () => setState(() => _cancelRequested = true),
-                        child: Text(_cancelRequested ? '取消中…' : '取消'),
+                        child: Text(_cancelRequested ? tr('取消中…') : tr('取消')),
                       ),
                     ),
                   ],
@@ -876,16 +885,16 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
           if (!_scanning && _scanCompleted) ...[
             const SizedBox(height: 12),
             Text(
-              '檢查 $_total 支 · 重複 ${_groups.length} 組 · '
-              '曾掃描重複 ${_historyMatches.length} 支 · '
-              '無法完整檢查 ${_failures.length} 支\n'
-              '指紋紀錄 ${_history.records.length} 支，'
-              '約 ${_sizeLabel(_history.encodedBytes)}',
+              trf('檢查 {0} 支 · 重複 {1} 組 · ', [_total, _groups.length]) +
+                  trf('曾掃描重複 {0} 支 · ', [_historyMatches.length]) +
+                  trf('無法完整檢查 {0} 支\n', [_failures.length]) +
+                  trf('指紋紀錄 {0} 支，', [_history.records.length]) +
+                  trf('約 {0}', [_sizeLabel(_history.encodedBytes)]),
               style: TextStyle(
                   fontSize: 12.5, height: 1.5, color: scheme.onSurfaceVariant),
             ),
           ],
-          if (_groups.isNotEmpty) _sectionTitle('同一資料夾重複'),
+          if (_groups.isNotEmpty) _sectionTitle(tr('同一資料夾重複')),
           for (final group in _groups)
             Card(
               margin: const EdgeInsets.only(bottom: 10),
@@ -907,14 +916,14 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: () => _ignoreGroup(group),
-                        child: const Text('不是重複，忽略這組'),
+                        child: Text(tr('不是重複，忽略這組')),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          if (_historyMatches.isNotEmpty) _sectionTitle('曾經掃描過'),
+          if (_historyMatches.isNotEmpty) _sectionTitle(tr('曾經掃描過')),
           for (final item in _historyMatches)
             Card(
               margin: const EdgeInsets.only(bottom: 10),
@@ -925,8 +934,8 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                   children: [
                     Text(
                       item.historyExists
-                          ? '這支與之前掃描過的影片重複，舊檔還在：'
-                          : '這支之前掃描過，舊檔已不在原位置：',
+                          ? tr('這支與之前掃描過的影片重複，舊檔還在：')
+                          : tr('這支之前掃描過，舊檔已不在原位置：'),
                       style: const TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.w600),
                     ),
@@ -937,11 +946,12 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
                       child: Text(
-                        '舊紀錄：${item.history.name} · '
-                        '${_durationLabel(item.history.durationSec)} · '
-                        '${_sizeLabel(item.history.size)}\n'
-                        '${item.history.path}\n'
-                        '上次掃描 ${_dateLabel(item.history.lastSeenMs)}',
+                        trf('舊紀錄：{0} · ', [item.history.name]) +
+                            '${_durationLabel(item.history.durationSec)} · '
+                                '${_sizeLabel(item.history.size)}\n'
+                                '${item.history.path}\n' +
+                            trf('上次掃描 {0}',
+                                [_dateLabel(item.history.lastSeenMs)]),
                         style: TextStyle(
                             fontSize: 11.5,
                             height: 1.45,
@@ -952,7 +962,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: () => _ignoreHistory(item),
-                        child: const Text('不再提醒這組'),
+                        child: Text(tr('不再提醒這組')),
                       ),
                     ),
                   ],
@@ -963,12 +973,12 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
               _scanCompleted &&
               _groups.isEmpty &&
               _historyMatches.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 28),
-              child: Center(child: Text('沒有發現重複影片')),
+              child: Center(child: Text(tr('沒有發現重複影片'))),
             ),
           if (_failures.isNotEmpty) ...[
-            _sectionTitle('無法完整檢查'),
+            _sectionTitle(tr('無法完整檢查')),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -976,8 +986,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '以下影片指紋不完整，不會被當成「確定不重複」；'
-                      '下次檢查會再試。',
+                      tr('以下影片指紋不完整，不會被當成「確定不重複」；') + tr('下次檢查會再試。'),
                       style: TextStyle(
                           fontSize: 11.5, color: scheme.onSurfaceVariant),
                     ),
@@ -985,7 +994,8 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                     for (final failure in _failures)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 5),
-                        child: Text('${failure.name}（${failure.error}）',
+                        child: Text(
+                            trf('{0}（{1}）', [failure.name, failure.error]),
                             style: const TextStyle(fontSize: 12.5)),
                       ),
                   ],
@@ -998,7 +1008,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
             alignment: Alignment.centerLeft,
             child: TextButton(
               onPressed: _scanning ? null : _clearHistory,
-              child: const Text('清除指紋紀錄'),
+              child: Text(tr('清除指紋紀錄')),
             ),
           ),
           const SizedBox(height: 24),
@@ -1013,8 +1023,8 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        '已選 ${_selected.length} 支 · '
-                        '${_sizeLabel(selectedBytes)}',
+                        trf('已選 {0} 支 · ', [_selected.length]) +
+                            '${_sizeLabel(selectedBytes)}',
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),
@@ -1022,7 +1032,7 @@ class _DuplicateCheckPageState extends State<DuplicateCheckPage> {
                       style:
                           FilledButton.styleFrom(backgroundColor: scheme.error),
                       onPressed: _deleteSelected,
-                      child: const Text('刪除選取'),
+                      child: Text(tr('刪除選取')),
                     ),
                   ],
                 ),

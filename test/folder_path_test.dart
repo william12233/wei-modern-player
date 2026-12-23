@@ -7,18 +7,18 @@ void main() {
   group('sameFolderPath', () {
     test('matches the same folder across rescans (new Directory objects)',
         () {
-      // Regression: deleting a file in Download/insaver rescanned the
+      // Regression: deleting a file in Download/sample-folder rescanned the
       // library, Directory identity comparison missed, and the list
       // fell back to the largest folder (Downloads).
-      final before = Directory('/storage/emulated/0/Download/insaver');
-      final afterRescan = Directory('/storage/emulated/0/Download/insaver');
+      final before = Directory('/storage/emulated/0/Download/sample-folder');
+      final afterRescan = Directory('/storage/emulated/0/Download/sample-folder');
       expect(before == afterRescan, isFalse); // dart:io has no ==
       expect(sameFolderPath(before.path, afterRescan.path), isTrue);
     });
 
     test('does not match the parent folder', () {
       expect(
-        sameFolderPath('/storage/emulated/0/Download/insaver',
+        sameFolderPath('/storage/emulated/0/Download/sample-folder',
             '/storage/emulated/0/Download'),
         isFalse,
       );

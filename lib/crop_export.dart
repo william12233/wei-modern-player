@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:media_kit/media_kit.dart';
+import 'crash_log.dart';
+import 'l10n.dart';
 
 /// Black-bar crop to portrait, ported from Chou's VideoKeeper
 /// （影片管家）: sample 13 frames across the video, measure the pure
@@ -14,19 +16,20 @@ import 'package:media_kit/media_kit.dart';
 enum CropKind { auto, review, none }
 
 class CropDecision {
-  const CropDecision({
+  CropDecision({
     this.left = 0,
     this.right = 0,
     this.kind = CropKind.none,
-    this.note = '尚未分析',
+    String? note,
     this.selected = false,
-  });
+  }) : _note = note;
 
   /// Black-bar share of the frame width, 0..1 each side.
   final double left;
   final double right;
   final CropKind kind;
-  final String note;
+  final String? _note;
+  String get note => _note ?? tr('尚未分析');
   final bool selected;
 
   bool get cropped => left > 0.015 || right > 0.015;
@@ -117,13 +120,13 @@ CropDecision decideCrop(
   required int height,
 }) {
   if (durationSec < 1.2) {
-    return const CropDecision(kind: CropKind.review, note: '影片太短，請手動確認');
+    return CropDecision(kind: CropKind.review, note: tr('影片太短，請手動確認'));
   }
   if (width > 0 && height > 0 && width <= height) {
-    return const CropDecision(note: '影片本身已是直式');
+    return CropDecision(note: tr('影片本身已是直式'));
   }
   if (positions.length < 5) {
-    return const CropDecision(note: '沒有找到穩定的左右純黑邊');
+    return CropDecision(note: tr('沒有找到穩定的左右純黑邊'));
   }
   double median(List<double> values) {
     final sorted = [...values]..sort();
@@ -144,14 +147,17 @@ CropDecision decideCrop(
       left + right < 0.80;
   if (!safe) {
     return CropDecision(
-        left: left, right: right, kind: CropKind.review, note: '黑邊比例異常，需人工確認');
+        left: left,
+        right: right,
+        kind: CropKind.review,
+        note: tr('黑邊比例異常，需人工確認'));
   }
   final auto = stable >= 8 && positions.length >= 9 && balanced;
   return CropDecision(
     left: left,
     right: right,
     kind: auto ? CropKind.auto : CropKind.review,
-    note: auto ? '多時間點偵測一致，建議裁切' : '偵測到黑邊，但一致性不足，請預覽確認',
+    note: auto ? tr('多時間點偵測一致，建議裁切') : tr('偵測到黑邊，但一致性不足，請預覽確認'),
     selected: auto,
   );
 }
@@ -221,7 +227,7 @@ Future<CropExportOutcome> exportCroppedVideo({
     // would hit, and retrying burns minutes.
     if (!outcome.retryable) break;
   }
-  return CropExportOutcome(ok: false, error: lastError ?? '轉檔失敗');
+  return CropExportOutcome(ok: false, error: lastError ?? tr('轉檔失敗'));
 }
 
 class _Attempt extends CropExportOutcome {
@@ -254,7 +260,7 @@ Future<_Attempt> _exportWithEncoder({
     );
     final platform = player.platform;
     if (platform is! NativePlayer) {
-      return const _Attempt(ok: false, error: '播放核心不支援轉檔');
+      return _Attempt(ok: false, error: tr('播放核心不支援轉檔'));
     }
     final activePlayer = player;
     Future<void> opt(String k, String v) async {
@@ -262,7 +268,9 @@ Future<_Attempt> _exportWithEncoder({
         await platform
             .setProperty(k, v)
             .timeout(const Duration(milliseconds: 800));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('crop_export.dart:265', e, st);
+      }
     }
 
     // Encoding options must be set before the file loads.
@@ -305,11 +313,15 @@ Future<_Attempt> _exportWithEncoder({
         }
         try {
           await activePlayer.dispose().timeout(const Duration(seconds: 2));
-        } catch (_) {}
+        } catch (e, st) {
+          CrashLog.recordCaught('crop_export.dart:308', e, st);
+        }
         disposed = true;
         try {
           if (await partial.exists()) await partial.delete();
-        } catch (_) {}
+        } catch (e, st) {
+          CrashLog.recordCaught('crop_export.dart:312', e, st);
+        }
         return const _Attempt(ok: false, error: 'cancelled');
       }
       await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -323,13 +335,13 @@ Future<_Attempt> _exportWithEncoder({
       }
       final now = DateTime.now();
       if (now.difference(started) > hardCap) {
-        streamError = '轉檔逾時';
+        streamError = tr('轉檔逾時');
         break;
       }
       // No progress for 30s: encoder could not start or the
       // decoder is wedged. Fail instead of spinning forever.
       if (now.difference(lastAdvance) > const Duration(seconds: 30)) {
-        streamError ??= '轉檔沒有進度（$encoder 無法啟動或解碼卡住）';
+        streamError ??= trf('轉檔沒有進度（{0} 無法啟動或解碼卡住）', [encoder]);
         break;
       }
       // Player finished without a completed event (error exit).
@@ -345,7 +357,9 @@ Future<_Attempt> _exportWithEncoder({
     }
     try {
       await activePlayer.dispose().timeout(const Duration(seconds: 3));
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('crop_export.dart:348', e, st);
+    }
     disposed = true;
 
     final size = await partial.exists() ? await partial.length() : 0;
@@ -355,24 +369,33 @@ Future<_Attempt> _exportWithEncoder({
     }
     try {
       if (await partial.exists()) await partial.delete();
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('crop_export.dart:358', e, st);
+    }
     return _Attempt(
       ok: false,
       encoder: encoder,
-      error: streamError ?? '轉檔失敗（$encoder）',
+      error: streamError ?? trf('轉檔失敗（{0}）', [encoder]),
       retryable: lastProgress < 0.05,
     );
   } catch (e) {
     try {
       if (await partial.exists()) await partial.delete();
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('crop_export.dart:368', e, st);
+    }
     return _Attempt(
-        ok: false, encoder: encoder, error: '轉檔失敗：$e', retryable: true);
+        ok: false,
+        encoder: encoder,
+        error: trf('轉檔失敗：{0}', [e]),
+        retryable: true);
   } finally {
     if (!disposed) {
       try {
         await player?.dispose().timeout(const Duration(seconds: 2));
-      } catch (_) {}
+      } catch (e, st) {
+        CrashLog.recordCaught('crop_export.dart:375', e, st);
+      }
     }
   }
 }

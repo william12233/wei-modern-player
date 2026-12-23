@@ -89,7 +89,7 @@ void main() {
 
     test('crop pixels are even-aligned portrait', () {
       final crop = cropPixels(
-          const CropDecision(left: 0.35, right: 0.35), 1280);
+          CropDecision(left: 0.35, right: 0.35), 1280);
       expect(crop.x, 448);
       expect(crop.w, 384);
       expect(crop.w % 2, 0);

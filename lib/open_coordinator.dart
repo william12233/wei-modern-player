@@ -7,7 +7,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'l10n.dart';
 import 'open_request.dart';
+import 'crash_log.dart';
 
 /// Bridges every "open this" entry point into one stream:
 /// - Android VIEW/SEND intents (cold start via getInitialOpenRequest,
@@ -96,7 +98,8 @@ class OpenCoordinator {
             .invokeMethod<String>('externalStorageRoot')
             .timeout(const Duration(seconds: 3));
         if (native != null && native.isNotEmpty) root = native;
-      } catch (_) {
+      } catch (e, st) {
+        CrashLog.recordCaught('open_coordinator.dart:99', e, st);
         // Older build without the native method: keep the fallback.
       }
     }
@@ -112,7 +115,8 @@ class OpenCoordinator {
           .timeout(const Duration(seconds: 3));
       final items = parseIntentMap(raw);
       return await prepareAll(items);
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:115', e, st);
       return const [];
     }
   }
@@ -144,7 +148,8 @@ class OpenCoordinator {
       if (source != null && source.isNotEmpty) {
         return item.copyWith(source: source);
       }
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:147', e, st);
       // Fall through: player shows the error with retry options.
     }
     return item;
@@ -166,16 +171,26 @@ class OpenCoordinator {
   }) async {
     if (!Platform.isAndroid) return;
     try {
-      lastBackgroundStatus =
-          await _channel.invokeMapMethod<dynamic, dynamic>('updateMediaSession', {
+      lastBackgroundStatus = await _channel
+          .invokeMapMethod<dynamic, dynamic>('updateMediaSession', {
         'title': title,
         'playing': playing,
         'positionMs': position.inMilliseconds,
         'durationMs': duration.inMilliseconds,
         'hasNext': hasNext,
         'hasPrev': hasPrev,
+        'labels': {
+          'channel': tr('播放控制'),
+          'playing': tr('播放中'),
+          'paused': tr('已暫停'),
+          'prev': tr('上一部'),
+          'next': tr('下一部'),
+          'pause': tr('暫停'),
+          'play': tr('播放'),
+        },
       });
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:178', e, st);
       lastBackgroundStatus = null;
     }
   }
@@ -184,7 +199,9 @@ class OpenCoordinator {
     if (!Platform.isAndroid) return;
     try {
       await _channel.invokeMethod('stopMediaSession');
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:187', e, st);
+    }
   }
 
   /// Player-only mode exit (Android): finish the player activity
@@ -194,7 +211,8 @@ class OpenCoordinator {
     if (!Platform.isAndroid) return;
     try {
       await _channel.invokeMethod('finish');
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:197', e, st);
       await SystemNavigator.pop();
     }
   }
@@ -203,7 +221,9 @@ class OpenCoordinator {
     if (!Platform.isAndroid) return;
     try {
       await _channel.invokeMethod('requestNotificationPermission');
-    } catch (_) {}
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:206', e, st);
+    }
   }
 
   // ---- Android system media volume (STREAM_MUSIC) ----
@@ -221,7 +241,8 @@ class OpenCoordinator {
       final max = (raw?['max'] as num?)?.toInt();
       if (index == null || max == null) return null;
       return systemVolumePercentOf(index, max);
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:224', e, st);
       return null;
     }
   }
@@ -240,7 +261,8 @@ class OpenCoordinator {
       final max = (raw?['max'] as num?)?.toInt();
       if (index == null || max == null) return null;
       return systemVolumePercentOf(index, max);
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:243', e, st);
       return null;
     }
   }
@@ -290,7 +312,8 @@ class SingleInstance {
         }
       }
       return items;
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:293', e, st);
       return null;
     }
   }
@@ -327,7 +350,8 @@ class SingleInstance {
           .timeout(const Duration(seconds: 2));
       await socket.close();
       return ack.trim() == 'ok';
-    } catch (_) {
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator.dart:330', e, st);
       return false;
     }
   }
@@ -355,10 +379,13 @@ class SingleInstance {
           await socket.flush();
         }
         await socket.close();
-      }).catchError((_) async {
+      }).catchError((e, st) async {
+        CrashLog.recordCaught('open_coordinator.dart:358', e, st);
         try {
           await socket.close();
-        } catch (_) {}
+        } catch (e, st) {
+          CrashLog.recordCaught('open_coordinator.dart:361', e, st);
+        }
       });
     });
   }
@@ -374,7 +401,9 @@ void allowSetForegroundWindow(int pid) {
     final allow = user32.lookupFunction<ffi.Int32 Function(ffi.Uint32),
         int Function(int)>('AllowSetForegroundWindow');
     allow(pid);
-  } catch (_) {}
+  } catch (e, st) {
+    CrashLog.recordCaught('open_coordinator.dart:377', e, st);
+  }
 }
 
 /// Whether a player page is currently open. The library defers its
