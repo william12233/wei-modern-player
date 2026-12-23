@@ -27,7 +27,8 @@
 ## 中：架構與維護
 
 - [ ] 拆巨型檔案（`main.dart`、`player_page.dart` 各數千行）
-- [ ] 平台專案納入版控，或 patch 腳本每項都加 verify 斷言
+- [x] 平台專案納入版控（2026-12-23 android/ + windows/ 進 repo，
+      CI 不再 flutter create 生成；patch 腳本保留為冪等 verify）
 - [ ] 設定備份/匯出 JSON
 - [x] 效能量測（自動量測：啟動到首幀、媒體庫掃描耗時/數量
       寫進診斷資訊；播放功耗無法自動量，不做）

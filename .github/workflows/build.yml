@@ -151,12 +151,11 @@ jobs:
           channel: stable
           flutter-version: 3.50.3
           cache: true
-      - name: Generate platform folders
-        run: flutter create --platforms=android --org com.wei --project-name wei_modern_player .
-      - name: Patch platform config (arm64-v8a, signing, permissions)
-        run: |
-          python3 tool/patch_platforms.py
-          dart run flutter_launcher_icons -f tool/icon-android.yaml
+      # android/ + windows/ are versioned in the repo (2026-12-23);
+      # CI no longer generates them. The patch script runs only as
+      # an idempotent verify so config drift fails the build.
+      - name: Verify platform config (arm64-v8a, signing, permissions)
+        run: python3 tool/patch_platforms.py
       - name: Write formal signing key (fail fast, never debug-sign a release)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -197,12 +196,8 @@ jobs:
           channel: stable
           flutter-version: 3.50.3
           cache: true
-      - name: Generate platform folders
-        run: flutter create --platforms=windows --org com.wei --project-name wei_modern_player .
-      - name: Patch platform config
-        run: |
-          python tool/patch_platforms.py
-          dart run flutter_launcher_icons -f tool/icon-windows.yaml
+      - name: Verify platform config
+        run: python tool/patch_platforms.py
       - name: Build Windows
         run: >
           flutter build windows --release

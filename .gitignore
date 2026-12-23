@@ -9,3 +9,7 @@ dist/
 assets/media-generation-*.json
 __pycache__/
 *.pyc
+android/local.properties
+windows/flutter/ephemeral/
+android/.gradle/
+*.iml
