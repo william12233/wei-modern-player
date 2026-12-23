@@ -14,7 +14,9 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'crash_log.dart';
 import 'open_coordinator.dart';
+import 'perf_tuning.dart';
 import 'open_request.dart';
 import 'player_engine.dart';
 import 'settings_store.dart';
@@ -34,6 +36,31 @@ import 'video_zoom.dart';
 /// - Single tap only raises/lowers the overlay, never pauses.
 /// - Bare play icon, no outer box. No tooltips anywhere.
 /// - Popover menus stay inside the player bounds.
+/// Decoder/renderer stats refreshed every 2s. Kept in a
+/// ValueNotifier so a stats tick rebuilds only the chips/info
+/// overlay, never the whole player page (repaint isolation).
+class PlayerStats {
+  const PlayerStats(
+      {this.hwdec, this.renderer, this.dropped, this.fps, this.bitrate});
+  final String? hwdec;
+  final String? renderer;
+  final int? dropped;
+  final String? fps;
+  final String? bitrate;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlayerStats &&
+      other.hwdec == hwdec &&
+      other.renderer == renderer &&
+      other.dropped == dropped &&
+      other.fps == fps &&
+      other.bitrate == bitrate;
+
+  @override
+  int get hashCode => Object.hash(hwdec, renderer, dropped, fps, bitrate);
+}
+
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
     super.key,
@@ -285,13 +312,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _windowMaximized = false;
   String? _error;
   String? _videoLabel;
-  String? _hwdecCurrent;
-  String? _rendererActual;
+  final ValueNotifier<PlayerStats> _stats = ValueNotifier(const PlayerStats());
   bool _rendererFallbackNoted = false;
-  int? _droppedFrames;
+  DateTime? _lastStatsAt;
+  double? _volumeWidgetValue;
+  Widget? _volumeWidget;
   final DroppedFrameTracker _dropTracker = DroppedFrameTracker();
-  String? _fps;
-  String? _bitrate;
   double? _scrubRatio;
   Duration? _seekStartPos;
   Duration? _gestureSeekTarget;
@@ -388,12 +414,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final dbg = widget.debugStats;
     if (dbg != null) {
       _videoLabel = dbg.videoLabel;
-      _fps = dbg.fps;
-      _hwdecCurrent = dbg.hwdec;
-      _bitrate = dbg.bitrate;
-      _droppedFrames = dbg.droppedFrames;
+      _stats.value = PlayerStats(
+          hwdec: dbg.hwdec,
+          fps: dbg.fps,
+          bitrate: dbg.bitrate,
+          dropped: dbg.droppedFrames);
     }
     PlayerActivity.enter();
+    CrashLog.breadcrumb('player enter');
     WidgetsBinding.instance.addObserver(this);
     if (Platform.isWindows) {
       // No opaque native caption bar over the video: the player
@@ -490,7 +518,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
     }));
     _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (!_native) _refreshStats();
+      // Stats only feed overlay chips: don't poll mpv properties
+      // while the overlay is hidden. _wake refreshes on show.
+      if (!_native && _overlayVisible) _refreshStats();
       // Pick up hardware volume-key changes while in system mode.
       _refreshSystemVolume();
     });
@@ -804,6 +834,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _refreshStats() async {
     final platform = _player?.platform;
     if (platform is! NativePlayer || !mounted) return;
+    final now = DateTime.now();
+    if (_lastStatsAt != null &&
+        now.difference(_lastStatsAt!) < const Duration(milliseconds: 900)) {
+      return;
+    }
+    _lastStatsAt = now;
     try {
       final hw = await platform
           .getProperty('hwdec-current')
@@ -817,21 +853,22 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final voName = await platform.getProperty('current-vo');
       final gpuApi = await platform.getProperty('gpu-api');
       if (!mounted) return;
-      setState(() {
-        _hwdecCurrent = hw;
-        _droppedFrames = _dropTracker.update(
+      final next = PlayerStats(
+        hwdec: hw,
+        dropped: _dropTracker.update(
             (vo == null && dec == null) ? null : (vo ?? 0) + (dec ?? 0),
-            DateTime.now());
-        _fps = formatFps(fps);
-        _bitrate = (br == null || br == 0)
+            DateTime.now()),
+        fps: formatFps(fps),
+        bitrate: (br == null || br == 0)
             ? null
-            : '${(br / 1000000).toStringAsFixed(1)} Mbps';
-        _rendererActual = rendererChipLabel(
+            : '${(br / 1000000).toStringAsFixed(1)} Mbps',
+        renderer: rendererChipLabel(
           requested: widget.settings.rendererMode,
           currentVo: voName,
           gpuApi: gpuApi,
-        );
-      });
+        ),
+      );
+      if (next != _stats.value) _stats.value = next;
       // Persist what actually ran (diagnostics) and, on Android,
       // say once if mpv fell back from gpu-next to gpu.
       if (widget.settings.rendererMode != RendererMode.standard &&
@@ -911,11 +948,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // Buffer ahead without delaying the first frame, and keep the
     // cached range seekable so seeking back in a stream is instant.
     await opt('cache', 'yes');
-    await opt('cache-secs', '30');
     await opt('cache-pause-initial', 'no');
     await opt('demuxer-seekable-cache', 'yes');
-    await opt('demuxer-max-bytes', '64MiB');
-    await opt('demuxer-max-back-bytes', '32MiB');
+    // Sized by device memory: fixed 64+32MiB was heavy on
+    // low-memory phones, small for desktop stream seeking.
+    // Back-cache also feeds frame-back-step.
+    final demuxer = demuxerCacheFor(
+        totalMemoryBytes: totalMemoryBytes(), isWindows: Platform.isWindows);
+    await opt('cache-secs', '${demuxer.cacheSecs}');
+    await opt('demuxer-max-bytes', '${demuxer.maxMiB}MiB');
+    await opt('demuxer-max-back-bytes', '${demuxer.backMiB}MiB');
     // Precise (frame-accurate) seeking instead of keyframe jumps.
     await opt('hr-seek', 'yes');
     // Drop late frames at the video output rather than drifting
@@ -944,7 +986,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _wake() {
-    if (!_overlayVisible) setState(() => _overlayVisible = true);
+    if (!_overlayVisible) {
+      setState(() => _overlayVisible = true);
+      if (!_native) _refreshStats();
+    }
     _sessionTimer?.cancel();
     _pipTimer?.cancel();
     _watchdogTimer?.cancel();
@@ -1092,6 +1137,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
     } else if (key == LogicalKeyboardKey.keyQ && !_native) {
       _showDecoderPanel();
+    } else if (key == LogicalKeyboardKey.comma && !_native) {
+      _frameStep(false);
+    } else if (key == LogicalKeyboardKey.period && !_native) {
+      _frameStep(true);
     } else if (key == LogicalKeyboardKey.keyS && !_native) {
       _screenshot();
     } else if (key == LogicalKeyboardKey.keyM) {
@@ -1121,6 +1170,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    CrashLog.breadcrumb('player exit');
     PlayerActivity.exit();
     OpenCoordinator.instance.stopMediaSession();
     if (Platform.isAndroid) {
@@ -1140,6 +1190,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       widget.settings
           .saveResume(_resumeKey, _snap.position, duration: _snap.duration);
     }
+    _stats.dispose();
     _focusNode.dispose();
     WakelockPlus.disable();
     if (_fullscreen && Platform.isWindows) {
@@ -1778,30 +1829,39 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               fontWeight: FontWeight.w600),
                         ),
                 ),
-                if (showDecoder &&
-                    _hwdecCurrent != null &&
-                    _hwdecCurrent!.isNotEmpty) ...[
-                  // Decoder chip is the quick-adjust entry now that
-                  // the bottom bar carries no decode/quality item.
-                  Semantics(
-                    button: true,
-                    label: '解碼器快速調整',
-                    child: InkWell(
-                      key: const Key('decoderChip'),
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: _native ? null : _showDecoderPanel,
-                      child: _chip(_hwdecCurrent == 'no' ? '軟解' : '硬解'),
-                    ),
+                // Stats chips rebuild alone on a stats tick.
+                ValueListenableBuilder<PlayerStats>(
+                  valueListenable: _stats,
+                  builder: (_, stats, __) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showDecoder &&
+                          stats.hwdec != null &&
+                          stats.hwdec!.isNotEmpty) ...[
+                        // Decoder chip is the quick-adjust entry now
+                        // that the bottom bar has no decode item.
+                        Semantics(
+                          button: true,
+                          label: '解碼器快速調整',
+                          child: InkWell(
+                            key: const Key('decoderChip'),
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: _native ? null : _showDecoderPanel,
+                            child: _chip(stats.hwdec == 'no' ? '軟解' : '硬解'),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (showDecoder && stats.renderer != null) ...[
+                        _chip(stats.renderer!),
+                        const SizedBox(width: 6),
+                      ],
+                      if (_show(PlayerDisplayItem.resolution) &&
+                          qualityChipLabel(_videoLabel, stats.fps) != null)
+                        _chip(qualityChipLabel(_videoLabel, stats.fps)!),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                ],
-                if (showDecoder && _rendererActual != null) ...[
-                  _chip(_rendererActual!),
-                  const SizedBox(width: 6),
-                ],
-                if (_show(PlayerDisplayItem.resolution) &&
-                    qualityChipLabel(_videoLabel, _fps) != null)
-                  _chip(qualityChipLabel(_videoLabel, _fps)!),
+                ),
                 if (showDecoder && _native)
                   ValueListenableBuilder<EngineSnapshot>(
                     valueListenable: _engine.snapshot,
@@ -1876,6 +1936,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             label: '音軌', onTap: () => _showTrackMenu(subtitle: false)),
       if (_show(PlayerDisplayItem.queue) && _hasQueue)
         _bareIcon(Icons.playlist_play, label: '播放佇列', onTap: _showQueueMenu),
+      if (_show(PlayerDisplayItem.frameStep) && !_native) ...[
+        _bareIcon(Icons.skip_previous_outlined,
+            label: '上一幀', onTap: () => _frameStep(false)),
+        _bareIcon(Icons.skip_next_outlined,
+            label: '下一幀', onTap: () => _frameStep(true)),
+      ],
       if (_show(PlayerDisplayItem.chapter) && !_native)
         _bareIcon(Icons.bookmark_outline,
             label: '下一章節', onTap: () => _skipChapter(1)),
@@ -2013,7 +2079,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       valueListenable: _engine.snapshot,
       builder: (_, snap, __) {
         final vol = _displayVolume;
-        return Row(mainAxisSize: MainAxisSize.min, children: [
+        // Position ticks rebuild this builder constantly; the
+        // slider only changes when the volume itself does.
+        if (_volumeWidget != null && _volumeWidgetValue == vol) {
+          return _volumeWidget!;
+        }
+        _volumeWidgetValue = vol;
+        return _volumeWidget = Row(mainAxisSize: MainAxisSize.min, children: [
           _bareIcon(vol <= 0 ? Icons.volume_off : Icons.volume_up,
               label: vol <= 0 ? '取消靜音' : '靜音', onTap: () {
             _toggleMute();
@@ -2221,32 +2293,52 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// the rest of the overlay; nothing known -> nothing shown.
   Widget _infoOverlay(bool narrow) {
     if (!_show(PlayerDisplayItem.info)) return const SizedBox.shrink();
-    final text =
-        bottomInfoText(_bitrate, _droppedFrames, droppedUnknown: _native);
-    if (text == null) return const SizedBox.shrink();
-    return Positioned(
-      right: narrow ? 16 : 20,
-      bottom: narrow ? 86 : 94,
-      child: AnimatedOpacity(
-        opacity: _overlayVisible ? 1 : 0,
-        duration: const Duration(milliseconds: 220),
-        child: IgnorePointer(
-          child: Text(
-            key: const Key('infoOverlay'),
-            text,
-            maxLines: 1,
-            style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                shadows: [Shadow(color: Colors.black87, blurRadius: 6)]),
+    return ValueListenableBuilder<PlayerStats>(
+      valueListenable: _stats,
+      builder: (_, stats, __) {
+        final text = bottomInfoText(stats.bitrate, stats.dropped, droppedUnknown: _native);
+        if (text == null) return const SizedBox.shrink();
+        return Positioned(
+          right: narrow ? 16 : 20,
+          bottom: narrow ? 86 : 94,
+          child: AnimatedOpacity(
+            opacity: _overlayVisible ? 1 : 0,
+            duration: const Duration(milliseconds: 220),
+            child: IgnorePointer(
+              child: Text(
+                key: const Key('infoOverlay'),
+                text,
+                maxLines: 1,
+                style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    shadows: [Shadow(color: Colors.black87, blurRadius: 6)]),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   // Popover menus are bottom sheets constrained to the player area;
   // they never overflow the player bounds.
+  /// One frame forward/back (mpv frame-step). Pauses playback;
+  /// libmpv only — the native engine cannot step frame-accurately
+  /// and the control is hidden there instead of faking it.
+  Future<void> _frameStep(bool forward) async {
+    final ok = await _engine.frameStep(forward: forward);
+    if (!mounted) return;
+    setState(
+        () => _gestureHint = ok ? (forward ? '下一幀' : '上一幀') : '逐幀失敗（此格式不支援）');
+    Future.delayed(const Duration(milliseconds: 700), () {
+      if (mounted && (_gestureHint == '下一幀' || _gestureHint == '上一幀')) {
+        setState(() => _gestureHint = null);
+      }
+    });
+    _wake();
+  }
+
   Future<void> _skipChapter(int delta) async {
     final platform = _player?.platform;
     if (platform is! NativePlayer) return;
@@ -2404,6 +2496,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           const PopupMenuItem(value: 'audio', child: Text('音軌')),
           const PopupMenuItem(value: 'decoder', child: Text('解碼')),
           const PopupMenuItem(value: 'chapterNext', child: Text('下一章節')),
+          const PopupMenuItem(value: 'framePrev', child: Text('上一幀')),
+          const PopupMenuItem(value: 'frameNext', child: Text('下一幀')),
           const PopupMenuItem(value: 'screenshot', child: Text('截圖')),
           const PopupMenuItem(value: 'abLoop', child: Text('A-B 循環')),
         ],
@@ -2426,6 +2520,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _showDecoderPanel();
       case 'chapterNext':
         _skipChapter(1);
+      case 'framePrev':
+        _frameStep(false);
+      case 'frameNext':
+        _frameStep(true);
       case 'screenshot':
         _screenshot();
       case 'abLoop':

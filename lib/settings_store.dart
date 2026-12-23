@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,13 +21,19 @@ enum PlaybackEngine { libmpv, native }
 
 /// libmpv video renderer. [standard] is the known-good path
 /// (Android vo=gpu/OpenGL ES, Windows OpenGL render API via ANGLE).
-/// [gpuNext] and [gpuNextVulkan] are experimental opt-ins:
-/// Android sets vo=gpu-next (gpu-context android / androidvk);
-/// Windows uses media_kit_hdr's native gpu-next surface
-/// (gpu-api d3d11 / vulkan). Any failure falls back to standard
-/// for that playback and is shown, never silently faked.
-/// Switching takes effect the next time the player page is entered.
+/// Windows defaults to [gpuNextVulkan] since the 2026-12-23 device
+/// check (4K: Vulkan near-normal, D3D11 small seek drops, standard
+/// OpenGL/ANGLE copy path heaviest); any failure falls back to
+/// standard for that playback and is shown, never silently faked.
+/// Android stays standard: the shipped libmpv has libplacebo/
+/// Vulkan compiled out. Switching takes effect the next time the
+/// player page is entered.
 enum RendererMode { standard, gpuNext, gpuNextVulkan }
+
+/// Default when the user has never picked a renderer. A stored
+/// choice always wins, so existing installs are never overridden.
+RendererMode defaultRendererMode({required bool isWindows}) =>
+    isWindows ? RendererMode.gpuNextVulkan : RendererMode.standard;
 
 /// Display name of the native engine on each platform.
 String nativeEngineLabel({required bool isAndroid, required bool isWindows}) {
@@ -79,7 +87,8 @@ enum PlayerDisplayItem {
   chapter('章節', false),
   abLoop('A-B 循環', false),
   sleep('睡眠定時', false),
-  queue('播放佇列', false);
+  queue('播放佇列', false),
+  frameStep('逐幀', false);
 
   const PlayerDisplayItem(this.label, this.defaultOn);
   final String label;
@@ -149,8 +158,7 @@ class SettingsStore extends ChangeNotifier {
           ? LibraryStyle.poster
           : LibraryStyle.folder;
     }
-    return _enumByName(
-        LibraryStyle.values, _prefs.getString('libraryStyle'),
+    return _enumByName(LibraryStyle.values, _prefs.getString('libraryStyle'),
         LibraryStyle.folder);
   }
 
@@ -212,10 +220,13 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Default standard: existing installs keep the exact same
-  /// rendering path until the user opts into gpu-next.
-  RendererMode get rendererMode => _enumByName(RendererMode.values,
-      _prefs.getString('rendererMode'), RendererMode.standard);
+  /// Unset = platform default (Windows gpu-next+Vulkan, Android
+  /// standard). An explicitly stored choice is never overridden;
+  /// a corrupt stored value falls back to the platform default.
+  RendererMode get rendererMode => _enumByName(
+      RendererMode.values,
+      _prefs.getString('rendererMode'),
+      defaultRendererMode(isWindows: Platform.isWindows));
   set rendererMode(RendererMode v) {
     _prefs.setString('rendererMode', v.name);
     notifyListeners();

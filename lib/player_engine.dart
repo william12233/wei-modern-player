@@ -49,6 +49,22 @@ class EngineSnapshot {
   final int? videoWidth;
   final int? videoHeight;
 
+  @override
+  bool operator ==(Object other) =>
+      other is EngineSnapshot &&
+      other.position == position &&
+      other.duration == duration &&
+      other.buffer == buffer &&
+      other.playing == playing &&
+      other.buffering == buffering &&
+      other.volume == volume &&
+      other.videoWidth == videoWidth &&
+      other.videoHeight == videoHeight;
+
+  @override
+  int get hashCode => Object.hash(position, duration, buffer, playing,
+      buffering, volume, videoWidth, videoHeight);
+
   EngineSnapshot copyWith({
     Duration? position,
     Duration? duration,
@@ -170,6 +186,11 @@ abstract class PlayerEngine {
   Future<void> pause();
   Future<void> playOrPause();
   Future<void> seek(Duration position);
+
+  /// Advance/retreat exactly one frame (pauses first). Returns
+  /// false when the engine cannot do it frame-accurately; the UI
+  /// hides the control instead of faking it with a timed seek.
+  Future<bool> frameStep({required bool forward}) async => false;
   Future<void> setRate(double rate);
 
   /// Volume on WMP's 0-100 scale.
@@ -211,7 +232,10 @@ class LibmpvEngine extends PlayerEngine {
     // until an Android libmpv build with libplacebo+Vulkan and a
     // native surface plugin replaces it (see docs).
     void update(EngineSnapshot Function(EngineSnapshot) f) {
-      _snapshot.value = f(_snapshot.value);
+      final next = f(_snapshot.value);
+      // Identical snapshots (e.g. repeated volume/buffer ticks)
+      // must not rebuild the overlay builders.
+      if (next != _snapshot.value) _snapshot.value = next;
     }
 
     _subs.add(player.stream.position
@@ -329,6 +353,23 @@ class LibmpvEngine extends PlayerEngine {
   Future<void> playOrPause() => player.playOrPause();
   @override
   Future<void> seek(Duration position) => player.seek(position);
+
+  @override
+  Future<bool> frameStep({required bool forward}) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return false;
+    try {
+      // mpv frame-step pauses automatically; frame-back-step needs
+      // the demuxer back-cache (sized in perf_tuning tiers).
+      await platform
+          .command([forward ? 'frame-step' : 'frame-back-step']).timeout(
+              const Duration(seconds: 2));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<void> setRate(double rate) => player.setRate(rate);
   @override

@@ -8,6 +8,7 @@ import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -15,7 +16,9 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'crash_log.dart';
 import 'crop_page.dart';
+import 'perf_tuning.dart';
 import 'duplicate_page.dart';
 import 'file_delete.dart';
 import 'open_coordinator.dart';
@@ -47,6 +50,9 @@ Future<void> main(List<String> args) async {
         ),
       );
   MediaKit.ensureInitialized();
+  // Persisted crash/error log + breadcrumbs (exportable in
+  // Settings > About). Never blocks startup.
+  unawaited(CrashLog.install());
   final settings = await SettingsStore.load();
   OpenCoordinator.instance.start();
 
@@ -598,23 +604,42 @@ class _VideoThumbState extends State<VideoThumb> {
   static final _cache = <String, String>{};
   static final _inFlight = <String, Future<String?>>{};
   static final _retryAt = <String, DateTime>{};
-  static int _active = 0;
-  static final List<void Function()> _waiters = [];
+  static final List<void Function(int)> _waiters = [];
+  static final Set<int> _freeSlots = {0, 1};
 
-  static Future<void> _acquire() async {
-    if (_active < 2) {
-      _active++;
-      return;
+  /// Two thumbnail slots; on Windows each slot owns a reusable
+  /// libmpv player (creating one per thumbnail paid full mpv init
+  /// + decoder setup for every row). Idle players are disposed
+  /// after 30s so they never hold decoder/memory indefinitely.
+  static final List<Player?> _thumbPlayers = [null, null];
+  static Timer? _thumbIdleTimer;
+
+  static Future<int> _acquire() async {
+    _thumbIdleTimer?.cancel();
+    if (_freeSlots.isNotEmpty) {
+      final slot = _freeSlots.first;
+      _freeSlots.remove(slot);
+      return slot;
     }
-    final completer = Completer<void>();
+    final completer = Completer<int>();
     _waiters.add(completer.complete);
-    await completer.future;
-    _active++;
+    return completer.future;
   }
 
-  static void _release() {
-    _active--;
-    if (_waiters.isNotEmpty) _waiters.removeAt(0)();
+  static void _release(int slot) {
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0)(slot);
+    } else {
+      _freeSlots.add(slot);
+      _thumbIdleTimer?.cancel();
+      _thumbIdleTimer = Timer(const Duration(seconds: 30), () {
+        for (var i = 0; i < _thumbPlayers.length; i++) {
+          final player = _thumbPlayers[i];
+          _thumbPlayers[i] = null;
+          if (player != null) unawaited(player.dispose());
+        }
+      });
+    }
   }
 
   late Future<String?> _future;
@@ -683,10 +708,10 @@ class _VideoThumbState extends State<VideoThumb> {
     final dest = '${dir.path}/${prefix}_$key.jpg';
     final cached = File(dest);
     if (cached.existsSync() && cached.lengthSync() > 0) return dest;
-    await _acquire();
+    final slot = await _acquire();
     try {
       if (thumbUsesLibmpv(isWindows: Platform.isWindows)) {
-        final grabbed = await _grabFrameWithLibmpv(path, dest);
+        final grabbed = await _grabFrameWithLibmpv(path, dest, slot);
         if (grabbed == null) {
           VideoThumb.diagFailed++;
           VideoThumb.lastDiagnostic = '生成失敗（libmpv 抓幀失敗）';
@@ -766,7 +791,7 @@ class _VideoThumbState extends State<VideoThumb> {
       _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
       return null;
     } finally {
-      _release();
+      _release(slot);
     }
   }
 
@@ -777,15 +802,19 @@ class _VideoThumbState extends State<VideoThumb> {
   /// Returns bytes written, or null. Never falls back to the Shell
   /// icon. Playback is never touched; caller holds the thumb slot
   /// and has already waited for the player to close.
-  static Future<int?> _grabFrameWithLibmpv(String path, String dest) async {
+  static Future<int?> _grabFrameWithLibmpv(
+      String path, String dest, int slot) async {
     Player? player;
     try {
-      player = Player(
+      player = _thumbPlayers[slot];
+      final fresh = player == null;
+      player ??= Player(
         configuration: const PlayerConfiguration(
           vo: 'null',
           bufferSize: 8 * 1024 * 1024,
         ),
       );
+      _thumbPlayers[slot] = player;
       final platform = player.platform;
       if (platform is! NativePlayer) return null;
       Future<void> opt(String k, String v) async {
@@ -796,12 +825,14 @@ class _VideoThumbState extends State<VideoThumb> {
         } catch (_) {}
       }
 
-      await opt('ao', 'null');
-      await opt('aid', 'no');
-      await opt('sid', 'no');
-      await opt('sub-visibility', 'no');
-      await opt('hwdec', 'auto-copy');
-      await opt('hr-seek', 'yes');
+      if (fresh) {
+        await opt('ao', 'null');
+        await opt('aid', 'no');
+        await opt('sid', 'no');
+        await opt('sub-visibility', 'no');
+        await opt('hwdec', 'auto-copy');
+        await opt('hr-seek', 'yes');
+      }
       await player
           .open(Media(path), play: false)
           .timeout(const Duration(seconds: 10));
@@ -868,10 +899,18 @@ class _VideoThumbState extends State<VideoThumb> {
       await File(dest).writeAsBytes(best, flush: true);
       return best.length;
     } catch (_) {
-      return null;
-    } finally {
+      // A wedged shared player must not poison later thumbnails:
+      // drop it, the next grab in this slot creates a fresh one.
+      _thumbPlayers[slot] = null;
       try {
         await player?.dispose().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      return null;
+    } finally {
+      // Release the decoder between files; the player itself is
+      // reused for the next thumbnail in this slot.
+      try {
+        await player?.stop().timeout(const Duration(seconds: 2));
       } catch (_) {}
     }
   }
@@ -1067,6 +1106,22 @@ bool sameFolderPath(String a, String b) {
   return norm(a) == norm(b);
 }
 
+class _DirScanCache {
+  const _DirScanCache(
+      {required this.depth,
+      required this.dirModified,
+      required this.videos,
+      required this.sizes,
+      required this.bytes,
+      required this.subdirs});
+  final int depth;
+  final DateTime? dirModified;
+  final List<File> videos;
+  final Map<String, int> sizes;
+  final int bytes;
+  final List<Directory> subdirs;
+}
+
 class _FolderEntry {
   const _FolderEntry(this.dir, this.videos, this.totalBytes, this.sizes);
   final Directory dir;
@@ -1177,13 +1232,13 @@ class MetaProbe {
   static final _failedAt = <String, DateTime>{};
   static final _retryAt = <String, DateTime>{};
   static bool _loaded = false;
-  static int _active = 0;
   static bool _suspended = false;
   static bool get suspended => _suspended || PlayerActivity.isActive;
   static final List<void Function()> _waiters = [];
 
   /// Demuxer-only probing is cheap; two at a time keeps a slow file
   /// from stalling every card behind it.
+  static int _active = 0;
   static const _maxConcurrent = 2;
 
   /// A failed probe is retried after this, not cached forever and
@@ -1549,6 +1604,10 @@ class _LibraryPageState extends State<LibraryPage> {
     return null;
   }
 
+  /// Per-directory listing cache for incremental scans: a folder
+  /// whose mtime is unchanged reuses its listing instead of
+  /// re-walking and re-statting every file. Pull-refresh forces.
+  final Map<String, _DirScanCache> _scanCache = {};
   final Map<String, int> _sizes = {};
   final Map<String, DateTime> _modified = {};
   final Map<String, bool> _subtitleCache = {};
@@ -1577,7 +1636,7 @@ class _LibraryPageState extends State<LibraryPage> {
     _scan();
   }
 
-  Future<void> _scan() async {
+  Future<void> _scan({bool force = false}) async {
     final generation = ++_scanGeneration;
     if (mounted) {
       setState(() {
@@ -1638,7 +1697,7 @@ class _LibraryPageState extends State<LibraryPage> {
       final entries = <_FolderEntry>[];
       for (final root in roots.toSet()) {
         if (generation != _scanGeneration) return;
-        await _scanDir(Directory(root), 0, entries);
+        await _scanDir(Directory(root), 0, entries, force: force);
       }
       if (generation != _scanGeneration) return;
       // Custom roots may overlap the auto-scanned root; dedupe by path.
@@ -1648,14 +1707,17 @@ class _LibraryPageState extends State<LibraryPage> {
       _sizes
         ..clear()
         ..addEntries(entries.expand((e) => e.sizes.entries));
-      _modified.clear();
+      final livePaths = <String>{};
       for (final e in entries) {
         for (final v in e.videos) {
+          livePaths.add(v.path);
+          if (_modified.containsKey(v.path)) continue;
           try {
             _modified[v.path] = v.statSync().modified;
           } catch (_) {}
         }
       }
+      _modified.removeWhere((path, _) => !livePaths.contains(path));
       _sortEntries(entries);
       entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
       if (mounted && generation == _scanGeneration) {
@@ -1730,17 +1792,32 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _scanDir(
-      Directory dir, int depth, List<_FolderEntry> out) async {
-    bool exists;
+  Future<void> _scanDir(Directory dir, int depth, List<_FolderEntry> out,
+      {bool force = false}) async {
+    DateTime? dirModified;
     try {
-      exists = await dir
-          .exists()
-          .timeout(const Duration(seconds: 5), onTimeout: () => false);
+      final stat = await dir.stat().timeout(const Duration(seconds: 5));
+      if (stat.type == FileSystemEntityType.notFound) return;
+      dirModified = stat.modified;
     } catch (_) {
       return;
     }
-    if (!exists) return;
+    final cached = _scanCache[dir.path];
+    if (cached != null &&
+        cached.depth <= depth &&
+        scanCacheHit(
+            cachedDirModified: cached.dirModified,
+            currentDirModified: dirModified,
+            force: force)) {
+      if (cached.videos.isNotEmpty) {
+        out.add(_FolderEntry(
+            dir, List.of(cached.videos), cached.bytes, Map.of(cached.sizes)));
+      }
+      for (final sub in cached.subdirs) {
+        await _scanDir(sub, depth + 1, out, force: force);
+      }
+      return;
+    }
     final videos = <File>[];
     final sizes = <String, int>{};
     var bytes = 0;
@@ -1767,7 +1844,16 @@ class _LibraryPageState extends State<LibraryPage> {
           if (!name.startsWith('.') && name != 'Android') subdirs.add(e);
         }
       }
+      _scanCache[dir.path] = _DirScanCache(
+          depth: depth,
+          dirModified: dirModified,
+          videos: List.of(videos),
+          sizes: Map.of(sizes),
+          bytes: bytes,
+          subdirs: List.of(subdirs));
     } catch (_) {
+      // A failed listing is never cached as "empty".
+      _scanCache.remove(dir.path);
       if (depth == 0 && videos.isEmpty && subdirs.isEmpty) {
         _scanError = '讀不到儲存空間（${dir.path}），'
             '可能是權限不足或此資料夾無法存取。';
@@ -1777,8 +1863,39 @@ class _LibraryPageState extends State<LibraryPage> {
       out.add(_FolderEntry(dir, videos, bytes, sizes));
     }
     for (final sub in subdirs) {
-      await _scanDir(sub, depth + 1, out);
+      await _scanDir(sub, depth + 1, out, force: force);
     }
+  }
+
+  /// Remove one deleted file from the in-memory library instead of
+  /// rescanning everything. Stays in the open folder unless it
+  /// became empty (same rule as a rescan).
+  void _removeFromLibrary(String path) {
+    _sizes.remove(path);
+    _modified.remove(path);
+    _scanCache.remove(File(path).parent.path);
+    if (!mounted) return;
+    setState(() {
+      _folders = [
+        for (final f in _folders)
+          if (f.videos.any((v) => v.path == path))
+            if (f.videos.length > 1)
+              _FolderEntry(
+                f.dir,
+                f.videos.where((v) => v.path != path).toList(),
+                f.totalBytes - (f.sizes[path] ?? 0),
+                Map.of(f.sizes)..remove(path),
+              )
+            else
+              ...const <_FolderEntry>[]
+          else
+            f,
+      ];
+      if (_openFolder != null &&
+          !_folders.any((e) => sameFolderPath(e.dir.path, _openFolder!.path))) {
+        _openFolder = null;
+      }
+    });
   }
 
   /// Windows duplicate check: the open folder when inside one,
@@ -2030,7 +2147,7 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
             ),
             body: contentCap(RefreshIndicator(
-              onRefresh: _scan,
+              onRefresh: () => _scan(force: true),
               child: _openFolderEntry != null
                   ? _videoCollection(_openFolderEntry!.videos)
                   : _viewMode == 'all'
@@ -2395,7 +2512,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (result.deleted) {
       // History/resume for a gone file must not linger.
       widget.settings.removeRecent(v.path);
-      await _scan();
+      _removeFromLibrary(v.path);
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('檔案已刪除')));
@@ -3229,7 +3346,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         if (_isWindows)
           _explainDropdownRow(
-            title: '渲染器（實驗）',
+            title: '渲染器',
             unsupported: _unsupported(s, 'rendererMode'),
             value: s.rendererMode.name,
             options: const [
@@ -3238,21 +3355,23 @@ class _SettingsPageState extends State<SettingsPage> {
               ('gpuNextVulkan', 'gpu-next + Vulkan'),
             ],
             onChanged: (v) => s.rendererMode = RendererMode.values.byName(v),
-            what: '決定 libmpv 用哪個渲染器把畫面畫出來。標準是目前'
-                '一直用的路徑；gpu-next 是 mpv 新一代渲染器（libplacebo），'
-                '色彩管理與 HDR 色調映射更完整。切換後要離開播放器、'
-                '重新進入才會生效。',
-            diff: '標準：OpenGL 經 ANGLE 畫進視窗，縮放支援。'
+            what: '決定 libmpv 用哪個渲染器把畫面畫出來。Windows 預設'
+                'gpu-next + Vulkan（實測 4K 播放與快轉最穩）；gpu-next 是'
+                'mpv 新一代渲染器（libplacebo），色彩管理與 HDR 色調映射'
+                '更完整。切換後要離開播放器、重新進入才會生效。'
+                '你自己選過的設定不會被預設覆蓋。',
+            diff: '標準：OpenGL 經 ANGLE 畫進視窗，雙指/滾輪縮放支援。'
                 'gpu-next（D3D11）：mpv 直接畫在原生視窗，HDR 能保持'
-                '原始範圍；但縮放不支援（會明示停用）。'
-                'gpu-next + Vulkan：同上，圖形 API 換 Vulkan，'
-                '相容性看顯示卡驅動。啟用失敗會自動改回標準並提示，'
-                '播放頁上方會顯示實際在跑的渲染器。'
-                'Android 暫不提供：目前內建 libmpv 未編入 '
-                'libplacebo/Vulkan，做了也只會假裝切換。',
-            who: '想對比畫質、掉幀與耗電時再切。日常播放保持標準'
-                '最穩；gpu-next 是實驗選項，遇到黑畫面或掉幀變多'
-                '就切回標準。',
+                '原始範圍；快轉瞬間可能掉幾幀。'
+                'gpu-next + Vulkan（預設）：同上，圖形 API 換 Vulkan，'
+                '相容性看顯示卡驅動。取捨：gpu-next 兩種模式下縮放'
+                '停用（原生視窗在介面後面、移不動，會明示）；PiP 是'
+                'Android 功能、Windows 本來就沒有，不受影響。'
+                '啟用失敗會自動改回標準並提示，播放頁上方會顯示'
+                '實際在跑的渲染器。Android 暫不提供：目前內建 libmpv '
+                '未編入 libplacebo/Vulkan，做了也只會假裝切換。',
+            who: '保持預設 Vulkan 就好。遇到黑畫面、掉幀變多或驅動'
+                '相容問題，切標準；需要縮放功能也切標準。',
             perf: 'gpu-next 的色彩處理比標準重，低階裝置可能更耗電；'
                 'Vulkan 在支援好的裝置上通常較省電、幀率較穩，'
                 '驅動不好的裝置反而可能卡頓。播放頁下方掉幀數字'
@@ -3663,7 +3782,54 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: Text(
                     '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
                     '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}\n'
-                    '${s.stringOf('rendererDiag', '渲染器 尚未播放（標準）')}'),
+                    '${s.stringOf('rendererDiag', '渲染器 尚未播放')}'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.copy_outlined, size: 20),
+                title: const Text('複製診斷與崩潰日誌'),
+                subtitle: const Text('不含檔名與路徑'),
+                onTap: () async {
+                  final text = await CrashLog.exportText(
+                      '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n'
+                      '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed}\n'
+                      '${s.stringOf('rendererDiag', '渲染器 尚未播放')}');
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已複製診斷與崩潰日誌')));
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.save_alt_outlined, size: 20),
+                title: const Text('匯出診斷與崩潰日誌'),
+                onTap: () async {
+                  final text = await CrashLog.exportText(
+                      s.stringOf('rendererDiag', '渲染器 尚未播放'));
+                  final dir = await getDownloadsDirectory() ??
+                      await getApplicationDocumentsDirectory();
+                  final stamp = DateTime.now()
+                      .toIso8601String()
+                      .replaceAll(RegExp(r'[:.]'), '-')
+                      .substring(0, 19);
+                  final file = File('${dir.path}/WMP-diagnostics-$stamp.txt');
+                  await file.writeAsString(text);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('已匯出：${file.path}')));
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline, size: 20),
+                title: const Text('清除崩潰日誌'),
+                onTap: () async {
+                  await CrashLog.clear();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('崩潰日誌已清除')));
+                  }
+                },
               ),
             ],
           ),

@@ -121,16 +121,18 @@ void main() {
   });
 
   group('renderer selection', () {
-    test('default is standard (core path unchanged)', () async {
+    test('unset uses platform default (host: standard)', () async {
       final s = await store({});
-      expect(s.rendererMode, RendererMode.standard);
+      expect(s.rendererMode, defaultRendererMode(isWindows: false));
     });
 
-    test('gpu-next persists; corrupt value falls back to standard', () async {
-      final s = await store({'rendererMode': 'gpuNextVulkan'});
-      expect(s.rendererMode, RendererMode.gpuNextVulkan);
+    test('stored choice is never overridden by the new default', () async {
+      final std = await store({'rendererMode': 'standard'});
+      expect(std.rendererMode, RendererMode.standard);
+      final vk = await store({'rendererMode': 'gpuNextVulkan'});
+      expect(vk.rendererMode, RendererMode.gpuNextVulkan);
       final bad = await store({'rendererMode': 'metal'});
-      expect(bad.rendererMode, RendererMode.standard);
+      expect(bad.rendererMode, defaultRendererMode(isWindows: false));
     });
 
     test('windows hdr options: d3d11 default, vulkan swaps api/context', () {
