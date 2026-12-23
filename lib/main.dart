@@ -41,6 +41,34 @@ const double settingsInnerRadius = settingsCardRadius - settingsRowInset;
 /// differed and the three cards looked uneven (2026-12-23).
 const double aboutRowHeight = 42; // + 6+6 tile padding = 54 total
 
+/// Third-party license notice (About page). WMP ships GPLv3 libmpv
+/// on Windows, so the combined work is distributed under GPLv3;
+/// the full text is in the repo LICENSE file and every component's
+/// source is reachable from the links below.
+const String thirdPartyLicensesText = '''
+WMP — Wei Modern Player
+本程式以 GNU General Public License v3.0 (GPLv3) 授權。
+原始碼：https://github.com/william12233/wei-modern-player
+授權全文：repo 根目錄 LICENSE
+
+第三方元件
+• libmpv / mpv（播放核心）— GPLv3（Windows 版）/ LGPLv2.1+（Android 版建置）
+  https://github.com/mpv-player/mpv
+• FFmpeg（libmpv 內含）— LGPLv2.1+ / GPLv3（依建置選項）
+  https://ffmpeg.org
+• media_kit / media_kit_video / media_kit_hdr — MIT
+  https://github.com/media-kit/media-kit
+• Flutter — BSD-3-Clause
+  https://github.com/flutter/flutter
+• ExoPlayer / AndroidX Media3（系統引擎）— Apache-2.0
+  https://github.com/androidx/media
+• 其餘 Dart/Flutter 套件（file_picker、http、crypto 等）— MIT / BSD，
+  各套件授權見 pub.dev 對應頁面。
+
+GPLv3 元件的對應原始碼可由上方連結取得；WMP 本身的完整
+原始碼即公開於 GitHub repo，release 對應的 commit 可由 tag 查得。
+''';
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Never show a blank white screen: surface build errors visibly.
@@ -4144,6 +4172,33 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('檢查更新', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
             trailing: const Icon(Icons.system_update_outlined, size: 20),
             onTap: () => _checkUpdate(s),
+          ),
+        ),
+        Card(
+          key: const Key('aboutRow-licenses'),
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(
+                14, settingsRowInset, settingsRowInset, settingsRowInset),
+            minVerticalPadding: 0,
+            minTileHeight: aboutRowHeight,
+            title: const Text('授權與第三方元件', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, height: 1.3)),
+            trailing: const Icon(Icons.description_outlined, size: 20),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: const Text('授權與第三方元件'),
+                content: const SingleChildScrollView(
+                  child: Text(thirdPartyLicensesText,
+                      style: TextStyle(fontSize: 12.5, height: 1.5)),
+                ),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('關閉')),
+                ],
+              ),
+            ),
           ),
         ),
       ];

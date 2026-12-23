@@ -208,6 +208,25 @@ jobs:
           flutter build windows --release
           --build-name=${{ needs.meta.outputs.version }}
           --build-number=${{ needs.meta.outputs.build_number }}
+      # Sign the app exe itself (not just the installer) so the
+      # installed/portable binary carries the publisher signature.
+      # Needs a paid code-signing certificate in secrets; without
+      # one this step is skipped and SmartScreen warns about an
+      # unknown publisher (see docs/signing-and-licenses.md).
+      - name: Sign app exe (optional, needs code-signing certificate)
+        if: env.HAS_WINDOWS_CERT == 'true'
+        env:
+          HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERT_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx",
+            [Convert]::FromBase64String("${{ secrets.WINDOWS_CERT_BASE64 }}"))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Select-Object -Last 1
+          & $signtool.FullName sign /f cert.pfx /p "${{ secrets.WINDOWS_CERT_PASSWORD }}" `
+            /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+            "build\windows\x64\runner\Release\wei_modern_player.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Portable zip (with portable.txt marker)
         shell: pwsh
         run: |
@@ -264,6 +283,13 @@ jobs:
           pattern: "{android,windows}"
           path: dist
           merge-multiple: true
+      # SHA-256 for every installer; the app verifies the download
+      # against this file before installing (fail closed).
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum *.apk *-setup.exe *-windows-portable.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -275,3 +301,4 @@ jobs:
             dist/*.apk
             dist/*-setup.exe
             dist/*-windows-portable.zip
+            dist/SHA256SUMS.txt

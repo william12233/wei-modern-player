@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -26,6 +27,7 @@ class UpdateInfo {
     required this.notes,
     required this.downloadUrl,
     required this.fileName,
+    this.checksumsUrl,
   });
 
   final String version;
@@ -33,7 +35,31 @@ class UpdateInfo {
   final String notes;
   final String downloadUrl;
   final String fileName;
+
+  /// SHA256SUMS.txt asset of the same release. The downloaded file
+  /// is only installed after its SHA-256 matches the entry for
+  /// [fileName]; a release without checksums is refused (fail
+  /// closed) instead of installing an unverified binary.
+  final String? checksumsUrl;
 }
+
+/// Parse a `sha256sum`-format checksums file into name -> hex digest.
+/// Lines are `<64 hex>  <name>` (a leading `*` for binary mode and
+/// directory prefixes on the name are tolerated).
+Map<String, String> parseChecksums(String body) {
+  final out = <String, String>{};
+  for (final raw in body.split('\n')) {
+    final m = RegExp(r'^([0-9a-fA-F]{64})\s+\*?(.+)$').firstMatch(raw.trim());
+    if (m == null) continue;
+    final name = m.group(2)!.trim().split('/').last.split('\\').last;
+    out[name] = m.group(1)!.toLowerCase();
+  }
+  return out;
+}
+
+/// True when [bytes] hash to [expectedHex] (case-insensitive).
+bool sha256Matches(List<int> bytes, String expectedHex) =>
+    sha256.convert(bytes).toString() == expectedHex.toLowerCase();
 
 /// Bullet lines from a GitHub release body, for the update
 /// dialog's scrollable list. Headings, blank lines and markdown
@@ -116,12 +142,20 @@ class UpdateService {
       final asset =
           _pickAsset((rel['assets'] as List).cast<Map<String, dynamic>>());
       if (asset == null) continue;
+      String? checksumsUrl;
+      for (final a
+          in (rel['assets'] as List).cast<Map<String, dynamic>>()) {
+        if ((a['name'] as String).toLowerCase() == 'sha256sums.txt') {
+          checksumsUrl = a['browser_download_url'] as String;
+        }
+      }
       best = UpdateInfo(
         version: tag,
         isPreview: isPreview,
         notes: rel['body'] as String? ?? '',
         downloadUrl: asset['browser_download_url'] as String,
         fileName: asset['name'] as String,
+        checksumsUrl: checksumsUrl,
       );
       bestPublished = published;
     }
@@ -164,6 +198,7 @@ class UpdateService {
     if (total > 0 && received != total) {
       throw StateError('下載不完整：$received / $total');
     }
+    await _verifyChecksum(update, file);
     if (isPortable) {
       await _applyPortableUpdate(file);
       return;
@@ -171,6 +206,30 @@ class UpdateService {
     final result = await OpenFilex.open(file.path);
     if (result.type != ResultType.done) {
       throw StateError('無法開啟安裝檔：${result.message}');
+    }
+  }
+
+  /// Refuse to install anything whose SHA-256 does not match the
+  /// release's SHA256SUMS.txt. Missing checksums (old or tampered
+  /// release) also refuse: size alone proves nothing.
+  static Future<void> _verifyChecksum(UpdateInfo update, File file) async {
+    final url = update.checksumsUrl;
+    if (url == null) {
+      throw StateError('此版本沒有 SHA-256 校驗檔，拒絕安裝未驗證的更新');
+    }
+    final res = await http
+        .get(Uri.parse(url))
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) {
+      throw StateError('校驗檔下載失敗：${res.statusCode}');
+    }
+    final expected = parseChecksums(res.body)[update.fileName];
+    if (expected == null) {
+      throw StateError('校驗檔裡沒有 ${update.fileName}，拒絕安裝');
+    }
+    final digest = await sha256.bind(file.openRead()).first;
+    if (digest.toString() != expected) {
+      throw StateError('SHA-256 不符，檔案可能損壞或被竄改，已取消安裝');
     }
   }
 

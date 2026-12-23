@@ -2,6 +2,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wei_modern_player/update_service.dart';
 
 void main() {
+  group('SHA-256 update verification', () {
+    // sha256("abc") known vector.
+    const abc =
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+    test('parseChecksums reads sha256sum format', () {
+      final m = parseChecksums(
+          '$abc  WMP-0.1.5-android-arm64.apk\n'
+          '${'0' * 64} *dist/WMP-0.1.5-setup.exe\n'
+          'garbage line\n');
+      expect(m['WMP-0.1.5-android-arm64.apk'], abc);
+      expect(m['WMP-0.1.5-setup.exe'], '0' * 64);
+      expect(m.length, 2);
+    });
+    test('sha256Matches accepts exact, rejects tampered', () {
+      expect(sha256Matches('abc'.codeUnits, abc), isTrue);
+      expect(sha256Matches('abd'.codeUnits, abc), isFalse);
+      expect(sha256Matches('abc'.codeUnits, abc.toUpperCase()), isTrue);
+    });
+  });
+
   group('release notes bullets for update dialog', () {
     test('bullets kept, headings and decoration dropped', () {
       expect(
