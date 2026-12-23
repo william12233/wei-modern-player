@@ -1445,6 +1445,83 @@ bool sameFolderPath(String a, String b) {
   return norm(a) == norm(b);
 }
 
+/// How deep the library scan recurses below each root. The old
+/// limit of 2 missed everything under Download/<a>/<b>/... — real
+/// libraries nest deeper. 12 covers that; dot-folders and Android/
+/// are still skipped, symlinks are not followed (no cycles), and
+/// the per-directory mtime cache keeps repeat scans cheap.
+const int libraryScanMaxDepth = 12;
+
+/// ---- Hierarchical (tree) library browsing ----
+/// Pure path helpers so the tree can be derived from the flat
+/// scanned folder entries (only folders holding media directly)
+/// plus the scan roots. Intermediate folders with no direct media
+/// still appear because entries exist beneath them.
+
+String _normPath(String p) {
+  var s = p.replaceAll('\\', '/');
+  while (s.length > 1 && s.endsWith('/')) {
+    s = s.substring(0, s.length - 1);
+  }
+  return s;
+}
+
+bool _isUnder(String path, String parent) {
+  final a = _normPath(path), b = _normPath(parent);
+  final aa = Platform.isWindows ? a.toLowerCase() : a;
+  final bb = Platform.isWindows ? b.toLowerCase() : b;
+  return aa == bb || aa.startsWith('$bb/');
+}
+
+/// Immediate child folder paths of [current] that contain media
+/// somewhere beneath them. [current] null = top level: the scan
+/// roots' immediate children (Download, DCIM, ...), never the
+/// root itself. Sorted by name.
+List<String> treeChildFolders(
+    List<String> entryPaths, List<String> roots, String? current) {
+  final out = <String>{};
+  if (current == null) {
+    for (final root in roots) {
+      final r = _normPath(root);
+      for (final e in entryPaths) {
+        final path = _normPath(e);
+        if (!_isUnder(path, r) || sameFolderPath(path, r)) continue;
+        final first = path.substring(r.length + 1).split('/').first;
+        if (first.isNotEmpty) out.add('$r/$first');
+      }
+    }
+  } else {
+    final cur = _normPath(current);
+    for (final e in entryPaths) {
+      final path = _normPath(e);
+      if (!_isUnder(path, cur) || sameFolderPath(path, cur)) continue;
+      final rest = path.substring(cur.length + 1);
+      final first = rest.split('/').first;
+      if (first.isNotEmpty) out.add('$cur/$first');
+    }
+  }
+  return out.toList()
+    ..sort((a, b) => a
+        .split('/')
+        .last
+        .toLowerCase()
+        .compareTo(b.split('/').last.toLowerCase()));
+}
+
+/// Parent of [current] within the tree, or null at the top level.
+/// A root's immediate child steps back to the top level, never
+/// into (or above) the root itself.
+String? treeParentPath(String current, List<String> roots) {
+  final cur = _normPath(current);
+  final i = cur.lastIndexOf('/');
+  if (i <= 0) return null;
+  final parent = cur.substring(0, i);
+  if (roots.any((r) => sameFolderPath(r, parent) || sameFolderPath(r, cur))) {
+    return null;
+  }
+  return parent;
+}
+
 class _DirScanCache {
   const _DirScanCache(
       {required this.depth,
@@ -1944,6 +2021,12 @@ class _LibraryPageState extends State<LibraryPage> {
   Directory? _openFolder;
   Directory? _forwardFolder;
 
+  /// Hierarchical browsing: current tree folder (null = top level)
+  /// and the scan roots the tree is built from.
+  String? _treePath;
+  String? _forwardTreePath;
+  List<String> _scanRoots = [];
+
   /// The scanned entry for the open folder, matched by path so a
   /// rescan (delete, pull-refresh) keeps showing the same folder.
   _FolderEntry? get _openFolderEntry {
@@ -1964,7 +2047,15 @@ class _LibraryPageState extends State<LibraryPage> {
   final Map<String, bool> _subtitleCache = {};
 
   bool _navBack() {
-    if (!mounted || _openFolder == null) return false;
+    if (!mounted) return false;
+    if (_viewMode == 'tree' && _treePath != null) {
+      setState(() {
+        _forwardTreePath = _treePath;
+        _treePath = treeParentPath(_treePath!, _scanRoots);
+      });
+      return true;
+    }
+    if (_openFolder == null) return false;
     setState(() {
       _forwardFolder = _openFolder;
       _openFolder = null;
@@ -1973,7 +2064,15 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   bool _navForward() {
-    if (!mounted || _forwardFolder == null || _openFolder != null) return false;
+    if (!mounted) return false;
+    if (_viewMode == 'tree' && _forwardTreePath != null) {
+      setState(() {
+        _treePath = _forwardTreePath;
+        _forwardTreePath = null;
+      });
+      return true;
+    }
+    if (_forwardFolder == null || _openFolder != null) return false;
     setState(() {
       _openFolder = _forwardFolder;
       _forwardFolder = null;
@@ -2046,10 +2145,13 @@ class _LibraryPageState extends State<LibraryPage> {
           '${Platform.environment['USERPROFILE']}\\Videos',
         ...customRoots,
       ];
+      _scanRoots = roots.toSet().toList();
       final entries = <_FolderEntry>[];
+      final visited = <String>{};
       for (final root in roots.toSet()) {
         if (generation != _scanGeneration) return;
-        await _scanDir(Directory(root), 0, entries, force: force);
+        await _scanDir(Directory(root), 0, entries,
+            force: force, visited: visited);
       }
       if (generation != _scanGeneration) return;
       // Custom roots may overlap the auto-scanned root; dedupe by path.
@@ -2096,6 +2198,13 @@ class _LibraryPageState extends State<LibraryPage> {
               !entries.any(
                   (e) => sameFolderPath(e.dir.path, _forwardFolder!.path))) {
             _forwardFolder = null;
+          }
+          // Tree: stay at the current level across rescans; only
+          // step back to the top when nothing under it remains.
+          if (_treePath != null &&
+              !entries.any((e) => _isUnder(e.dir.path, _treePath!))) {
+            _treePath = null;
+            _forwardTreePath = null;
           }
         });
       }
@@ -2154,7 +2263,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _scanDir(Directory dir, int depth, List<_FolderEntry> out,
-      {bool force = false}) async {
+      {bool force = false, Set<String>? visited}) async {
+    // Overlapping roots (custom root inside the auto-scanned root)
+    // must not re-walk the same tree.
+    if (visited != null && !visited.add(dir.path)) return;
     DateTime? dirModified;
     try {
       final stat = await dir.stat().timeout(const Duration(seconds: 5));
@@ -2176,7 +2288,7 @@ class _LibraryPageState extends State<LibraryPage> {
             dir, List.of(cached.videos), cached.bytes, Map.of(cached.sizes)));
       }
       for (final sub in cached.subdirs) {
-        await _scanDir(sub, depth + 1, out, force: force);
+        await _scanDir(sub, depth + 1, out, force: force, visited: visited);
       }
       return;
     }
@@ -2188,8 +2300,9 @@ class _LibraryPageState extends State<LibraryPage> {
       // A directory listing that stalls (unreadable profile storage,
       // a wedged FUSE mount) must time out and keep whatever was
       // found, not spin the library forever.
-      await for (final e
-          in dir.list(recursive: false).timeout(const Duration(seconds: 10))) {
+      await for (final e in dir
+          .list(recursive: false, followLinks: false)
+          .timeout(const Duration(seconds: 10))) {
         if (e is File &&
             _videoExts.contains(e.path.split('.').last.toLowerCase())) {
           videos.add(e);
@@ -2203,7 +2316,7 @@ class _LibraryPageState extends State<LibraryPage> {
           }
           sizes[e.path] = len;
           bytes += len;
-        } else if (e is Directory && depth < 2) {
+        } else if (e is Directory && depth < libraryScanMaxDepth) {
           final name = e.path.split(Platform.pathSeparator).last;
           if (!name.startsWith('.') && name != 'Android') subdirs.add(e);
         }
@@ -2227,7 +2340,7 @@ class _LibraryPageState extends State<LibraryPage> {
       out.add(_FolderEntry(dir, videos, bytes, sizes));
     }
     for (final sub in subdirs) {
-      await _scanDir(sub, depth + 1, out, force: force);
+      await _scanDir(sub, depth + 1, out, force: force, visited: visited);
     }
   }
 
@@ -2454,7 +2567,8 @@ class _LibraryPageState extends State<LibraryPage> {
     PageNav.onBack = _navBack;
     PageNav.onForward = _navForward;
     return PopScope(
-      canPop: _openFolder == null,
+      canPop:
+          _openFolder == null && !(_viewMode == 'tree' && _treePath != null),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _navBack();
       },
@@ -2473,15 +2587,20 @@ class _LibraryPageState extends State<LibraryPage> {
                       style: const TextStyle(fontSize: 14),
                       onChanged: (v) => setState(() => _query = v.trim()),
                     )
-                  : Text(_openFolder == null
-                      ? tr('媒體庫')
-                      : _openFolder!.path.split(Platform.pathSeparator).last),
-              leading: _openFolder == null
-                  ? null
-                  : IconButton(
+                  : Text(_viewMode == 'tree' && _treePath != null
+                      ? _treePath!.split('/').last
+                      : _openFolder == null
+                          ? tr('媒體庫')
+                          : _openFolder!.path
+                              .split(Platform.pathSeparator)
+                              .last),
+              leading: (_viewMode == 'tree' && _treePath != null) ||
+                      _openFolder != null
+                  ? IconButton(
                       icon: const Icon(Icons.arrow_back_ios_new, size: 18),
-                      onPressed: () => setState(() => _openFolder = null),
-                    ),
+                      onPressed: _navBack,
+                    )
+                  : null,
               actions: [
                 IconButton(
                     icon:
@@ -2512,12 +2631,17 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             body: contentCap(RefreshIndicator(
               onRefresh: () => _scan(force: true),
-              child: _openFolderEntry != null
-                  ? _videoCollection(_openFolderEntry!.videos)
-                  : _viewMode == 'all'
+              child: _viewMode == 'tree'
+                  ? (_query.isNotEmpty
                       ? _videoCollection(
                           [for (final f in _folders) ...f.videos])
-                      : _folderList(),
+                      : _treeView())
+                  : _openFolderEntry != null
+                      ? _videoCollection(_openFolderEntry!.videos)
+                      : _viewMode == 'all'
+                          ? _videoCollection(
+                              [for (final f in _folders) ...f.videos])
+                          : _folderList(),
             )),
           );
         },
@@ -2713,6 +2837,186 @@ class _LibraryPageState extends State<LibraryPage> {
           onLongPress: () => _folderActions(f),
         );
       },
+    );
+  }
+
+  /// Hierarchical browsing: child folders of the current level
+  /// (recursive counts), then this level's own videos. Tapping a
+  /// folder goes one level deeper; back steps up one level.
+  Widget _treeView() {
+    if (_folders.isEmpty) return _folderList();
+    final entryPaths = [for (final f in _folders) f.dir.path];
+    final children = treeChildFolders(entryPaths, _scanRoots, _treePath);
+    final own = _treePath == null
+        ? [
+            for (final f in _folders)
+              if (_scanRoots.any((r) => sameFolderPath(f.dir.path, r)))
+                ...f.videos
+          ]
+        : [
+            for (final f in _folders)
+              if (sameFolderPath(f.dir.path, _treePath!)) ...f.videos
+          ]
+      ..sort(_compareVideos);
+    if (children.isEmpty && own.isEmpty) {
+      return ListView(children: [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.6,
+          child: Center(child: Text(tr('尚未找到影片'))),
+        ),
+      ]);
+    }
+    final watched = widget.settings.recentFiles.toSet();
+    final showThumb = _field('fieldThumb', true);
+    final showSize = _field('fieldSize', true);
+    final scheme = Theme.of(context).colorScheme;
+
+    ({int count, int bytes, List<String> paths}) statsFor(String path) {
+      var count = 0, bytes = 0;
+      final paths = <String>[];
+      for (final f in _folders) {
+        if (_isUnder(f.dir.path, path)) {
+          count += f.videos.length;
+          bytes += f.totalBytes;
+          paths.addAll([for (final v in f.videos) v.path]);
+        }
+      }
+      return (count: count, bytes: bytes, paths: paths);
+    }
+
+    Widget folderRow(String path) {
+      final st = statsFor(path);
+      final unseen = unwatchedBadgeCount(st.paths, watched);
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() {
+          _treePath = path;
+          _forwardTreePath = null;
+        }),
+        child: Padding(
+          padding:
+              EdgeInsets.symmetric(horizontal: 4, vertical: showThumb ? 10 : 8),
+          child: Row(
+            children: [
+              if (showThumb) ...[
+                SizedBox(
+                  width: folderTileSize,
+                  height: folderTileSize,
+                  child: Stack(children: [
+                    Container(
+                      width: folderTileSize,
+                      height: folderTileSize,
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(Icons.folder,
+                          size: 34, color: scheme.onSurfaceVariant),
+                    ),
+                    if (unseen > 0)
+                      Positioned(
+                        right: 3,
+                        top: 3,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text('$unseen',
+                              style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onPrimaryContainer)),
+                        ),
+                      ),
+                  ]),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(path.split('/').last,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25)),
+                    const SizedBox(height: 5),
+                    Wrap(spacing: 5, runSpacing: 5, children: [
+                      _metaChip(trf('{0} 部', [st.count])),
+                      if (showSize) _metaChip(_size(st.bytes)),
+                    ]),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right,
+                  size: 18, color: scheme.onSurfaceVariant),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final queue = [for (final v in own) v.path];
+    if (_layout == 'grid') {
+      final items = children.length + own.length;
+      return GridView.builder(
+        padding: const EdgeInsets.all(12),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 190,
+          childAspectRatio: 0.94,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
+        ),
+        itemCount: items,
+        itemBuilder: (_, i) => i < children.length
+            ? InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() {
+                  _treePath = children[i];
+                  _forwardTreePath = null;
+                }),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(Icons.folder,
+                            size: 34, color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(children[i].split('/').last,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    _metaChip(trf('{0} 部', [statsFor(children[i]).count])),
+                  ],
+                ),
+              )
+            : _videoGridCard(own[i - children.length], queue),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      itemCount: children.length + own.length,
+      separatorBuilder: (_, __) => const SizedBox(height: libraryRowGap),
+      itemBuilder: (_, i) => i < children.length
+          ? folderRow(children[i])
+          : _videoListCard(own[i - children.length], queue),
     );
   }
 
@@ -3139,56 +3443,40 @@ class _LibraryPageState extends State<LibraryPage> {
                         ),
                       ),
                     ),
+                    sectionTitle(tr('檢視模式')),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              sectionTitle(tr('檢視模式')),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  optionTile(Icons.folder_outlined, tr('資料夾'),
-                                      _viewMode == 'folder', () {
-                                    settings.setString(
-                                        'libraryViewMode', 'folder');
-                                  }),
-                                  const SizedBox(width: 8),
-                                  optionTile(Icons.movie_outlined, tr('全部影片'),
-                                      _viewMode == 'all', () {
-                                    settings.setString(
-                                        'libraryViewMode', 'all');
-                                  }),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              sectionTitle(tr('版面')),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  optionTile(Icons.view_list_outlined, tr('列表'),
-                                      _layout == 'list', () {
-                                    settings.setString('libraryLayout', 'list');
-                                  }),
-                                  const SizedBox(width: 8),
-                                  optionTile(Icons.grid_view_outlined, tr('網格'),
-                                      _layout == 'grid', () {
-                                    settings.setString('libraryLayout', 'grid');
-                                  }),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                        optionTile(Icons.folder_outlined, tr('資料夾'),
+                            _viewMode == 'folder', () {
+                          settings.setString('libraryViewMode', 'folder');
+                        }),
+                        const SizedBox(width: 8),
+                        optionTile(Icons.account_tree_outlined, tr('階層'),
+                            _viewMode == 'tree', () {
+                          settings.setString('libraryViewMode', 'tree');
+                        }),
+                        const SizedBox(width: 8),
+                        optionTile(Icons.movie_outlined, tr('全部影片'),
+                            _viewMode == 'all', () {
+                          settings.setString('libraryViewMode', 'all');
+                        }),
+                      ],
+                    ),
+                    sectionTitle(tr('版面')),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        optionTile(Icons.view_list_outlined, tr('列表'),
+                            _layout == 'list', () {
+                          settings.setString('libraryLayout', 'list');
+                        }),
+                        const SizedBox(width: 8),
+                        optionTile(Icons.grid_view_outlined, tr('網格'),
+                            _layout == 'grid', () {
+                          settings.setString('libraryLayout', 'grid');
+                        }),
+                        const Spacer(),
                       ],
                     ),
                     sectionTitle(tr('顯示欄位')),

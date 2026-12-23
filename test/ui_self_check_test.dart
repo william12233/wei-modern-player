@@ -141,19 +141,21 @@ Future<void> _makeFakeLibrary() async {
     'Downloads': 20,
     'Camera': 6,
     'Music': 5,
+    'Downloads/deep/deeper': 3,
   };
   _allVideos = [];
   final metaLines = <String>[];
   var seed = 0;
   for (final entry in folders.entries) {
-    final dir = Directory('${_root.path}/${entry.key}')..createSync();
+    final dir = Directory('${_root.path}/${entry.key}')
+      ..createSync(recursive: true);
     for (var i = 1; i <= entry.value; i++) {
       final isAudio = entry.key == 'Music';
       final name = isAudio
           ? 'Sample Track ${i.toString().padLeft(2, '0')}.flac'
           : i == 1 && entry.key == 'Movies'
               ? 'A Very Long Sample Movie Title For Ellipsis Check 2026.mp4'
-              : 'Sample ${entry.key} ${i.toString().padLeft(2, '0')}.mp4';
+              : 'Sample ${entry.key.replaceAll('/', ' ')} ${i.toString().padLeft(2, '0')}.mp4';
       final file = File('${dir.path}/$name');
       final size = (3 + seed * 7 % 900) * 1024 * 1024;
       final raf = file.openSync(mode: FileMode.write);
@@ -436,8 +438,8 @@ ThemeData _testTheme() {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: base.outlinedButtonTheme.style?.copyWith(
-        textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontSize: 13, fontWeight: FontWeight.w600, fontFamily: cjk)),
+        textStyle: const WidgetStatePropertyAll(TextStyle(
+            fontSize: 13, fontWeight: FontWeight.w600, fontFamily: cjk)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -676,6 +678,26 @@ void main() {
     expect(find.text('排序與檢視'), findsOneWidget);
     _sweep(tester, 'sort-dialog');
     await _capture(tester, '03-sort-dialog', key);
+  });
+
+  testWidgets('library tree browsing', (tester) async {
+    final settings = await _settings();
+    settings.setString('libraryViewMode', 'tree');
+    final key =
+        await _pumpPage(tester, LibraryPage(settings: settings), realIo: true);
+    await _settleIo(tester);
+    // Top level: root children, deep nested media counted in.
+    expect(find.text('Downloads'), findsWidgets);
+    await tester.tap(find.text('Downloads').first);
+    await tester.pump(const Duration(milliseconds: 350));
+    await _settleIo(tester);
+    expect(find.text('deep'), findsWidgets);
+    await tester.tap(find.text('deep').first);
+    await tester.pump(const Duration(milliseconds: 350));
+    await _settleIo(tester);
+    expect(find.text('deeper'), findsWidgets);
+    _sweep(tester, 'library-tree');
+    await _capture(tester, '03b-library-tree', key);
   });
 
   testWidgets('history page', (tester) async {
@@ -988,8 +1010,7 @@ void main() {
       if (i > 0) {
         // Boxes must not touch/overlap, but stay close: 3dp gap.
         expect(WindowCaptionButtons.gap, 3);
-        expect(rects[i].left - rects[i - 1].right,
-            WindowCaptionButtons.gap);
+        expect(rects[i].left - rects[i - 1].right, WindowCaptionButtons.gap);
       }
     }
   });

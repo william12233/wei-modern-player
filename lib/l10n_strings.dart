@@ -685,4 +685,5 @@ const Map<String, String> enStrings = {
   '找不到這個檔案的系統紀錄，無法刪除': 'No system record for this file; cannot delete',
   '無法開啟系統刪除確認': 'Could not open the system delete confirmation',
   '{0}（{1}）': '{0} ({1})',
+  '階層': 'Hierarchy',
 };

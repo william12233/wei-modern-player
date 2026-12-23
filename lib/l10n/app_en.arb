@@ -543,5 +543,6 @@
   "s0541": "Paused",
   "s0542": "No system record for this file; cannot delete",
   "s0543": "Could not open the system delete confirmation",
-  "s0544": "{0} ({1})"
+  "s0544": "{0} ({1})",
+  "s0546": "Hierarchy"
 }
