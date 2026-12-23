@@ -703,4 +703,8 @@ const Map<String, String> enStrings = {
   '匯出': 'Export',
   '同名外掛字幕自動載入': 'Auto-load same-name subtitle files',
   '字幕載入失敗': 'Could not load subtitles',
+  '記住影片亮度': 'Remember video brightness',
+  '開啟：退出再進保留亮度；關閉：每次用系統亮度。滑到最低是還給系統亮度':
+      'On: keep the adjusted brightness when you leave and come back. Off: use system brightness every time. Sliding to the bottom returns to system brightness.',
+  '系統亮度': 'System brightness',
 };

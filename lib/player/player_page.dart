@@ -26,6 +26,7 @@ import '../open_request.dart';
 import '../path_diagnostics.dart';
 import '../perf_tuning.dart';
 import '../playback_error.dart';
+import 'brightness_control.dart';
 import 'player_engine.dart';
 import 'subtitle_sidecar.dart';
 import '../settings_store.dart';
@@ -232,7 +233,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _surfaceKey.currentContext?.size ?? MediaQuery.sizeOf(context);
   double _dragStartX = 0;
   Duration _dragStartPos = Duration.zero;
-  double _brightness = 0.5;
+
+  /// Brightness override; null = system brightness. Sliding the
+  /// gesture to the bottom returns to system (latched for the
+  /// rest of that drag). Remembered across entries only when
+  /// the 記住影片亮度 setting is on.
+  double? _brightnessOverride;
+  double? _systemBrightness;
+  bool _brightnessLatchedToSystem = false;
   bool _longPressSpeed = false;
   final FocusNode _focusNode = FocusNode();
   final List<StreamSubscription<dynamic>> _subs = [];
@@ -363,8 +371,44 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _engine.setVolume(100);
       _refreshSystemVolume();
     }
+    if (Platform.isAndroid) {
+      _brightnessOverride = initialBrightnessOverride(
+        remember: widget.settings.rememberVideoBrightness,
+        saved: widget.settings.videoBrightness,
+      );
+      if (!widget.settings.rememberVideoBrightness) {
+        widget.settings.setVideoBrightnessSilent(null);
+      }
+      _applyBrightnessOverride(_brightnessOverride);
+      _refreshSystemBrightness();
+    }
     _start();
     _wake();
+  }
+
+  Future<void> _applyBrightnessOverride(double? value) async {
+    _brightnessOverride = value;
+    if (widget.settings.rememberVideoBrightness) {
+      widget.settings.setVideoBrightnessSilent(value);
+    }
+    try {
+      if (value == null) {
+        await ScreenBrightness().resetApplicationScreenBrightness();
+      } else {
+        await ScreenBrightness().setApplicationScreenBrightness(value);
+      }
+    } catch (e, st) {
+      CrashLog.recordCaught('player_page brightness', e, st);
+    }
+  }
+
+  void _refreshSystemBrightness() {
+    if (!Platform.isAndroid) return;
+    ScreenBrightness().system.then((v) {
+      if (mounted) _systemBrightness = v;
+    }).catchError((e, st) {
+      CrashLog.recordCaught('player_page system brightness', e, st);
+    });
   }
 
   @override
@@ -396,6 +440,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       _updateMediaSession();
       _refreshSystemVolume();
+      _refreshSystemBrightness();
     }
   }
 
@@ -422,6 +467,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (widget.settings.boolOf('rememberPos', true)) {
       widget.settings
           .saveResume(_resumeKey, _snap.position, duration: _snap.duration);
+    }
+    if (Platform.isAndroid) {
+      // Library runs on system brightness; the saved override
+      // (when remembering) is re-applied on next player entry.
+      ScreenBrightness().resetApplicationScreenBrightness().catchError((e, st) {
+        CrashLog.recordCaught('player_page brightness reset', e, st);
+      });
     }
     _stats.dispose();
     _focusNode.dispose();
@@ -649,6 +701,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               _wake();
                             }
                           : null,
+                  onVerticalDragStart: (_) =>
+                      _brightnessLatchedToSystem = false,
                   onVerticalDragUpdate: Platform.isAndroid &&
                           s.boolOf('gVolume', true)
                       ? (d) async {
@@ -659,17 +713,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           }
                           final dy = -d.delta.dy / 200;
                           if (d.localPosition.dx < width / 2) {
-                            _brightness = (_brightness + dy).clamp(0.05, 1.0);
-                            try {
-                              await ScreenBrightness()
-                                  .setApplicationScreenBrightness(_brightness);
-                            } catch (e, st) {
-                              CrashLog.recordCaught(
-                                  'player_page.dart:1622', e, st);
-                            }
+                            final next = nextBrightnessOverride(
+                              currentOverride: _brightnessOverride,
+                              systemBrightness: _systemBrightness,
+                              delta: dy,
+                              latchedToSystem: _brightnessLatchedToSystem,
+                            );
+                            _brightnessLatchedToSystem = next.latchedToSystem;
+                            await _applyBrightnessOverride(next.override);
                             if (mounted) {
-                              setState(() => _gestureHint = trf(
-                                  '亮度 {0}%', [(_brightness * 100).round()]));
+                              setState(() => _gestureHint =
+                                  next.override == null
+                                      ? tr('系統亮度')
+                                      : trf('亮度 {0}%',
+                                          [(next.override! * 100).round()]));
                             }
                           } else {
                             final vol = (_displayVolume + dy * 100)
@@ -681,7 +738,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           }
                         }
                       : null,
-                  onVerticalDragEnd: (_) => setState(() => _gestureHint = null),
+                  onVerticalDragEnd: (_) {
+                    _brightnessLatchedToSystem = false;
+                    setState(() => _gestureHint = null);
+                  },
                   onLongPressStart:
                       Platform.isAndroid && s.boolOf('gLongPress', true)
                           ? (_) {

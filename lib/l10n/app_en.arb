@@ -559,5 +559,8 @@
   "s0558": "Could not read this file",
   "s0559": "Export",
   "s0560": "Auto-load same-name subtitle files",
-  "s0561": "Could not load subtitles"
+  "s0561": "Could not load subtitles",
+  "s0562": "Remember video brightness",
+  "s0563": "On: keep the adjusted brightness when you leave and come back. Off: use system brightness every time. Sliding to the bottom returns to system brightness.",
+  "s0564": "System brightness"
 }

@@ -314,6 +314,31 @@ class SettingsStore extends ChangeNotifier {
   /// positions). Default on. When off, nothing new is written and
   /// saved resume positions are not used; existing records are
   /// kept until the user clears them on the history page.
+  /// Remember the video brightness adjusted in the player across
+  /// leaving and re-entering. Default on. When off, every player
+  /// entry uses system brightness and any saved value is cleared.
+  bool get rememberVideoBrightness =>
+      _prefs.getBool('rememberVideoBrightness') ?? true;
+  set rememberVideoBrightness(bool v) {
+    _prefs.setBool('rememberVideoBrightness', v);
+    if (!v) _prefs.remove('videoBrightness');
+    notifyListeners();
+  }
+
+  /// Saved video brightness override (0.05–1.0); null = system
+  /// brightness (sliding to the bottom hands it back).
+  double? get videoBrightness => _prefs.getDouble('videoBrightness');
+
+  /// Persist without notifying: written during the brightness
+  /// gesture, where a notify would rebuild the app mid-playback.
+  void setVideoBrightnessSilent(double? v) {
+    if (v == null) {
+      _prefs.remove('videoBrightness');
+    } else {
+      _prefs.setDouble('videoBrightness', v);
+    }
+  }
+
   bool get recordHistory => _prefs.getBool('recordHistory') ?? true;
   set recordHistory(bool v) {
     _prefs.setBool('recordHistory', v);
