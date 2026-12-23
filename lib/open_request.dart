@@ -371,8 +371,8 @@ List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
   void add(String key, String? valueName, String data) =>
       entries.add((key: key, valueName: valueName, data: data));
   for (final (progId, label) in [
-    ('WMP.Video', 'WMP 影片'),
-    ('WMP.Audio', 'WMP 音訊'),
+    ('WMP.Video', 'WMP Video'),
+    ('WMP.Audio', 'WMP Audio'),
   ]) {
     final base = r'HKCU\Software\Classes\' + progId;
     add(base, null, label);
@@ -393,7 +393,7 @@ List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
   }
   add(r'HKCU\Software\WMP\Capabilities', 'ApplicationName', 'WMP');
   add(r'HKCU\Software\WMP\Capabilities', 'ApplicationDescription',
-      'Wei Modern Player 影音播放器');
+      'Wei Modern Player');
   add(r'HKCU\Software\WMP\Capabilities', 'ApplicationIcon', '"$exePath",0');
   // Applications\<exe> is what Explorer's Open-with picker lists
   // by name; without it WMP only appears via "choose another app"
@@ -440,8 +440,13 @@ List<List<String>> windowsAssociationRegCommands(String exePath) => [
 /// installs must re-register even though the exe path is unchanged
 /// (v2: .reg encoding fix — v1 wrote UTF-8 without BOM, reg.exe
 /// read the Chinese labels as ANSI and Explorer showed garbled
-/// type names like "WMP ??" in Details view).
-const int windowsAssociationVersion = 2;
+/// type names like "WMP ??" in Details view. v3: labels are
+/// plain English ("WMP Video") so no encoding can garble them,
+/// and registration now runs for installed builds too — garbled
+/// HKCU values left by an old portable run shadow the installer's
+/// HKLM values, and the portable-only gate meant they were never
+/// overwritten; still garbled on preview.9, 2026-12-23.)
+const int windowsAssociationVersion = 3;
 
 /// Marker stored after a successful registration; auto-register
 /// reruns when the exe moves OR the registration version bumps.
@@ -473,7 +478,7 @@ String windowsAssociationRegFile(String exePath) {
 /// "Windows Registry Editor Version 5.00" files are UTF-16LE with
 /// BOM. Writing UTF-8 (Dart's writeAsString default) made reg.exe
 /// decode the bytes as the system ANSI codepage, garbling every
-/// Chinese value ("WMP 影片" showed as mojibake in Explorer's
+/// Chinese value (the old type label showed as mojibake in Explorer's
 /// Details type column). ASCII-only values survived, which hid it.
 List<int> windowsAssociationRegFileBytes(String exePath) {
   final text = windowsAssociationRegFile(exePath);

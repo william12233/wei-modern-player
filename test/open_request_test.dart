@@ -188,7 +188,16 @@ void main() {
         units.add(regBytes[i] | (regBytes[i + 1] << 8));
       }
       expect(String.fromCharCodes(units), reg);
-      expect(reg, contains('@="WMP 影片"'));
+      // v3: type labels are plain English so no encoding path
+      // (reg.exe ANSI fallback, stale HKCU shadow, old Inno) can
+      // garble them again; garbled HKCU values from an old
+      // portable run shadowed the installer's HKLM values and
+      // the portable-only auto-register gate never overwrote
+      // them (still garbled on preview.9, 2026-12-23).
+      expect(reg, contains('@="WMP Video"'));
+      expect(reg, contains('@="WMP Audio"'));
+      expect(RegExp(r'[^\x00-\x7F]').hasMatch(reg), isFalse,
+          reason: 'registry values must stay ASCII');
       // Existing installs must re-register over garbled values:
       // the stored marker carries the registration version.
       expect(windowsAssociationMarker(r'D:\WMP\wei_modern_player.exe'),
@@ -204,6 +213,8 @@ void main() {
         'SupportedTypes',
         'OpenWithList',
         'ApplicationIcon',
+        'WMP Video',
+        'WMP Audio',
         'ShellEx',
         '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}',
       ]) {

@@ -71,12 +71,13 @@ Future<void> main(List<String> args) async {
       exit(0);
     }
     await windowManager.ensureInitialized();
-    // Portable build has no installer to register file
-    // associations, and requiring a manual Settings tap meant
-    // Explorer's Open-with list never offered WMP. Register
-    // automatically (HKCU, no admin) whenever the exe path
-    // changes; never blocks startup or playback.
-    unawaited(autoRegisterPortableAssociations(settings));
+    // Register file associations automatically (HKCU, no admin)
+    // whenever the exe path or registration version changes, in
+    // any launch mode (library or player-only): Explorer's
+    // Open-with list must offer WMP without a manual Settings
+    // tap, and stale garbled HKCU values must be overwritten
+    // even for installed builds. Never blocks startup/playback.
+    unawaited(autoRegisterWindowsAssociations(settings));
     await Future.wait([
       windowManager.setTitle('WMP'),
       windowManager.setMinimumSize(const Size(720, 480)),
@@ -124,34 +125,56 @@ Future<void> bringWmpWindowToFront() async {
 }
 
 /// Writes the full Windows association registry set (ProgIds,
-/// Capabilities, Applications\<exe>) for this exe via one
-/// reg.exe import. Returns true on success.
+/// Capabilities, Applications folder) for this exe via one
+/// reg.exe import into HKCU. Returns true only after reading the
+/// ProgId label back and seeing the expected value — a silent
+/// failure here left garbled type names in Explorer for days
+/// (2026-12-23), so failures go to the crash log.
 Future<bool> registerWindowsAssociations() async {
   try {
     final regFile = File('${Directory.systemTemp.path}\\wmp-associations.reg');
-    // UTF-16LE with BOM: a UTF-8 .reg makes reg.exe garble the
-    // Chinese type names (Explorer Details showed mojibake).
+    // UTF-16LE with BOM: a UTF-8 .reg makes reg.exe garble any
+    // non-ASCII value (Explorer Details showed mojibake).
     await regFile.writeAsBytes(
         windowsAssociationRegFileBytes(Platform.resolvedExecutable));
     final result = await Process.run('reg.exe', ['import', regFile.path]);
-    if (result.exitCode != 0) return false;
+    if (result.exitCode != 0) {
+      CrashLog.record('assoc-register',
+          'reg import exit ${result.exitCode}: ${result.stderr}');
+      return false;
+    }
+    final check = await Process.run('reg.exe', [
+      'query',
+      r'HKCU\Software\Classes\WMP.Video',
+      '/ve',
+    ]);
+    if (check.exitCode != 0 ||
+        !'${check.stdout}'.contains('WMP Video')) {
+      CrashLog.record('assoc-register',
+          'readback mismatch exit ${check.exitCode}: ${check.stdout} ${check.stderr}');
+      return false;
+    }
     // Ask Explorer to refresh association icons/lists.
     unawaited(Process.run('ie4uinit.exe', ['-show'])
         .catchError((_) => ProcessResult(0, 0, '', '')));
     return true;
-  } catch (_) {
+  } catch (e) {
+    CrashLog.record('assoc-register', e);
     return false;
   }
 }
 
-/// Portable-only: register associations once per exe location so
-/// Open-with offers WMP without a manual Settings tap, and moving
-/// the portable folder re-points the registration at the new path.
-Future<void> autoRegisterPortableAssociations(SettingsStore settings) async {
-  if (!UpdateService.isPortable) return;
+/// Register associations once per exe location + registration
+/// version, for portable AND installed builds alike: garbled HKCU
+/// values written by an old portable run shadow the installer's
+/// HKLM values (HKCU\\Software\\Classes wins), and gating this to
+/// portable meant an installed build never overwrote them —
+/// Explorer's type column stayed garbled through preview.9.
+/// HKCU needs no admin; never blocks startup or playback.
+Future<void> autoRegisterWindowsAssociations(SettingsStore settings) async {
   final exe = Platform.resolvedExecutable;
-  // Marker includes the registration version so an encoding fix
-  // re-registers over the garbled values even at the same path.
+  // Marker includes the registration version so a fix
+  // re-registers over stale values even at the same path.
   if (settings.stringOf('assocRegisteredExe', '') ==
       windowsAssociationMarker(exe)) {
     return;

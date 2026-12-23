@@ -47,27 +47,28 @@ Name: "{group}\WMP"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\WMP"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
-; NOTE: this file must stay UTF-8 WITH BOM. Without it, Inno Setup
-; < 6.3 reads the script as ANSI and the Chinese type names below
-; ("WMP 影片") land in the registry garbled.
+; NOTE: this file must stay UTF-8 WITH BOM (Chinese UI strings).
+; Registry type names are plain English ("WMP Video") since v3:
+; Chinese labels kept landing garbled in Explorer's Details type
+; column via stale HKCU values from old portable registrations.
 ; ProgIds + FriendlyAppName + Capabilities + Applications\<exe>
 ; (SupportedTypes/OpenWithList): Explorer "Open with" and Settings
 ; > Default apps both offer WMP directly, no browsing to the exe.
 ; Same keys the portable build writes to HKCU (lib/open_request.dart
 ; windowsAssociationEntries); a unit test keeps the lists in sync.
-Root: HKA; Subkey: "Software\Classes\WMP.Video"; ValueType: string; ValueData: "WMP 影片"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\WMP.Video"; ValueType: string; ValueData: "WMP Video"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Video\DefaultIcon"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Video\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "WMP"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Video\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
 ; Built-in Windows media thumbnail provider for our ProgId, else
 ; Explorer shows the WMP app icon instead of a video frame.
 Root: HKA; Subkey: "Software\Classes\WMP.Video\ShellEx\{{e357fccd-a995-4576-b01f-234630154e96}"; ValueType: string; ValueData: "{{9DBD2C50-62AD-11D0-B806-00C04FD706EC}"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\WMP.Audio"; ValueType: string; ValueData: "WMP 音訊"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\WMP.Audio"; ValueType: string; ValueData: "WMP Audio"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Audio\DefaultIcon"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Audio\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "WMP"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WMP.Audio\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "WMP"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\WMP\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Wei Modern Player 影音播放器"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\WMP\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Wei Modern Player"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "WMP"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\DefaultIcon"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey
