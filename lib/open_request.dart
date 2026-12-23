@@ -436,6 +436,18 @@ List<List<String>> windowsAssociationRegCommands(String exePath) => [
         ],
     ];
 
+/// Bump when the written registry set changes in a way existing
+/// installs must re-register even though the exe path is unchanged
+/// (v2: .reg encoding fix — v1 wrote UTF-8 without BOM, reg.exe
+/// read the Chinese labels as ANSI and Explorer showed garbled
+/// type names like "WMP ??" in Details view).
+const int windowsAssociationVersion = 2;
+
+/// Marker stored after a successful registration; auto-register
+/// reruns when the exe moves OR the registration version bumps.
+String windowsAssociationMarker(String exePath) =>
+    '$exePath|v$windowsAssociationVersion';
+
 /// A .reg file importing every association entry in one reg.exe
 /// call (hundreds of values; spawning reg.exe per value was slow
 /// enough to notice). HKCU keys become HKEY_CURRENT_USER.
@@ -455,6 +467,22 @@ String windowsAssociationRegFile(String exePath) {
     }
   }
   return b.toString();
+}
+
+/// Bytes of [windowsAssociationRegFile] as reg.exe expects them:
+/// "Windows Registry Editor Version 5.00" files are UTF-16LE with
+/// BOM. Writing UTF-8 (Dart's writeAsString default) made reg.exe
+/// decode the bytes as the system ANSI codepage, garbling every
+/// Chinese value ("WMP 影片" showed as mojibake in Explorer's
+/// Details type column). ASCII-only values survived, which hid it.
+List<int> windowsAssociationRegFileBytes(String exePath) {
+  final text = windowsAssociationRegFile(exePath);
+  final bytes = <int>[0xFF, 0xFE]; // UTF-16LE BOM
+  for (final unit in text.codeUnits) {
+    bytes.add(unit & 0xFF);
+    bytes.add((unit >> 8) & 0xFF);
+  }
+  return bytes;
 }
 
 /// How the app presents itself for an open request.

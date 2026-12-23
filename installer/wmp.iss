@@ -1,4 +1,4 @@
-; WMP Windows installer (Inno Setup).
+﻿; WMP Windows installer (Inno Setup).
 ; Same AppId for every version/channel -> setup exe upgrades in place,
 ; which is what makes in-app overlay updates work on Windows.
 ; Settings live in AppData and are never touched by the installer.
@@ -47,6 +47,9 @@ Name: "{group}\WMP"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\WMP"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
+; NOTE: this file must stay UTF-8 WITH BOM. Without it, Inno Setup
+; < 6.3 reads the script as ANSI and the Chinese type names below
+; ("WMP 影片") land in the registry garbled.
 ; ProgIds + FriendlyAppName + Capabilities + Applications\<exe>
 ; (SupportedTypes/OpenWithList): Explorer "Open with" and Settings
 ; > Default apps both offer WMP directly, no browsing to the exe.

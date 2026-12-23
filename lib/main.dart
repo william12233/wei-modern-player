@@ -87,8 +87,10 @@ Future<void> main(List<String> args) async {
 Future<bool> registerWindowsAssociations() async {
   try {
     final regFile = File('${Directory.systemTemp.path}\\wmp-associations.reg');
-    await regFile
-        .writeAsString(windowsAssociationRegFile(Platform.resolvedExecutable));
+    // UTF-16LE with BOM: a UTF-8 .reg makes reg.exe garble the
+    // Chinese type names (Explorer Details showed mojibake).
+    await regFile.writeAsBytes(
+        windowsAssociationRegFileBytes(Platform.resolvedExecutable));
     final result = await Process.run('reg.exe', ['import', regFile.path]);
     if (result.exitCode != 0) return false;
     // Ask Explorer to refresh association icons/lists.
@@ -106,9 +108,14 @@ Future<bool> registerWindowsAssociations() async {
 Future<void> autoRegisterPortableAssociations(SettingsStore settings) async {
   if (!UpdateService.isPortable) return;
   final exe = Platform.resolvedExecutable;
-  if (settings.stringOf('assocRegisteredExe', '') == exe) return;
+  // Marker includes the registration version so an encoding fix
+  // re-registers over the garbled values even at the same path.
+  if (settings.stringOf('assocRegisteredExe', '') ==
+      windowsAssociationMarker(exe)) {
+    return;
+  }
   if (await registerWindowsAssociations()) {
-    settings.setString('assocRegisteredExe', exe);
+    settings.setString('assocRegisteredExe', windowsAssociationMarker(exe));
   }
 }
 
@@ -3614,8 +3621,8 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _registerAssociations() async {
     final ok = await registerWindowsAssociations();
     if (ok) {
-      widget.settings
-          .setString('assocRegisteredExe', Platform.resolvedExecutable);
+      widget.settings.setString('assocRegisteredExe',
+          windowsAssociationMarker(Platform.resolvedExecutable));
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(

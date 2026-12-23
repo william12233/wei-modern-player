@@ -176,6 +176,27 @@ void main() {
       expect(reg, contains(r'[HKEY_CURRENT_USER\Software\Classes\WMP.Video]'));
       expect(reg, contains(r'@="\"D:\\WMP\\wei_modern_player.exe\" \"%1\""'));
       expect(reg, contains('"FriendlyAppName"="WMP"'));
+      // Encoding regression 2026-12-23: the .reg was written as
+      // UTF-8 without BOM; reg.exe read it as ANSI and Explorer's
+      // Details type column showed garbled "WMP ??". Version 5.00
+      // .reg files must be UTF-16LE with BOM.
+      final regBytes =
+          windowsAssociationRegFileBytes(r'D:\WMP\wei_modern_player.exe');
+      expect(regBytes.sublist(0, 2), [0xFF, 0xFE]);
+      final units = <int>[];
+      for (var i = 2; i + 1 < regBytes.length; i += 2) {
+        units.add(regBytes[i] | (regBytes[i + 1] << 8));
+      }
+      expect(String.fromCharCodes(units), reg);
+      expect(reg, contains('@="WMP 影片"'));
+      // Existing installs must re-register over garbled values:
+      // the stored marker carries the registration version.
+      expect(windowsAssociationMarker(r'D:\WMP\wei_modern_player.exe'),
+          isNot(r'D:\WMP\wei_modern_player.exe'));
+      // Installer script must keep its UTF-8 BOM or older Inno
+      // Setup reads the Chinese labels as ANSI.
+      final issBytes = File('installer/wmp.iss').readAsBytesSync();
+      expect(issBytes.sublist(0, 3), [0xEF, 0xBB, 0xBF]);
       final iss = File('installer/wmp.iss').readAsStringSync();
       for (final token in [
         'FriendlyAppName',
