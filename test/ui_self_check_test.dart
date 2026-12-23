@@ -954,6 +954,38 @@ void main() {
     await tester.pump(const Duration(seconds: 8));
   });
 
+  testWidgets('window caption buttons: boxes separated, aligned',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topRight,
+          child: WindowCaptionButtons(
+            maximized: false,
+            onMinimize: () {},
+            onToggleMaximize: () {},
+            onClose: () {},
+          ),
+        ),
+      ),
+    ));
+    final rects = [
+      for (final label in ['縮小視窗', '最大化視窗', '關閉視窗'])
+        tester.getRect(find.byKey(Key('windowBtn-$label'))),
+    ];
+    for (var i = 0; i < rects.length; i++) {
+      expect(rects[i].width, WindowCaptionButtons.buttonWidth);
+      expect(rects[i].height, WindowCaptionButtons.buttonHeight);
+      expect(rects[i].top, rects.first.top,
+          reason: 'caption buttons share one top edge');
+      if (i > 0) {
+        // Boxes must not touch/overlap: a clear gap between them.
+        expect(rects[i].left - rects[i - 1].right,
+            WindowCaptionButtons.gap);
+      }
+    }
+  });
+
   for (final (index, category) in [
     (6, '外觀'),
     (7, '解碼與畫質'),

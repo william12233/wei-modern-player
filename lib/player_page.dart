@@ -61,6 +61,74 @@ class PlayerStats {
   int get hashCode => Object.hash(hwdec, renderer, dropped, fps, bitrate);
 }
 
+/// Windows caption buttons (minimize / maximize / close) fused
+/// into the translucent top bar. Each button is its own rounded
+/// box separated by a clear gap — adjacent boxes touching made
+/// the borders look overlapped/merged.
+class WindowCaptionButtons extends StatelessWidget {
+  const WindowCaptionButtons({
+    super.key,
+    required this.maximized,
+    required this.onMinimize,
+    required this.onToggleMaximize,
+    required this.onClose,
+  });
+
+  final bool maximized;
+  final VoidCallback onMinimize;
+  final VoidCallback onToggleMaximize;
+  final VoidCallback onClose;
+
+  static const double buttonWidth = 40;
+  static const double buttonHeight = 30;
+  static const double gap = 6;
+
+  Widget _button(IconData icon, String label, VoidCallback onTap,
+      {bool danger = false}) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        key: Key('windowBtn-$label'),
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: danger
+            ? const Color(0xCCE81123)
+            : Colors.white.withValues(alpha: 0.14),
+        onTap: onTap,
+        child: Container(
+          width: buttonWidth,
+          height: buttonHeight,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 15, color: Colors.white),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _button(Icons.remove, '縮小視窗', onMinimize),
+        const SizedBox(width: gap),
+        _button(
+            maximized
+                ? Icons.filter_none_outlined
+                : Icons.crop_square_outlined,
+            maximized ? '還原視窗' : '最大化視窗',
+            onToggleMaximize),
+        const SizedBox(width: gap),
+        _button(Icons.close, '關閉視窗', onClose, danger: true),
+      ],
+    );
+  }
+}
+
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
     super.key,
@@ -2026,15 +2094,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ),
                 if (Platform.isWindows && !_fullscreen) ...[
                   const SizedBox(width: 10),
-                  _windowButton(
-                      Icons.remove, '縮小視窗', () => windowManager.minimize()),
-                  _windowButton(
-                      _windowMaximized
-                          ? Icons.filter_none_outlined
-                          : Icons.crop_square_outlined,
-                      _windowMaximized ? '還原視窗' : '最大化視窗',
-                      _toggleWindowMaximized),
-                  _windowButton(Icons.close, '關閉視窗', _exitPlayer, danger: true),
+                  WindowCaptionButtons(
+                    maximized: _windowMaximized,
+                    onMinimize: () => windowManager.minimize(),
+                    onToggleMaximize: _toggleWindowMaximized,
+                    onClose: _exitPlayer,
+                  ),
                 ],
               ],
             ),
@@ -2053,33 +2118,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (mounted) setState(() => _windowMaximized = true);
     }
     _wake();
-  }
-
-  /// Translucent window caption button fused into the top bar.
-  Widget _windowButton(IconData icon, String label, VoidCallback onTap,
-      {bool danger = false}) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        key: Key('windowBtn-$label'),
-        borderRadius: BorderRadius.circular(8),
-        hoverColor: danger
-            ? const Color(0xCCE81123)
-            : Colors.white.withValues(alpha: 0.14),
-        onTap: onTap,
-        child: Container(
-          width: 40,
-          height: 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.28),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 15, color: Colors.white),
-        ),
-      ),
-    );
   }
 
   /// Optional tool buttons (display-settings toggles; frame step
