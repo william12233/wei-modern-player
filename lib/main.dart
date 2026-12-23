@@ -63,21 +63,27 @@ Future<void> main(List<String> args) async {
   if (Platform.isWindows) {
     initialItems =
         parseCommandLineArgs(args, exists: (path) => File(path).existsSync());
+    // Register file associations (HKCU, no admin) whenever the
+    // exe path or registration version changes. This must start
+    // BEFORE the single-instance forward below: opening a video
+    // while WMP is already running used to forward and exit(0)
+    // before registration ever ran, so an upgraded portable
+    // build could keep serving Explorer the garbled type label
+    // written by the old version indefinitely (preview.9,
+    // 2026-12-23). On the forward path we await it (bounded)
+    // because exit(0) would kill the unawaited future.
+    final associationRegistration = autoRegisterWindowsAssociations(settings);
     if (settings.boolOf('singleInstance', true) &&
         await SingleInstance.forwardIfRunning(initialItems)) {
       // Handed to the running instance (library session plays it and
       // back returns to the library; player-only session swaps the
       // file and still exits on close). Exit before any window.
+      await associationRegistration
+          .timeout(const Duration(seconds: 5), onTimeout: () {});
       exit(0);
     }
+    unawaited(associationRegistration);
     await windowManager.ensureInitialized();
-    // Register file associations automatically (HKCU, no admin)
-    // whenever the exe path or registration version changes, in
-    // any launch mode (library or player-only): Explorer's
-    // Open-with list must offer WMP without a manual Settings
-    // tap, and stale garbled HKCU values must be overwritten
-    // even for installed builds. Never blocks startup/playback.
-    unawaited(autoRegisterWindowsAssociations(settings));
     await Future.wait([
       windowManager.setTitle('WMP'),
       windowManager.setMinimumSize(const Size(720, 480)),
@@ -165,18 +171,14 @@ Future<bool> registerWindowsAssociations() async {
 }
 
 /// Register associations once per exe location + registration
-/// version, for portable AND installed builds alike: garbled HKCU
-/// values written by an old portable run shadow the installer's
-/// HKLM values (HKCU\\Software\\Classes wins), and gating this to
-/// portable meant an installed build never overwrote them —
-/// Explorer's type column stayed garbled through preview.9.
-/// HKCU needs no admin; never blocks startup or playback.
+/// version. No portable.txt gate: the user runs the portable
+/// build only, preview.9 still showed the garbled type label,
+/// and a lost marker file or a forwarded launch must not strand
+/// stale HKCU values. HKCU needs no admin.
 Future<void> autoRegisterWindowsAssociations(SettingsStore settings) async {
   final exe = Platform.resolvedExecutable;
-  // Marker includes the registration version so a fix
-  // re-registers over stale values even at the same path.
-  if (settings.stringOf('assocRegisteredExe', '') ==
-      windowsAssociationMarker(exe)) {
+  if (!shouldRegisterWindowsAssociations(
+      settings.stringOf('assocRegisteredExe', ''), exe)) {
     return;
   }
   if (await registerWindowsAssociations()) {

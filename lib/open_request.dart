@@ -442,16 +442,25 @@ List<List<String>> windowsAssociationRegCommands(String exePath) => [
 /// read the Chinese labels as ANSI and Explorer showed garbled
 /// type names like "WMP ??" in Details view. v3: labels are
 /// plain English ("WMP Video") so no encoding can garble them,
-/// and registration now runs for installed builds too — garbled
-/// HKCU values left by an old portable run shadow the installer's
-/// HKLM values, and the portable-only gate meant they were never
-/// overwritten; still garbled on preview.9, 2026-12-23.)
+/// and registration no longer depends on detecting the portable
+/// build — the user runs portable only, and preview.9 still showed
+/// garble, so the portable-detection gate / launch path could not
+/// be trusted to reach the overwrite.)
 const int windowsAssociationVersion = 3;
 
 /// Marker stored after a successful registration; auto-register
 /// reruns when the exe moves OR the registration version bumps.
 String windowsAssociationMarker(String exePath) =>
     '$exePath|v$windowsAssociationVersion';
+
+/// Whether auto-registration must run for [exePath] given the
+/// stored marker. Any older marker (v1 garbled UTF-8 write, v2
+/// Chinese label, a moved portable folder, or none) re-registers;
+/// only the exact current marker skips. Deliberately independent
+/// of portable.txt detection: losing that file in a manual
+/// extract/update must not strand stale registry values.
+bool shouldRegisterWindowsAssociations(String storedMarker, String exePath) =>
+    storedMarker != windowsAssociationMarker(exePath);
 
 /// A .reg file importing every association entry in one reg.exe
 /// call (hundreds of values; spawning reg.exe per value was slow

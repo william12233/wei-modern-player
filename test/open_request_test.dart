@@ -189,11 +189,8 @@ void main() {
       }
       expect(String.fromCharCodes(units), reg);
       // v3: type labels are plain English so no encoding path
-      // (reg.exe ANSI fallback, stale HKCU shadow, old Inno) can
-      // garble them again; garbled HKCU values from an old
-      // portable run shadowed the installer's HKLM values and
-      // the portable-only auto-register gate never overwrote
-      // them (still garbled on preview.9, 2026-12-23).
+      // can garble them again (still garbled on preview.9,
+      // 2026-12-23, portable build only).
       expect(reg, contains('@="WMP Video"'));
       expect(reg, contains('@="WMP Audio"'));
       expect(RegExp(r'[^\x00-\x7F]').hasMatch(reg), isFalse,
@@ -220,6 +217,37 @@ void main() {
       ]) {
         expect(iss, contains(token), reason: 'installer missing $token');
       }
+    });
+
+    test('portable upgrade re-registers over garbled labels', () {
+      // Simulate the user's portable-only upgrade path: same exe
+      // folder, marker left by the version that wrote garbled
+      // (v1) or Chinese (v2) labels. Registration must rerun;
+      // only the exact current marker may skip. The decision
+      // must not depend on portable.txt surviving the update.
+      const exe = r'D:\WMP\wei_modern_player.exe';
+      expect(shouldRegisterWindowsAssociations('', exe), isTrue);
+      expect(shouldRegisterWindowsAssociations(exe, exe), isTrue);
+      expect(shouldRegisterWindowsAssociations('$exe|v1', exe), isTrue);
+      expect(shouldRegisterWindowsAssociations('$exe|v2', exe), isTrue);
+      expect(
+          shouldRegisterWindowsAssociations(
+              windowsAssociationMarker(r'D:\WMP-old\wei_modern_player.exe'),
+              exe),
+          isTrue,
+          reason: 'moved portable folder must re-register');
+      expect(
+          shouldRegisterWindowsAssociations(
+              windowsAssociationMarker(exe), exe),
+          isFalse);
+      // The launch path must start registration before the
+      // single-instance forward exits, or opening a video while
+      // WMP runs never reaches it.
+      final main = File('lib/main.dart').readAsStringSync();
+      expect(
+          main.indexOf('autoRegisterWindowsAssociations(settings)'),
+          lessThan(main.indexOf('SingleInstance.forwardIfRunning')));
+      expect(main, contains('await associationRegistration'));
     });
 
     test('portable reg commands cover every extension', () {
