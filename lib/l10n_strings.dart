@@ -701,4 +701,6 @@ const Map<String, String> enStrings = {
   '備份內容有誤，未套用': 'The backup contents are invalid; nothing was applied',
   '讀不到這個檔案': 'Could not read this file',
   '匯出': 'Export',
+  '同名外掛字幕自動載入': 'Auto-load same-name subtitle files',
+  '字幕載入失敗': 'Could not load subtitles',
 };

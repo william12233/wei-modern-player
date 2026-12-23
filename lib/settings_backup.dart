@@ -83,6 +83,7 @@ const Map<String, BackupKey> settingsBackupKeys = {
   // Subtitles / audio
   'subtitleSize': BackupKey(BackupValueType.number, min: 60, max: 160),
   'preferZhTw': BackupKey(BackupValueType.boolean),
+  'autoLoadSidecarSubtitle': BackupKey(BackupValueType.boolean),
   'subDelay': BackupKey(BackupValueType.number, min: -5, max: 5),
   'audioDelay': BackupKey(BackupValueType.number, min: -5, max: 5),
   'loudnorm': BackupKey(BackupValueType.boolean),

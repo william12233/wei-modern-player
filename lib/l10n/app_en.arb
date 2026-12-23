@@ -557,5 +557,7 @@
   "s0556": "This backup is from a newer version; update WMP first",
   "s0557": "The backup contents are invalid; nothing was applied",
   "s0558": "Could not read this file",
-  "s0559": "Export"
+  "s0559": "Export",
+  "s0560": "Auto-load same-name subtitle files",
+  "s0561": "Could not load subtitles"
 }

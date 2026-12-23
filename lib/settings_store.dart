@@ -57,6 +57,7 @@ const Set<String> libmpvOnlySettingKeys = {
   'interpolation',
   'subtitleSize',
   'preferZhTw',
+  'autoLoadSidecarSubtitle',
   'subDelay',
   'audioDelay',
   'loudnorm',

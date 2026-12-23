@@ -4,6 +4,8 @@ extension _LibraryScan on _LibraryPageState {
   Future<void> _scan({bool force = false}) async {
     final scanWatch = Stopwatch()..start();
     final generation = ++_scanGeneration;
+    _subtitleCache.clear();
+    _subtitleDirCache.clear();
     if (mounted) {
       _refresh(() {
         _scanning = true;

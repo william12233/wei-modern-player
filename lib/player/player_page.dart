@@ -27,6 +27,7 @@ import '../path_diagnostics.dart';
 import '../perf_tuning.dart';
 import '../playback_error.dart';
 import 'player_engine.dart';
+import 'subtitle_sidecar.dart';
 import '../settings_store.dart';
 import '../video_zoom.dart';
 import 'player_widgets.dart';

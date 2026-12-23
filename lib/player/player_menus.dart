@@ -245,15 +245,24 @@ extension _PlayerMenus on _PlayerPageState {
     _wake();
   }
 
+  /// Manually pick a subtitle file (any folder, any name). The
+  /// same-name file next to the video already loads by default;
+  /// this is for everything else.
   Future<void> _loadExternalSubtitle() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['srt', 'ass', 'ssa', 'vtt', 'sub'],
-    );
-    final path = files.firstOrNull?.path;
-    if (path != null) {
-      await _player?.setSubtitleTrack(SubtitleTrack.uri(path));
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: subtitleExtensions,
+      );
+      final path = files.firstOrNull?.path;
+      if (path == null || _player == null) return;
+      await _player!.setSubtitleTrack(SubtitleTrack.uri(path));
+      if (mounted) _refresh(() => _gestureHint = tr('已載入字幕'));
+    } catch (e, st) {
+      CrashLog.recordCaught('subtitle-picker', e, st);
+      if (mounted) _refresh(() => _gestureHint = tr('字幕載入失敗'));
     }
+    _wake();
   }
 
   /// Speed: one horizontal linear slider. Detents have small

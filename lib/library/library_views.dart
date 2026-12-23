@@ -415,13 +415,27 @@ extension _LibraryViews on _LibraryPageState {
     return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec2' : '$m:$sec2';
   }
 
+  /// Same discovery the player auto-loads with (same name, any
+  /// language suffix, every supported format), so the chip never
+  /// promises a subtitle playback would not find — or hides one
+  /// it would. Folder listings are cached per scan.
   bool _hasSidecarSubtitle(String path) {
     return _subtitleCache.putIfAbsent(path, () {
-      final dot = path.lastIndexOf('.');
-      if (dot <= 0) return false;
-      final base = path.substring(0, dot);
-      return ['.srt', '.ass', '.ssa', '.vtt']
-          .any((ext) => File('$base$ext').existsSync());
+      final sep = path.lastIndexOf(RegExp(r'[/\\]'));
+      if (sep < 0) return false;
+      final dirPath = path.substring(0, sep == 0 ? 1 : sep);
+      final names = _subtitleDirCache.putIfAbsent(dirPath, () {
+        try {
+          return Directory(dirPath)
+              .listSync(followLinks: false)
+              .whereType<File>()
+              .map((f) => f.path)
+              .toList();
+        } catch (_) {
+          return const [];
+        }
+      });
+      return sidecarSubtitlePaths(path, names).isNotEmpty;
     });
   }
 

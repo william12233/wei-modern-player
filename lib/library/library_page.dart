@@ -20,6 +20,7 @@ import '../l10n.dart';
 import '../open_request.dart';
 import '../path_diagnostics.dart';
 import '../player/player_page.dart';
+import '../player/subtitle_sidecar.dart';
 import '../settings/settings_page.dart';
 import '../settings_store.dart';
 import 'meta_probe.dart';
@@ -77,6 +78,7 @@ class _LibraryPageState extends State<LibraryPage> {
   final Map<String, int> _sizes = {};
   final Map<String, DateTime> _modified = {};
   final Map<String, bool> _subtitleCache = {};
+  final Map<String, List<String>> _subtitleDirCache = {};
 
   bool _navBack() {
     if (!mounted) return false;

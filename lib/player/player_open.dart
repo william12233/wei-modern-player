@@ -68,6 +68,7 @@ extension _PlayerOpen on _PlayerPageState {
     // player; the zoom state was reset above, so push the reset
     // into mpv too or the next file starts zoomed.
     _applyNativeZoom();
+    await _loadSidecarSubtitle();
     // Native engine swaps its controller per file; rebuild so the
     // new video surface is inserted.
     if (mounted) _refresh(() {});
@@ -259,6 +260,38 @@ extension _PlayerOpen on _PlayerPageState {
     if (Platform.isWindows) {
       await opt('audio-spdif',
           s.boolOf('passthrough', false) ? 'ac3,eac3,dts,dts-hd,truehd' : '');
+    }
+  }
+}
+
+extension _PlayerSidecar on _PlayerPageState {
+  /// Same-name subtitle file next to the video loads by default
+  /// (movie.mkv + movie.zh-TW.srt). mpv's own sub-auto is turned
+  /// off so this ranking — and the settings toggle — is the only
+  /// thing deciding; a manually picked file still overrides.
+  /// Never blocks or breaks playback: any failure is logged and
+  /// the video simply plays without the sidecar.
+  Future<void> _loadSidecarSubtitle() async {
+    final player = _player;
+    if (player == null) return; // native engine: no subtitle files
+    final index = _index;
+    try {
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        await platform
+            .setProperty('sub-auto', 'no')
+            .timeout(const Duration(milliseconds: 800));
+      }
+      if (!widget.settings.boolOf('autoLoadSidecarSubtitle', true)) return;
+      final sidecar = await findSidecarSubtitle(
+        _currentPath,
+        preferZhTw: widget.settings.boolOf('preferZhTw', true),
+      );
+      // A newer file may have opened while the folder was listed.
+      if (sidecar == null || !mounted || _index != index) return;
+      await player.setSubtitleTrack(SubtitleTrack.uri(sidecar));
+    } catch (e, st) {
+      CrashLog.recordCaught('subtitle-sidecar', e, st);
     }
   }
 }
