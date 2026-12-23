@@ -23,6 +23,7 @@ import 'duplicate_page.dart';
 import 'file_delete.dart';
 import 'open_coordinator.dart';
 import 'open_request.dart';
+import 'path_diagnostics.dart';
 import 'player_page.dart';
 import 'settings_store.dart';
 import 'update_service.dart';
@@ -68,6 +69,8 @@ WMP — Wei Modern Player
 GPLv3 元件的對應原始碼可由上方連結取得；WMP 本身的完整
 原始碼即公開於 GitHub repo，release 對應的 commit 可由 tag 查得。
 ''';
+
+final _startupWatch = Stopwatch()..start();
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -127,6 +130,24 @@ Future<void> main(List<String> args) async {
     initialItems = await OpenCoordinator.instance.initialAndroidItems();
   }
   runApp(WmpApp(settings: settings, initialItems: initialItems));
+  // Automatic perf + GPU diagnostics (About > 診斷資訊): measured
+  // in-app, no manual benchmarking. First frame = startup done.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    settings.setStringSilent(
+        diagPerfKey, perfDiagText(startupMs: _startupWatch.elapsedMilliseconds));
+  });
+  if (Platform.isWindows) {
+    unawaited(() async {
+      try {
+        final adapters =
+            await _windowChannel.invokeListMethod<String>('gpuAdapters');
+        settings.setStringSilent(
+            diagGpuKey, gpuDiagText(adapters ?? const []));
+      } catch (_) {
+        settings.setStringSilent(diagGpuKey, gpuDiagText(const []));
+      }
+    }());
+  }
   if (Platform.isWindows) {
     // Opened from Explorer: come to the front, never sit behind
     // the Explorer window. The runner also does this on first
@@ -1943,6 +1964,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _scan({bool force = false}) async {
+    final scanWatch = Stopwatch()..start();
     final generation = ++_scanGeneration;
     if (mounted) {
       setState(() {
@@ -2027,6 +2049,13 @@ class _LibraryPageState extends State<LibraryPage> {
       _sortEntries(entries);
       entries.sort((a, b) => b.videos.length.compareTo(a.videos.length));
       if (mounted && generation == _scanGeneration) {
+        widget.settings.setStringSilent(
+            diagPerfKey,
+            perfDiagText(
+                startupMs: _startupWatch.elapsedMilliseconds,
+                scanMs: scanWatch.elapsedMilliseconds,
+                folders: entries.length,
+                files: entries.fold<int>(0, (a, e) => a + e.videos.length)));
         setState(() {
           _folders = entries;
           // Stay in the open folder across rescans (e.g. after deleting
@@ -4109,7 +4138,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: Text(
                     '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n${MetaProbe.lastDiagnostic}\n'
                     '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed} · ${VideoThumb.lastDiagnostic}\n'
-                    '${s.stringOf('rendererDiag', '渲染器 尚未播放')}'),
+                    '${pathDiagnosticsText((k) => s.stringOf(k, ''))}'),
               ),
               ListTile(
                 leading: const Icon(Icons.copy_outlined, size: 20),
@@ -4119,7 +4148,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   final text = await CrashLog.exportText(
                       '媒體資訊 完整 ${MetaProbe.diagComplete} · 部分 ${MetaProbe.diagPartial} · 失敗 ${MetaProbe.diagFailed}\n'
                       '預覽圖 成功 ${VideoThumb.diagOk} · 失敗 ${VideoThumb.diagFailed}\n'
-                      '${s.stringOf('rendererDiag', '渲染器 尚未播放')}');
+                      '${pathDiagnosticsText((k) => s.stringOf(k, ''))}');
                   await Clipboard.setData(ClipboardData(text: text));
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -4132,7 +4161,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: const Text('匯出診斷與崩潰日誌'),
                 onTap: () async {
                   final text = await CrashLog.exportText(
-                      s.stringOf('rendererDiag', '渲染器 尚未播放'));
+                      pathDiagnosticsText((k) => s.stringOf(k, '')));
                   final dir = await getDownloadsDirectory() ??
                       await getApplicationDocumentsDirectory();
                   final stamp = DateTime.now()

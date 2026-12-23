@@ -7,6 +7,7 @@ import 'package:media_kit_hdr/media_kit_hdr.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:video_player/video_player.dart' as vp;
 
+import 'path_diagnostics.dart';
 import 'settings_store.dart';
 import 'video_zoom.dart';
 
@@ -202,6 +203,9 @@ abstract class PlayerEngine {
   /// [videoSize] the display size of the video, [cover] the fit
   /// mode. Returns false when the engine zooms at the display
   /// layer instead (the page then uses its Transform).
+  /// Last gpu-next zoom write + readback, for diagnostics.
+  String? lastZoomDiag;
+
   Future<bool> applyNativeZoom({
     required double scale,
     required Offset offset,
@@ -430,8 +434,19 @@ class LibmpvEngine extends PlayerEngine {
               .setProperty(k, value.toStringAsFixed(6))
               .timeout(const Duration(milliseconds: 800)),
       ]);
+      String? readback;
+      try {
+        readback = await platform
+            .getProperty('video-zoom')
+            .timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
+      lastZoomDiag = zoomDiagText(
+          scale: scale, zoom: v.zoom, panX: v.panX, panY: v.panY,
+          readbackZoom: readback);
       return true;
     } catch (_) {
+      lastZoomDiag = zoomDiagText(
+          scale: scale, zoom: v.zoom, panX: v.panX, panY: v.panY, ok: false);
       return false;
     }
   }

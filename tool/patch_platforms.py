@@ -210,8 +210,8 @@ open class MainActivity : FlutterActivity() {
                         }
                     }
                     "updateMediaSession" -> {
-                        updateMediaSession(call.arguments as? Map<*, *>)
-                        result.success(null)
+                        result.success(
+                            updateMediaSession(call.arguments as? Map<*, *>))
                     }
                     "stopMediaSession" -> {
                         stopMediaSession()
@@ -648,8 +648,20 @@ open class MainActivity : FlutterActivity() {
         return systemVolumeMap()
     }
 
-    private fun updateMediaSession(args: Map<*, *>?) {
-        if (args == null) return
+    private fun mediaSessionStatus(error: String? = null): Map<String, Any> {
+        val permission = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        return mapOf(
+            "sessionActive" to (mediaSession?.isActive == true),
+            "foregroundService" to foregroundServiceStarted,
+            "notificationPermission" to permission,
+            "error" to (error ?: "")
+        )
+    }
+
+    private fun updateMediaSession(args: Map<*, *>?): Map<String, Any> {
+        if (args == null) return mediaSessionStatus("no args")
         val title = args["title"] as? String ?: "WMP"
         val playing = args["playing"] as? Boolean ?: false
         val positionMs = (args["positionMs"] as? Number)?.toLong() ?: 0L
@@ -738,7 +750,7 @@ open class MainActivity : FlutterActivity() {
             // Already running: just refresh the notification instead
             // of restarting the service on every position update.
             manager.notify(1001, notification)
-            return
+            return mediaSessionStatus()
         }
         val serviceIntent = Intent(this, PlaybackService::class.java)
         try {
@@ -748,11 +760,14 @@ open class MainActivity : FlutterActivity() {
                 startService(serviceIntent)
             }
             foregroundServiceStarted = true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Foreground-service start can be refused from background
-            // on newer Android; the notification still shows.
+            // on newer Android; the notification still shows. The
+            // failure is reported in diagnostics, not swallowed.
             manager.notify(1001, notification)
+            return mediaSessionStatus("foreground service: ${e.message}")
         }
+        return mediaSessionStatus()
     }
 
     private fun stopMediaSession() {
@@ -1113,7 +1128,9 @@ def patch_windows() -> None:
                 '#include <optional>',
                 '#include <optional>\n\n'
                 '#include <flutter/standard_method_codec.h>\n'
-                '#include <windows.h>\n\n'
+                '#include <windows.h>\n'
+                '#include <dxgi.h>\n'
+                '#pragma comment(lib, "dxgi.lib")\n\n'
                 'namespace {\n'
                 '// Bring |hwnd| to the foreground even when another app\n'
                 '// (Explorer) currently holds it. Attaching to the\n'
@@ -1147,6 +1164,37 @@ def patch_windows() -> None:
                 'FALSE);\n'
                 '  }\n'
                 '}\n'
+                '// DXGI adapter descriptions for diagnostics: which GPUs\n'
+                '// exist, in enumeration order. The discrete-GPU exports\n'
+                '// request the high-performance adapter; the adapter mpv\n'
+                '// actually rendered on is not exposed, so diagnostics\n'
+                '// list these instead of faking a selection.\n'
+                'flutter::EncodableList GpuAdapters() {\n'
+                '  flutter::EncodableList out;\n'
+                '  IDXGIFactory1* factory = nullptr;\n'
+                '  if (FAILED(::CreateDXGIFactory1(__uuidof(IDXGIFactory1),\n'
+                '                                  (void**)&factory))) {\n'
+                '    return out;\n'
+                '  }\n'
+                '  for (UINT i = 0;; i++) {\n'
+                '    IDXGIAdapter1* adapter = nullptr;\n'
+                '    if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND) break;\n'
+                '    if (!adapter) break;\n'
+                '    DXGI_ADAPTER_DESC1 desc{};\n'
+                '    if (SUCCEEDED(adapter->GetDesc1(&desc))) {\n'
+                '      char name[256] = {};\n'
+                '      ::WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1,\n'
+                '                            name, sizeof(name), nullptr, nullptr);\n'
+                '      char buf[320] = {};\n'
+                '      ::sprintf_s(buf, "%s (%llu MB)", name,\n'
+                '                  (unsigned long long)(desc.DedicatedVideoMemory / 1048576));\n'
+                '      out.push_back(flutter::EncodableValue(std::string(buf)));\n'
+                '    }\n'
+                '    adapter->Release();\n'
+                '  }\n'
+                '  factory->Release();\n'
+                '  return out;\n'
+                '}\n'
                 '}  // namespace')
             cpp = cpp.replace(
                 "  RegisterPlugins(flutter_controller_->engine());",
@@ -1163,6 +1211,8 @@ def patch_windows() -> None:
                 "        if (call.method_name() == \"bringToFront\") {\n"
                 "          BringWindowToFront(GetHandle());\n"
                 "          result->Success();\n"
+                "        } else if (call.method_name() == \"gpuAdapters\") {\n"
+                "          result->Success(flutter::EncodableValue(GpuAdapters()));\n"
                 "        } else {\n"
                 "          result->NotImplemented();\n"
                 "        }\n"
@@ -1220,7 +1270,8 @@ def verify() -> None:
                       "PlayerActivity", "finishAndRemoveTask",
                       "getSystemVolume", "setSystemVolume", "STREAM_MUSIC",
                       "externalStorageRoot",
-                      "open class MainActivity"):
+                      "open class MainActivity", "mediaSessionStatus",
+                      "foregroundService"):
             assert token in kt, f"MainActivity patch failed: {token}"
     main_cpp = ROOT / "windows/runner/main.cpp"
     if main_cpp.exists():
@@ -1232,7 +1283,8 @@ def verify() -> None:
         text = fw_cpp.read_text()
         for token in ("BringWindowToFront", "AttachThreadInput",
                       "SetForegroundWindow", "BringWindowToTop",
-                      "wmp/window", "bringToFront"):
+                      "wmp/window", "bringToFront", "gpuAdapters",
+                     "EnumAdapters1"):
             assert token in text, f"foreground patch failed: {token}"
 
 

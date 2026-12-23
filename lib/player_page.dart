@@ -16,6 +16,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'crash_log.dart';
 import 'open_coordinator.dart';
+import 'path_diagnostics.dart';
 import 'perf_tuning.dart';
 import 'open_request.dart';
 import 'player_engine.dart';
@@ -683,14 +684,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (key == _lastSessionKey) return;
     _lastSessionKey = key;
     _sessionActive = true;
-    OpenCoordinator.instance.updateMediaSession(
-      title: _currentTitle,
-      playing: _snap.playing,
-      position: _snap.position,
-      duration: _snap.duration,
-      hasNext: _index + 1 < _items.length,
-      hasPrev: _index > 0,
-    );
+    unawaited(OpenCoordinator.instance
+        .updateMediaSession(
+          title: _currentTitle,
+          playing: _snap.playing,
+          position: _snap.position,
+          duration: _snap.duration,
+          hasNext: _index + 1 < _items.length,
+          hasPrev: _index > 0,
+        )
+        .then((_) => widget.settings.setStringSilent(diagBackgroundKey,
+            backgroundDiagText(
+                OpenCoordinator.instance.lastBackgroundStatus))));
   }
 
   /// Auto PiP on leaving the app while a video plays (Android).
@@ -932,12 +937,29 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (message != null) setState(() => _error = message);
     });
     _dropTracker.markSeek(DateTime.now());
+    final engineLabel = _engine.kind == PlaybackEngine.native
+        ? (Platform.isAndroid ? 'ExoPlayer（系統）' : 'Media Foundation（系統）')
+        : 'libmpv';
     try {
       await _engine.open(_currentPath);
     } catch (e) {
+      widget.settings.setStringSilent(
+          diagEngineKey,
+          engineDiagText(
+              engineLabel: engineLabel,
+              ok: false,
+              error: CrashLog.scrubPaths('$e')));
       if (mounted) setState(() => _error = '$e');
       return;
     }
+    widget.settings.setStringSilent(
+        diagEngineKey,
+        engineDiagText(
+            engineLabel: engineLabel,
+            ok: true,
+            width: _snap.videoWidth,
+            height: _snap.videoHeight,
+            durationSeconds: _snap.duration.inSeconds));
     if (!mounted) return;
     // mpv zoom/pan properties persist across files on the same
     // player; the zoom state was reset above, so push the reset
@@ -1807,6 +1829,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       cover: _fit == BoxFit.cover,
     )
         .whenComplete(() {
+      final zoomDiag = _engine.lastZoomDiag;
+      if (zoomDiag != null) {
+        widget.settings.setStringSilent(diagZoomKey, zoomDiag);
+      }
       _nativeZoomInFlight = false;
       if (_nativeZoomPending) {
         _nativeZoomPending = false;

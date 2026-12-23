@@ -152,6 +152,10 @@ class OpenCoordinator {
 
   // ---- Android media session / notification ----
 
+  /// Last background-notification status from Android, for
+  /// diagnostics (session / foreground service / permission).
+  Map<dynamic, dynamic>? lastBackgroundStatus;
+
   Future<void> updateMediaSession({
     required String title,
     required bool playing,
@@ -162,7 +166,8 @@ class OpenCoordinator {
   }) async {
     if (!Platform.isAndroid) return;
     try {
-      await _channel.invokeMethod('updateMediaSession', {
+      lastBackgroundStatus =
+          await _channel.invokeMapMethod<dynamic, dynamic>('updateMediaSession', {
         'title': title,
         'playing': playing,
         'positionMs': position.inMilliseconds,
@@ -170,7 +175,9 @@ class OpenCoordinator {
         'hasNext': hasNext,
         'hasPrev': hasPrev,
       });
-    } catch (_) {}
+    } catch (_) {
+      lastBackgroundStatus = null;
+    }
   }
 
   Future<void> stopMediaSession() async {
