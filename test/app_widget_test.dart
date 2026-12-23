@@ -228,12 +228,14 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.byIcon(Icons.skip_previous_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.skip_next_outlined), findsOneWidget);
-    // Frame-step from the button: hint shows, no spinner.
-    await tester.tap(find.byIcon(Icons.skip_next_outlined));
+    // Single frame-step icon enters frame-step mode.
+    expect(find.byIcon(Icons.slow_motion_video), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.slow_motion_video));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('下一幀'), findsOneWidget);
+    expect(find.byKey(const Key('frameStepArrows')), findsOneWidget);
+    expect(find.byKey(const Key('bottomBar')), findsNothing);
+    await tester.tap(find.byKey(const Key('frameStep-下一幀')));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(milliseconds: 800));

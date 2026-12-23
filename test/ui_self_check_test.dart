@@ -864,16 +864,18 @@ void main() {
     // expands the bar (2026-12-23 control-bar redesign).
     expect(find.byKey(const Key('expandToggle')), findsOneWidget);
     expect(find.byIcon(Icons.keyboard_arrow_up), findsOneWidget);
-    expect(find.byIcon(Icons.skip_previous_outlined), findsNothing);
+    expect(find.byIcon(Icons.slow_motion_video), findsNothing);
     expect(find.byIcon(Icons.closed_caption_outlined), findsNothing);
     await tester.tap(find.byKey(const Key('expandToggle')));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.byKey(const Key('functionRow')), findsOneWidget);
-    // Frame step defaults on in the expanded row.
-    expect(find.byIcon(Icons.skip_previous_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.skip_next_outlined), findsOneWidget);
+    // Single frame-step icon defaults on in the expanded row;
+    // no fast-forward/rewind icons anywhere.
+    expect(find.byIcon(Icons.slow_motion_video), findsOneWidget);
+    expect(find.byIcon(Icons.replay_10), findsNothing);
+    expect(find.byIcon(Icons.forward_10), findsNothing);
     expect(find.text('8.4 Mbps · 掉幀 0'), findsOneWidget);
     // Video fills the window (2026-12-23): bitrate/dropped info
     // overlays the picture above the bottom bar instead of
@@ -891,7 +893,8 @@ void main() {
     final subC = tester.getCenter(find.byIcon(Icons.closed_caption_outlined));
     final fsC = tester.getCenter(find.byIcon(Icons.fullscreen));
     final arrowC = tester.getCenter(find.byKey(const Key('expandToggle')));
-    expect(arrowC.dx - fsC.dx, closeTo(32, 0.5));
+    expect(fsC.dx - arrowC.dx, closeTo(32, 0.5),
+        reason: 'expand arrow left of fullscreen, fullscreen rightmost');
     expect(arrowC.dy, closeTo(fsC.dy, 0.5));
     // Speed gauge drawn bounds must centre on the same line as
     // the neighbouring icons and match their visual size (the

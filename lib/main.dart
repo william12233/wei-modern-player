@@ -3280,7 +3280,7 @@ class _SettingsPageState extends State<SettingsPage> {
           'playback' => _playback(s),
           'playerDisplay' => _playerDisplay(s),
           'subtitle' => _subtitle(s),
-          'keys' => _isAndroid ? _gestures(s) : _shortcuts(),
+          'keys' => _isAndroid ? _gestures(s) : _shortcuts(s),
           _ => _about(s),
         },
       )),
@@ -3699,8 +3699,15 @@ class _SettingsPageState extends State<SettingsPage> {
   List<Widget> _gestures(SettingsStore s) => [
         _switchRow('單擊畫面升起 / 收起控制欄', s.boolOf('gTap', true),
             (v) => s.setBool('gTap', v)),
-        _switchRow('雙擊左右側快退 / 快進', s.boolOf('gDouble', true),
+        _switchRow('雙擊左右側快退 / 快進（正中間播放 / 暫停）', s.boolOf('gDouble', true),
             (v) => s.setBool('gDouble', v)),
+        _sliderRow(
+            '快退 / 快進秒數',
+            '${s.doubleOf('seekStepSeconds', 10).round()} 秒',
+            s.doubleOf('seekStepSeconds', 10),
+            1,
+            60,
+            (v) => s.setDouble('seekStepSeconds', v.roundToDouble())),
         _switchRow(
             '左右滑動調整進度', s.boolOf('gSeek', true), (v) => s.setBool('gSeek', v)),
         _switchRow('上下滑動亮度 / 音量', s.boolOf('gVolume', true),
@@ -3709,7 +3716,14 @@ class _SettingsPageState extends State<SettingsPage> {
             (v) => s.setBool('gLongPress', v)),
       ];
 
-  List<Widget> _shortcuts() => [
+  List<Widget> _shortcuts(SettingsStore s) => [
+        _sliderRow(
+            '方向鍵快退 / 快進秒數',
+            '${s.doubleOf('seekStepSeconds', 10).round()} 秒',
+            s.doubleOf('seekStepSeconds', 10),
+            1,
+            60,
+            (v) => s.setDouble('seekStepSeconds', v.roundToDouble())),
         for (final (label, key) in const [
           ('播放 / 暫停', '空白鍵'),
           ('快退 / 快進', '← →'),

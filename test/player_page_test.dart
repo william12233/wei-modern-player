@@ -70,6 +70,7 @@ class _FakeEngine extends _HangingOpenEngine {
 /// Engine recording seeks / play-pause for seek-bar hit-zone tests.
 class _SeekEngine extends _HangingOpenEngine {
   final seeks = <Duration>[];
+  final frameSteps = <bool>[];
   var playPauses = 0;
   @override
   ValueNotifier<EngineSnapshot> get snapshot => _snap;
@@ -85,6 +86,14 @@ class _SeekEngine extends _HangingOpenEngine {
   Future<void> seek(Duration position) async => seeks.add(position);
   @override
   Future<void> playOrPause() async => playPauses++;
+  @override
+  Future<bool> frameStep({required bool forward}) async {
+    // Slow step: rapid taps must still each land exactly once.
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    frameSteps.add(forward);
+    return true;
+  }
+
   @override
   Widget buildVideo({required BoxFit fit}) =>
       const SizedBox.expand(key: Key('fakeVideo'));
@@ -541,7 +550,7 @@ void main() {
       ));
       await tester.pump(const Duration(milliseconds: 100));
       // Resident: transport + fullscreen + arrow only.
-      expect(find.byIcon(Icons.skip_previous_outlined), findsNothing,
+      expect(find.byIcon(Icons.slow_motion_video), findsNothing,
           reason: 'collapsed at $size');
       expect(find.byIcon(Icons.closed_caption_outlined), findsNothing);
       expect(find.byKey(const Key('expandToggle')), findsOneWidget);
@@ -549,10 +558,15 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.byIcon(Icons.skip_previous_outlined), findsOneWidget,
-          reason: 'prev frame at $size');
-      expect(find.byIcon(Icons.skip_next_outlined), findsOneWidget,
-          reason: 'next frame at $size');
+      // One frame-step icon only (enters frame-step mode).
+      expect(find.byIcon(Icons.slow_motion_video), findsOneWidget,
+          reason: 'frame step at $size');
+      expect(find.byIcon(Icons.replay_10), findsNothing);
+      expect(find.byIcon(Icons.forward_10), findsNothing);
+      // Expand arrow left of fullscreen; fullscreen rightmost.
+      final fsC = tester.getCenter(find.byIcon(Icons.fullscreen));
+      final arC = tester.getCenter(find.byKey(const Key('expandToggle')));
+      expect(fsC.dx - arC.dx, closeTo(32, 0.5), reason: 'arrow order $size');
       expect(settings.boolOf('playerBarExpanded', false), isTrue);
       // Hide overlay (tap video), wake it: still expanded.
       await tester.tapAt(Offset(size.width / 2, size.height / 3));
@@ -561,11 +575,110 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('functionRow')), findsOneWidget,
           reason: 'expanded retained at $size');
-      expect(find.byIcon(Icons.skip_next_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.slow_motion_video), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 100));
     }
     addTearDown(tester.view.reset);
+  });
+
+  test('double tap action by platform and zone', () {
+    DoubleTapAction a(bool win, double dx, {bool zoomed = false}) =>
+        doubleTapAction(isWindows: win, dx: dx, width: 1000, zoomed: zoomed);
+    expect(a(false, 500), DoubleTapAction.playPause); // phone centre
+    expect(a(false, 100), DoubleTapAction.seekBack);
+    expect(a(false, 900), DoubleTapAction.seekForward);
+    expect(a(true, 100), DoubleTapAction.playPause); // Windows anywhere
+    expect(a(true, 900), DoubleTapAction.playPause);
+    expect(a(false, 500, zoomed: true), DoubleTapAction.resetZoom);
+    expect(a(false, 100, zoomed: true), DoubleTapAction.seekBack);
+  });
+
+  testWidgets('frame-step mode: bars hidden, arrows only, rapid taps',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'showPlayer_screenshot': true});
+    final settings = await SettingsStore.load();
+    final engine = _SeekEngine();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: engine,
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const Key('expandToggle')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.byIcon(Icons.slow_motion_video));
+    await tester.pump(const Duration(milliseconds: 300));
+    // Whole bar/top gone; only arrows + screenshot between them.
+    expect(find.byKey(const Key('bottomBar')), findsNothing);
+    expect(find.byKey(const Key('seekTrack')), findsNothing);
+    expect(find.byKey(const Key('frameStepArrows')), findsOneWidget);
+    final prev = tester.getCenter(find.byKey(const Key('frameStep-上一幀')));
+    final shot = tester.getCenter(find.byKey(const Key('frameStep-截圖')));
+    final next = tester.getCenter(find.byKey(const Key('frameStep-下一幀')));
+    expect(prev.dx, lessThan(shot.dx));
+    expect(shot.dx, lessThan(next.dx));
+    // Rapid taps: five next, two prev — each exactly one frame.
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.byKey(const Key('frameStep-下一幀')));
+    }
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const Key('frameStep-上一幀')));
+    }
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(engine.frameSteps, [true, true, true, true, true, false, false]);
+    // Arrow keys step frames in the mode (Windows), not seek.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(engine.frameSteps.sublist(7), [true, false]);
+    expect(engine.seeks, isEmpty, reason: 'frame step never seeks');
+    // Tap elsewhere exits, control bar returns.
+    await tester.tapAt(const Offset(195, 300));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('frameStepArrows')), findsNothing);
+    expect(find.byKey(const Key('bottomBar')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('arrow keys seek by configured seconds', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'seekStepSeconds': 25.0});
+    final settings = await SettingsStore.load();
+    final engine = _SeekEngine();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: engine,
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    // Snapshot position stays 0 in the fake, so both seeks are
+    // relative to 0: +25 then clamped back to 0.
+    expect(engine.seeks, [const Duration(seconds: 25), Duration.zero]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
   // Renderer name is not a permanent player chip (2026-12-23);

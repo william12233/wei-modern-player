@@ -379,8 +379,13 @@ class LibmpvEngine extends PlayerEngine {
     final platform = player.platform;
     if (platform is! NativePlayer) return false;
     try {
-      // mpv frame-step pauses automatically; frame-back-step needs
-      // the demuxer back-cache (sized in perf_tuning tiers).
+      // True one-frame step, never a seek: pause first so rapid
+      // taps cannot drift with playback between commands, then
+      // mpv's frame-step / frame-back-step moves exactly one
+      // frame (back-step uses the demuxer back-cache sized in
+      // perf_tuning tiers; it seeks internally to a keyframe and
+      // decodes forward to the exact previous frame).
+      await player.pause();
       await platform
           .command([forward ? 'frame-step' : 'frame-back-step']).timeout(
               const Duration(seconds: 2));

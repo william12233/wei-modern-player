@@ -288,6 +288,27 @@ String seekDeltaLabel(Duration delta) {
   return h > 0 ? '$sign$h:$m:$sec' : '$sign${a.inMinutes}:$sec';
 }
 
+/// What a double tap on the video does (2026-12-23 spec):
+/// Windows anywhere = play/pause; phone centre = play/pause,
+/// sides = seek by the configured step. While zoomed a centre
+/// double tap still resets zoom first (earlier approved rule).
+enum DoubleTapAction { playPause, seekBack, seekForward, resetZoom }
+
+DoubleTapAction doubleTapAction({
+  required bool isWindows,
+  required double dx,
+  required double width,
+  required bool zoomed,
+}) {
+  if (zoomed && (isWindows || (dx >= width * 0.4 && dx <= width * 0.6))) {
+    return DoubleTapAction.resetZoom;
+  }
+  if (isWindows) return DoubleTapAction.playPause;
+  if (dx < width * 0.4) return DoubleTapAction.seekBack;
+  if (dx > width * 0.6) return DoubleTapAction.seekForward;
+  return DoubleTapAction.playPause;
+}
+
 /// Orientation lock for the player: fullscreen landscape video
 /// rotates; everything else is free. Pure so the decision is
 /// test-locked.
@@ -341,6 +362,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final ValueNotifier<PlayerStats> _stats = ValueNotifier(const PlayerStats());
   bool _rendererFallbackNoted = false;
   bool _frameStepping = false;
+
+  /// Frame-step mode: whole control bar hidden, only two small
+  /// translucent arrows (plus screenshot between them when that
+  /// display item is on). Tap elsewhere / back / Esc exits.
+  bool _frameStepMode = false;
+
+  /// Serialises frame steps: rapid taps each move exactly one
+  /// frame, in order, none coalesced or skipped.
+  Future<void> _frameStepQueue = Future<void>.value();
+
+  Duration get _seekStep => Duration(
+      seconds:
+          widget.settings.doubleOf('seekStepSeconds', 10).round().clamp(1, 60));
   DateTime? _lastStatsAt;
   double? _volumeWidgetValue;
   Widget? _volumeWidget;
@@ -875,7 +909,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// [DroppedFrameTracker]).
   Future<void> _seekTo(Duration position) {
     _dropTracker.markSeek(DateTime.now());
-    return _engine.seek(position);
+    var target = position.isNegative ? Duration.zero : position;
+    final dur = _snap.duration;
+    if (dur > Duration.zero && target > dur) target = dur;
+    return _engine.seek(target);
   }
 
   /// Real decoder + dropped-frame numbers from mpv; hidden when unknown.
@@ -1034,6 +1071,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _wake() {
+    if (_frameStepMode) return; // arrows only; bars stay hidden
     if (!_overlayVisible) {
       setState(() => _overlayVisible = true);
       if (!_native) _refreshStats();
@@ -1164,12 +1202,30 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    if (_frameStepMode) {
+      // Arrows step one frame; Esc/space leave the mode.
+      if (key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.comma) {
+        _frameStep(false);
+      } else if (key == LogicalKeyboardKey.arrowRight ||
+          key == LogicalKeyboardKey.period) {
+        _frameStep(true);
+      } else if (key == LogicalKeyboardKey.escape) {
+        _exitFrameStepMode();
+      } else if (key == LogicalKeyboardKey.space) {
+        _exitFrameStepMode();
+        _engine.playOrPause();
+      } else {
+        return KeyEventResult.ignored;
+      }
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.space) {
       _engine.playOrPause();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
-      _seekTo(_snap.position - const Duration(seconds: 10));
+      _seekTo(_snap.position - _seekStep);
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      _seekTo(_snap.position + const Duration(seconds: 10));
+      _seekTo(_snap.position + _seekStep);
     } else if (key == LogicalKeyboardKey.arrowUp) {
       _setVolumeUnified(_displayVolume + 5);
     } else if (key == LogicalKeyboardKey.arrowDown) {
@@ -1186,8 +1242,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } else if (key == LogicalKeyboardKey.keyQ && !_native) {
       _showDecoderPanel();
     } else if (key == LogicalKeyboardKey.comma && !_native) {
+      _enterFrameStepMode();
       _frameStep(false);
     } else if (key == LogicalKeyboardKey.period && !_native) {
+      _enterFrameStepMode();
       _frameStep(true);
     } else if (key == LogicalKeyboardKey.keyS && !_native) {
       _screenshot();
@@ -1273,9 +1331,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return PopScope(
       // Player-only mode: system back exits to the source app
       // instead of landing in the library.
-      canPop: widget.onExit == null,
+      canPop: widget.onExit == null && !_frameStepMode,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _exitPlayer();
+        if (didPop) return;
+        if (_frameStepMode) {
+          _exitFrameStepMode();
+        } else {
+          _exitPlayer();
+        }
       },
       child: DropTarget(
         enable: Platform.isWindows,
@@ -1376,36 +1439,46 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 onHover: (_) => _wake(),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _locked
-                      ? () => setState(() => _gestureHint = '已鎖定，點鎖頭解鎖')
-                      : s.boolOf('gTap', true)
-                          ? () {
-                              if (_seekSuppressed) return;
-                              _toggleOverlay();
-                            }
-                          : null,
+                  onTap: _frameStepMode
+                      ? _exitFrameStepMode
+                      : _locked
+                          ? () => setState(() => _gestureHint = '已鎖定，點鎖頭解鎖')
+                          : s.boolOf('gTap', true)
+                              ? () {
+                                  if (_seekSuppressed) return;
+                                  _toggleOverlay();
+                                }
+                              : null,
                   onSecondaryTapDown: Platform.isWindows
                       ? (d) => _showContextMenu(d.globalPosition)
                       : null,
-                  onDoubleTapDown: s.boolOf('gDouble', true)
-                      ? (d) {
-                          if (_locked || _pinching || _seekPointerId != null) {
-                            return;
-                          }
-                          final pos = _snap.position;
-                          if (d.localPosition.dx < width * 0.4) {
-                            _seekTo(pos - const Duration(seconds: 10));
-                          } else if (d.localPosition.dx > width * 0.6) {
-                            _seekTo(pos + const Duration(seconds: 10));
-                          } else {
-                            // Centre: reset zoom to 1 if zoomed,
-                            // otherwise nothing (no fixed fill
-                            // jump); sides keep +-10s seek.
-                            _resetZoom();
-                          }
-                          _wake();
-                        }
-                      : null,
+                  onDoubleTapDown: _frameStepMode
+                      ? null
+                      : s.boolOf('gDouble', true)
+                          ? (d) {
+                              if (_locked ||
+                                  _pinching ||
+                                  _seekPointerId != null) {
+                                return;
+                              }
+                              switch (doubleTapAction(
+                                isWindows: Platform.isWindows,
+                                dx: d.localPosition.dx,
+                                width: width,
+                                zoomed: _zoomScale != 1,
+                              )) {
+                                case DoubleTapAction.playPause:
+                                  _engine.playOrPause();
+                                case DoubleTapAction.seekBack:
+                                  _seekTo(_snap.position - _seekStep);
+                                case DoubleTapAction.seekForward:
+                                  _seekTo(_snap.position + _seekStep);
+                                case DoubleTapAction.resetZoom:
+                                  _resetZoom();
+                              }
+                              _wake();
+                            }
+                          : null,
                   onHorizontalDragStart:
                       Platform.isAndroid && s.boolOf('gSeek', true)
                           ? (d) {
@@ -1610,7 +1683,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           ),
                         ),
                       _scrubCenter(),
-                      if (!_locked) ...[
+                      if (_frameStepMode)
+                        _frameStepArrows()
+                      else if (!_locked) ...[
                         _topBar(),
                         _bottomBar(narrow),
                         _infoOverlay(narrow),
@@ -2017,12 +2092,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             label: '音軌', onTap: () => _showTrackMenu(subtitle: false)),
       if (_show(PlayerDisplayItem.queue) && _hasQueue)
         _bareIcon(Icons.playlist_play, label: '播放佇列', onTap: _showQueueMenu),
-      if (_show(PlayerDisplayItem.frameStep) && !_native) ...[
-        _bareIcon(Icons.skip_previous_outlined,
-            label: '上一幀', onTap: () => _frameStep(false)),
-        _bareIcon(Icons.skip_next_outlined,
-            label: '下一幀', onTap: () => _frameStep(true)),
-      ],
+      if (_show(PlayerDisplayItem.frameStep) && !_native)
+        _bareIcon(Icons.slow_motion_video,
+            label: '逐幀模式', onTap: _enterFrameStepMode),
       if (_show(PlayerDisplayItem.abLoop) && !_native)
         _bareIcon(Icons.repeat, label: 'A-B 循環', onTap: _toggleAbLoop),
       if (_show(PlayerDisplayItem.screenshot) && !_native)
@@ -2073,16 +2145,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }),
     ];
     final functions = <Widget>[
-      if (_show(PlayerDisplayItem.skip10)) ...[
-        _bareIcon(Icons.replay_10, label: '快退 10 秒', onTap: () {
-          _seekTo(_snap.position - const Duration(seconds: 10));
-          _wake();
-        }),
-        _bareIcon(Icons.forward_10, label: '快進 10 秒', onTap: () {
-          _seekTo(_snap.position + const Duration(seconds: 10));
-          _wake();
-        }),
-      ],
       ..._extraTools(),
       if (_show(PlayerDisplayItem.speed)) _speedButton(),
       if (_show(PlayerDisplayItem.subtitle) && !_native)
@@ -2151,12 +2213,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            _bareIcon(
-                                _fullscreen
-                                    ? Icons.fullscreen_exit
-                                    : Icons.fullscreen,
-                                label: _fullscreen ? '離開全螢幕' : '全螢幕',
-                                onTap: _toggleFullscreen),
                             Semantics(
                               button: true,
                               label: _barExpanded ? '收起功能' : '展開功能',
@@ -2181,6 +2237,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 ),
                               ),
                             ),
+                            _bareIcon(
+                                _fullscreen
+                                    ? Icons.fullscreen_exit
+                                    : Icons.fullscreen,
+                                label: _fullscreen ? '離開全螢幕' : '全螢幕',
+                                onTap: _toggleFullscreen),
                           ],
                         ),
                       ),
@@ -2449,24 +2511,90 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   // Popover menus are bottom sheets constrained to the player area;
   // they never overflow the player bounds.
-  /// One frame forward/back (mpv frame-step). Pauses playback;
-  /// libmpv only — the native engine cannot step frame-accurately
-  /// and the control is hidden there instead of faking it.
-  Future<void> _frameStep(bool forward) async {
-    // Suppress the buffering spinner before mpv pauses itself
-    // for the step (core-idle would read as buffering).
+  /// One frame forward/back: exactly one frame per tap, never a
+  /// seek. Taps are serialised through [_frameStepQueue] so rapid
+  /// clicking steps frame by frame in order — concurrent mpv
+  /// commands could coalesce and skip. Pauses playback; libmpv
+  /// only — the native engine cannot step frame-accurately and
+  /// the control is hidden there instead of faking it.
+  void _frameStep(bool forward) {
     _frameStepping = true;
-    final ok = await _engine.frameStep(forward: forward);
-    if (!ok) _frameStepping = false;
-    if (!mounted) return;
-    setState(
-        () => _gestureHint = ok ? (forward ? '下一幀' : '上一幀') : '逐幀失敗（此格式不支援）');
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (mounted && (_gestureHint == '下一幀' || _gestureHint == '上一幀')) {
-        setState(() => _gestureHint = null);
+    _frameStepQueue = _frameStepQueue.then((_) async {
+      final ok = await _engine.frameStep(forward: forward);
+      if (!ok) _frameStepping = false;
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _gestureHint = '逐幀失敗（此格式不支援）');
+        Future.delayed(const Duration(milliseconds: 900), () {
+          if (mounted && _gestureHint == '逐幀失敗（此格式不支援）') {
+            setState(() => _gestureHint = null);
+          }
+        });
       }
     });
+  }
+
+  void _enterFrameStepMode() {
+    _hideTimer?.cancel();
+    setState(() {
+      _frameStepMode = true;
+      _overlayVisible = false;
+      _gestureHint = null;
+    });
+    _engine.pause();
+  }
+
+  void _exitFrameStepMode() {
+    if (!_frameStepMode) return;
+    setState(() => _frameStepMode = false);
     _wake();
+  }
+
+  /// Frame-step mode chrome: two small translucent arrows at the
+  /// bottom centre, screenshot between them when that display
+  /// item is enabled. Everything else (seek bar, top bar, info)
+  /// is hidden; tapping anywhere else exits the mode.
+  Widget _frameStepArrows() {
+    Widget arrow(IconData icon, String label, VoidCallback onTap) => Semantics(
+          button: true,
+          label: label,
+          child: InkWell(
+            key: Key('frameStep-$label'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: Container(
+              width: 44,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.25), width: 0.7),
+              ),
+              child: Icon(icon,
+                  size: 20, color: Colors.white.withValues(alpha: 0.85)),
+            ),
+          ),
+        );
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 18 + MediaQuery.viewPaddingOf(context).bottom,
+      child: Row(
+        key: const Key('frameStepArrows'),
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          arrow(Icons.chevron_left, '上一幀', () => _frameStep(false)),
+          if (_show(PlayerDisplayItem.screenshot) && !_native) ...[
+            const SizedBox(width: 10),
+            arrow(Icons.photo_camera_outlined, '截圖', _screenshot),
+          ],
+          const SizedBox(width: 10),
+          arrow(Icons.chevron_right, '下一幀', () => _frameStep(true)),
+        ],
+      ),
+    );
   }
 
   Future<void> _screenshot() async {
@@ -2594,8 +2722,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       case 'decoder':
         _showDecoderPanel();
       case 'framePrev':
+        _enterFrameStepMode();
         _frameStep(false);
       case 'frameNext':
+        _enterFrameStepMode();
         _frameStep(true);
       case 'screenshot':
         _screenshot();

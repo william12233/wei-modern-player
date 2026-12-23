@@ -82,7 +82,6 @@ enum PlayerDisplayItem {
   time('時間顯示', true),
   info('掉幀 / 速度資訊', true),
   volume('音量控制', true),
-  skip10('快退 / 快進 10 秒', true),
   lock('鎖定', false),
   screenshot('截圖', false),
   audio('音軌', false),
