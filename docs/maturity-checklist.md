@@ -8,15 +8,13 @@
       遺失 = 永遠不能覆蓋更新）
 - [x] 更新下載 SHA-256 驗證（release 附 `SHA256SUMS.txt`，
       應用驗 hash 才安裝，缺校驗檔拒絕安裝）
-- [ ] Windows 程式碼簽章（CI 已就緒：簽 app exe + setup exe；
-      缺付費憑證，見 `docs/signing-and-licenses.md`）
 - [x] 授權合規（`LICENSE` GPLv3、關於頁授權清單、原始碼取得方式、
       README 授權段落）
 
 ## 高：穩定性靠使用者當測試員
 
-- [ ] 真機/整合測試（目前全是 unit/widget；至少一支 Android
-      「開影片→播→返回→再開」整合測試，Windows 更新流程驗收清單固定化）
+- [ ] 真機/整合測試（擱置，2026-12-23 使用者決定先不用；
+      目前全是 unit/widget，之後再議）
 - [ ] 未驗證路徑清完（原生引擎兩平台、gpu-next 縮放跟手、
       Windows 獨顯選擇、背景播放通知）
 - [ ] 錯誤靜默吞掉（空 `catch (_)` 遍布，至少寫 crash log；
