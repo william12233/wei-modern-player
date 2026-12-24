@@ -106,14 +106,21 @@ extension _LibraryScan on _LibraryPageState {
           // Stay in the open folder across rescans (e.g. after deleting
           // a file); only leave when it truly has no media left or is
           // gone, never swap in another folder's list.
-          if (_openFolder != null &&
-              !entries
-                  .any((e) => sameFolderPath(e.dir.path, _openFolder!.path))) {
+          // Windows folder entries are roots aggregating subfolders,
+          // so a root with no direct media is not itself in
+          // [entries]; check the display entries too or a
+          // pull-refresh inside that root would jump back out.
+          final display = Platform.isWindows
+              ? aggregateFoldersByRoot(entries, _scanRoots)
+              : entries;
+          bool folderAlive(Directory? dir) =>
+              dir != null &&
+              (entries.any((e) => sameFolderPath(e.dir.path, dir.path)) ||
+                  display.any((e) => sameFolderPath(e.dir.path, dir.path)));
+          if (_openFolder != null && !folderAlive(_openFolder)) {
             _openFolder = null;
           }
-          if (_forwardFolder != null &&
-              !entries.any(
-                  (e) => sameFolderPath(e.dir.path, _forwardFolder!.path))) {
+          if (_forwardFolder != null && !folderAlive(_forwardFolder)) {
             _forwardFolder = null;
           }
           // Tree: stay at the current level across rescans; only

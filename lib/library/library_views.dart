@@ -3,30 +3,33 @@ part of 'library_page.dart';
 extension _LibraryViews on _LibraryPageState {
   Widget _folderList() {
     if (_folders.isEmpty) {
-      return ListView(children: [
-        SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.6,
-          child: Center(
-              child: _scanning
-                  ? const CircularProgressIndicator()
-                  : _scanError != null
-                      ? Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(_scanError!,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 13)),
-                              const SizedBox(height: 12),
-                              FilledButton(
-                                  onPressed: _scan, child: Text(tr('重新掃描'))),
-                            ],
-                          ),
-                        )
-                      : Text(tr('尚未找到影片'))),
-        ),
-      ]);
+      return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.6,
+              child: Center(
+                  child: _scanning
+                      ? const CircularProgressIndicator()
+                      : _scanError != null
+                          ? Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(_scanError!,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 13)),
+                                  const SizedBox(height: 12),
+                                  FilledButton(
+                                      onPressed: _scan,
+                                      child: Text(tr('重新掃描'))),
+                                ],
+                              ),
+                            )
+                          : Text(tr('尚未找到影片'))),
+            ),
+          ]);
     }
     final display = _displayFolders;
     final shownAll = _query.isEmpty
@@ -36,7 +39,15 @@ extension _LibraryViews on _LibraryPageState {
                 _matches(f.name) || f.videos.any((v) => _matches(v.path)))
             .toList();
     if (shownAll.isEmpty) {
-      return Center(child: Text(tr('找不到符合的影片')));
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.6,
+            child: Center(child: Text(tr('找不到符合的影片'))),
+          ),
+        ],
+      );
     }
     final shown = shownAll
         .take(_batched(shownAll.length, 'folders:$_query:$_layout'))
@@ -58,6 +69,7 @@ extension _LibraryViews on _LibraryPageState {
         );
     if (_layout == 'grid') {
       return GridView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
         controller: _scroll,
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -122,6 +134,7 @@ extension _LibraryViews on _LibraryPageState {
       );
     }
     return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       itemCount: shown.length,
@@ -214,12 +227,14 @@ extension _LibraryViews on _LibraryPageState {
           ]
       ..sort(_compareVideos);
     if (children.isEmpty && own.isEmpty) {
-      return ListView(children: [
-        SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.6,
-          child: Center(child: Text(tr('尚未找到影片'))),
-        ),
-      ]);
+      return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.6,
+              child: Center(child: Text(tr('尚未找到影片'))),
+            ),
+          ]);
     }
     final watched = widget.settings.recentFiles.toSet();
     final showThumb = _field('fieldThumb', true);
@@ -324,6 +339,7 @@ extension _LibraryViews on _LibraryPageState {
     if (_layout == 'grid') {
       final items = treeShown;
       return GridView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
         controller: _scroll,
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -369,6 +385,7 @@ extension _LibraryViews on _LibraryPageState {
       );
     }
     return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       itemCount: treeShown,
@@ -383,15 +400,17 @@ extension _LibraryViews on _LibraryPageState {
     final videos = source.where((v) => _matches(v.path)).toList()
       ..sort(_compareVideos);
     if (videos.isEmpty) {
-      return ListView(children: [
-        SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.6,
-          child: Center(
-              child: _scanning
-                  ? const CircularProgressIndicator()
-                  : Text(tr('找不到符合的影片'))),
-        ),
-      ]);
+      return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.6,
+              child: Center(
+                  child: _scanning
+                      ? const CircularProgressIndicator()
+                      : Text(tr('找不到符合的影片'))),
+            ),
+          ]);
     }
     final queue = [for (final v in videos) v.path];
     final shownVideos = videos
@@ -400,6 +419,7 @@ extension _LibraryViews on _LibraryPageState {
         .toList();
     if (_layout == 'grid') {
       return GridView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
         controller: _scroll,
         padding: const EdgeInsets.all(12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -413,6 +433,7 @@ extension _LibraryViews on _LibraryPageState {
       );
     }
     return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       itemCount: shownVideos.length,

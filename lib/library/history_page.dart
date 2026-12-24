@@ -75,44 +75,48 @@ class HistoryPage extends StatelessWidget {
               settingsButton(context, settings),
             ],
           ),
-          body: contentCap(ListView(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            children: [
-              if (continuing.isNotEmpty) ...[
-                SectionTitle(tr('繼續觀看')),
-                for (final p in continuing)
-                  _historyTile(context, p,
-                      subtitle: trf('看到 {0}:{1}', [
-                        (resume[p]! ~/ 60),
-                        (resume[p]! % 60).toString().padLeft(2, '0')
-                      ]),
-                      progress: (settings.resumeDurations[p] ?? 0) > 0
-                          ? resume[p]! / settings.resumeDurations[p]!
-                          : null),
-                const SizedBox(height: 10),
+          body: contentCap(RefreshIndicator(
+            onRefresh: settings.reload,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              children: [
+                if (continuing.isNotEmpty) ...[
+                  SectionTitle(tr('繼續觀看')),
+                  for (final p in continuing)
+                    _historyTile(context, p,
+                        subtitle: trf('看到 {0}:{1}', [
+                          (resume[p]! ~/ 60),
+                          (resume[p]! % 60).toString().padLeft(2, '0')
+                        ]),
+                        progress: (settings.resumeDurations[p] ?? 0) > 0
+                            ? resume[p]! / settings.resumeDurations[p]!
+                            : null),
+                  const SizedBox(height: 10),
+                ],
+                if (rest.isNotEmpty) SectionTitle(tr('最近播放')),
+                if (recent.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 48, 12, 12),
+                    child: Column(children: [
+                      Icon(Icons.history,
+                          size: 36,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant
+                              .withValues(alpha: 0.5)),
+                      const SizedBox(height: 12),
+                      Text(tr('尚無紀錄'),
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
+                    ]),
+                  ),
+                for (final p in rest) _historyTile(context, p),
               ],
-              if (rest.isNotEmpty) SectionTitle(tr('最近播放')),
-              if (recent.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 48, 12, 12),
-                  child: Column(children: [
-                    Icon(Icons.history,
-                        size: 36,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurfaceVariant
-                            .withValues(alpha: 0.5)),
-                    const SizedBox(height: 12),
-                    Text(tr('尚無紀錄'),
-                        style: TextStyle(
-                            fontSize: 13,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant)),
-                  ]),
-                ),
-              for (final p in rest) _historyTile(context, p),
-            ],
+            ),
           )),
         );
       },

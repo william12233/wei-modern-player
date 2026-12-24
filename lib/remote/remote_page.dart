@@ -98,6 +98,32 @@ class _RemotePageState extends State<RemotePage> {
     setState(() => _servers = store.servers);
   }
 
+  /// Pull-to-refresh at every level: server list reloads the
+  /// store; a folder reloads that folder's listing.
+  Future<void> _pullRefreshServers() async {
+    final store = widget.storeOverride ?? await WebDavStore.load();
+    if (!mounted) return;
+    setState(() {
+      _store = store;
+      _servers = store.servers;
+    });
+  }
+
+  Widget _pullable(Future<void> Function() onRefresh, Widget child) =>
+      RefreshIndicator(onRefresh: onRefresh, child: child);
+
+  /// Non-list states (loading / error / empty) still need a
+  /// scrollable surface or pull-to-refresh cannot trigger.
+  Widget _scrollableCenter(Widget child) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.6,
+            child: Center(child: child),
+          ),
+        ],
+      );
+
   bool _navBack() {
     if (!mounted || _server == null) return false;
     if (_path.length > 1) {
@@ -278,11 +304,13 @@ class _RemotePageState extends State<RemotePage> {
 
   Widget _serverListBody() {
     if (_store == null) {
-      return const Center(child: CircularProgressIndicator());
+      return _pullable(_pullRefreshServers,
+          _scrollableCenter(const CircularProgressIndicator()));
     }
     if (_servers.isEmpty) {
-      return Center(
-        child: Padding(
+      return _pullable(
+        _pullRefreshServers,
+        _scrollableCenter(Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -307,44 +335,51 @@ class _RemotePageState extends State<RemotePage> {
               ),
             ],
           ),
-        ),
+        )),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        for (final server in _servers)
-          Card(
-            key: Key('webdavServer:${server.id}'),
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-              minVerticalPadding: 0,
-              leading: const Icon(Icons.cloud_outlined, size: 22),
-              title: Text(server.name, style: const TextStyle(fontSize: 13.5)),
-              subtitle: Text(
-                server.username.isEmpty
-                    ? server.url
-                    : '${server.username} · ${server.url}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11.5),
+    return _pullable(
+      _pullRefreshServers,
+      ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(12),
+        children: [
+          for (final server in _servers)
+            Card(
+              key: Key('webdavServer:${server.id}'),
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                minVerticalPadding: 0,
+                leading: const Icon(Icons.cloud_outlined, size: 22),
+                title:
+                    Text(server.name, style: const TextStyle(fontSize: 13.5)),
+                subtitle: Text(
+                  server.username.isEmpty
+                      ? server.url
+                      : '${server.username} · ${server.url}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: () => _openServer(server),
               ),
-              trailing: const Icon(Icons.chevron_right, size: 18),
-              onTap: () => _openServer(server),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _browserBody() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return _pullable(() => _list(_path.last.url),
+          _scrollableCenter(const CircularProgressIndicator()));
     }
     if (_error != null) {
-      return Center(
-        child: Padding(
+      return _pullable(
+        () => _list(_path.last.url),
+        _scrollableCenter(Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -359,7 +394,7 @@ class _RemotePageState extends State<RemotePage> {
               ),
             ],
           ),
-        ),
+        )),
       );
     }
     final visible = [
@@ -367,9 +402,10 @@ class _RemotePageState extends State<RemotePage> {
         if (e.isDirectory || e.isMedia) e,
     ];
     if (visible.isEmpty) {
-      return Center(
-        child:
-            Text(tr('這個資料夾沒有可播放的影片'), style: const TextStyle(fontSize: 13.5)),
+      return _pullable(
+        () => _list(_path.last.url),
+        _scrollableCenter(
+            Text(tr('這個資料夾沒有可播放的影片'), style: const TextStyle(fontSize: 13.5))),
       );
     }
     final key = _path.last.url;
@@ -384,6 +420,7 @@ class _RemotePageState extends State<RemotePage> {
     return RefreshIndicator(
       onRefresh: () => _list(_path.last.url),
       child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
         controller: _scroll,
         padding: const EdgeInsets.all(12),
         // Small cache extent: thumbnails are only generated for

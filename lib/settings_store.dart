@@ -113,6 +113,13 @@ class SettingsStore extends ChangeNotifier {
 
   final SharedPreferences _prefs;
 
+  /// Re-read persisted values (records pull-to-refresh) and
+  /// rebuild listeners.
+  Future<void> reload() async {
+    await _prefs.reload();
+    notifyListeners();
+  }
+
   /// Corrupt or legacy stored values must never crash startup.
   static T _enumByName<T extends Enum>(
       List<T> values, String? name, T fallback) {
