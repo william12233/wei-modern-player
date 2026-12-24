@@ -19,7 +19,6 @@ main.dart                入口 + MaterialApp + re-export（只接線，不放�
    settings_store, settings_backup, l10n, crash_log,
    open_request, open_coordinator, path_diagnostics,
    perf_tuning, playback_error, video_zoom, file_delete,
-   legacy_cleanup,
    update_service
 ```
 
