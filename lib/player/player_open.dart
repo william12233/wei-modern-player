@@ -10,7 +10,14 @@ extension _PlayerOpen on _PlayerPageState {
     await _refreshStats();
   }
 
-  Future<void> _openAt(int index, {required bool resume}) async {
+  /// Open item [index]. [startAt] (auto-reconnect) resumes at an
+  /// exact position instead of the saved resume point.
+  /// [isReconnect] marks the single automatic retry: it must not
+  /// reset the reconnect guard, or failures would loop forever.
+  Future<void> _openAt(int index,
+      {required bool resume,
+      Duration? startAt,
+      bool isReconnect = false}) async {
     _index = index.clamp(0, _items.length - 1);
     _zoomScale = 1;
     _zoomOffset = Offset.zero;
@@ -18,6 +25,9 @@ extension _PlayerOpen on _PlayerPageState {
     _pointers.clear();
     _panLast = null;
     _copyFallbackTried = false;
+    if (!isReconnect) _reconnectGuard.reset();
+    _lastAdvanceAt = DateTime.now();
+    _lastAdvancePos = startAt ?? Duration.zero;
     _lastSavedSecond = -1;
     if (mounted) _refresh(() => _error = null);
     _watchdogTimer?.cancel();
@@ -31,7 +41,12 @@ extension _PlayerOpen on _PlayerPageState {
         isAudio: _current.isAudio,
         hasVideoParams: _videoLabel != null,
       );
-      if (message != null) _refresh(() => _error = message);
+      if (message == null) return;
+      // Remote stream never started and is not even buffering:
+      // the resolved URL was likely already dead. Re-resolve
+      // once; a still-buffering (slow) start is left alone.
+      if (!_snap.buffering && _tryReconnectRemote(at: startAt)) return;
+      _refresh(() => _error = message);
     });
     _dropTracker.markSeek(DateTime.now());
     final engineLabel = _engine.kind == PlaybackEngine.native
@@ -58,6 +73,14 @@ extension _PlayerOpen on _PlayerPageState {
               engineLabel: engineLabel,
               ok: false,
               error: CrashLog.scrubPaths('$e')));
+      // Remote open failed: one automatic re-resolve + resume
+      // before the error is shown (the reconnect re-runs the
+      // redirect resolution at the top of this method).
+      if (!isReconnect &&
+          reconnectWorthTrying(e, source: _current.source) &&
+          _tryReconnectRemote(at: startAt)) {
+        return;
+      }
       CrashLog.record('playback-open', e);
       if (mounted) {
         _refresh(
@@ -85,7 +108,14 @@ extension _PlayerOpen on _PlayerPageState {
     widget.settings.addRecent(_resumeKey);
     _updateMediaSession();
     await _engine.setRate(_rate);
-    if (resume) {
+    if (startAt != null && startAt > Duration.zero) {
+      // Auto-reconnect: back to exactly where the stream died,
+      // regardless of the remember-position setting.
+      await _seekTo(startAt);
+      _lastSavedSecond = startAt.inSeconds;
+      _lastAdvancePos = startAt;
+      _lastAdvanceAt = DateTime.now();
+    } else if (resume) {
       final target = resumeTarget(
         // History off also means saved positions are not used,
         // not just not written.
@@ -100,6 +130,43 @@ extension _PlayerOpen on _PlayerPageState {
       }
     }
     _wake();
+  }
+
+  /// One automatic reconnect for a failed/stalled/cut remote
+  /// stream: re-open the same item, which re-resolves the
+  /// redirect from the original WebDAV URL (fresh signed URL)
+  /// and resumes at [at] (default: current position, or the
+  /// saved resume point when playback never started). Returns
+  /// false when not remote or the episode's single attempt is
+  /// already spent — the caller then shows the real error.
+  bool _tryReconnectRemote({Duration? at}) {
+    if (!mounted || !isRemoteStream(_current.source, _current.httpHeaders)) {
+      return false;
+    }
+    var position = at ?? _snap.position;
+    if (position <= Duration.zero) {
+      final saved = widget.settings.resumePositions[_resumeKey] ?? 0;
+      if (saved > 0) position = Duration(seconds: saved);
+    }
+    if (!_reconnectGuard.tryBegin(position)) return false;
+    final hint = tr('連線中斷，重新連線中…');
+    _refresh(() {
+      _error = null;
+      _gestureHint = hint;
+    });
+    _lastAdvanceAt = DateTime.now();
+    unawaited(() async {
+      try {
+        await _openAt(_index,
+            resume: false, startAt: position, isReconnect: true);
+      } finally {
+        _reconnectGuard.endAttempt();
+        if (mounted && _gestureHint == hint) {
+          _refresh(() => _gestureHint = null);
+        }
+      }
+    }());
+    return true;
   }
 
   /// Every user seek goes through here so the dropped-frame

@@ -36,7 +36,9 @@ class CrashLog {
                 r"']+"),
             '<path>')
         .replaceAll(RegExp(r'content://\S+'), '<content-uri>')
-        .replaceAll(RegExp(r'fd://\S+'), '<fd>');
+        .replaceAll(RegExp(r'fd://\S+'), '<fd>')
+        // Remote URLs carry file names and signed-URL tokens.
+        .replaceAll(RegExp(r'https?://\S+'), '<url>');
   }
 
   static String formatEntry(String kind, Object error, [StackTrace? stack]) {
@@ -70,7 +72,8 @@ class CrashLog {
         file.writeAsStringSync(trimToCap(file.readAsStringSync()), flush: true);
       }
     } catch (_) {
-      // Logging must never crash the app it is diagnosing.
+      // Logging must never crash the app it is diagnosing, and
+      // recording this failure would recurse into _append itself.
     }
   }
 
@@ -129,8 +132,11 @@ class CrashLog {
         _append(entry);
       }
       _pending.clear();
-    } catch (_) {
-      // No support directory: keep queueing in memory only.
+    } catch (e, st) {
+      // No support directory: keep queueing in memory only. The
+      // failure itself is queued too, so a diagnostics export
+      // shows why nothing was persisted.
+      recordCaught('crash-log-install', e, st);
     }
     breadcrumb('app start');
   }
@@ -140,8 +146,10 @@ class CrashLog {
     if (file == null) return _pending.join('\n');
     try {
       return await file.exists() ? await file.readAsString() : '';
-    } catch (_) {
-      return '';
+    } catch (e) {
+      // Not the same as an empty log: say so in the export
+      // instead of reporting "no records".
+      return formatEntry('read-failed', e);
     }
   }
 
@@ -149,7 +157,11 @@ class CrashLog {
     _pending.clear();
     try {
       await _file?.writeAsString('', flush: true);
-    } catch (_) {}
+    } catch (_) {
+      // Best effort: a failed clear leaves the old log in place,
+      // visible on the next read/export. Recording the failure
+      // would write a fresh entry into the log just cleared.
+    }
   }
 
   /// Full export text: diagnostics header supplied by the caller

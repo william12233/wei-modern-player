@@ -26,6 +26,7 @@ import '../open_request.dart';
 import '../path_diagnostics.dart';
 import '../perf_tuning.dart';
 import '../playback_error.dart';
+import '../remote/stream_reconnect.dart';
 import '../remote/webdav_client.dart' show resolveStreamUrl;
 import 'brightness_control.dart';
 import 'player_engine.dart';
@@ -178,6 +179,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   bool get _hasQueue => _items.length > 1;
   bool _copyFallbackTried = false;
+
+  /// Remote-stream auto-reconnect: one re-resolve + resume per
+  /// failure episode (signed URL expiry), never a loop. See
+  /// stream_reconnect.dart.
+  final RemoteReconnectGuard _reconnectGuard = RemoteReconnectGuard();
+
+  /// Last time the playback position advanced; feeds the
+  /// stream-stall check in the stats timer.
+  DateTime _lastAdvanceAt = DateTime.now();
+  Duration _lastAdvancePos = Duration.zero;
   bool _preparingCopy = false;
   double? _copyRatio;
   bool _resumeAfterTransient = false;
@@ -329,6 +340,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _retryViaCopy();
         return;
       }
+      // Remote stream failed (expired signed URL is the usual
+      // cause): re-resolve and resume once before showing an
+      // error. Errors from the old stream while that reconnect
+      // is opening are suppressed; its outcome decides.
+      if (_reconnectGuard.inFlight) return;
+      if (reconnectWorthTrying(e, source: _current.source) &&
+          _tryReconnectRemote()) {
+        return;
+      }
       CrashLog.record('playback', e);
       setState(() => _error = playbackErrorMessage(e, source: _current.source));
     }));
@@ -342,6 +362,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _armAutoPip(playing);
     }));
     _subs.add(_engine.positionStream.listen((pos) {
+      _reconnectGuard.noteProgress(pos);
+      if ((pos - _lastAdvancePos).abs() >= const Duration(seconds: 1)) {
+        _lastAdvancePos = pos;
+        _lastAdvanceAt = DateTime.now();
+      }
       if (!widget.settings.boolOf('rememberPos', true)) return;
       // Throttle: at most one write per 5 seconds of playback.
       if (pos.inSeconds - _lastSavedSecond >= 5) {
@@ -355,6 +380,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }));
     _subs.add(_engine.completedStream.listen((done) async {
       if (!done) return;
+      // A remote stream that "completes" far from the end was
+      // cut (expired signature), not finished: reconnect once
+      // instead of clearing the resume point and moving on.
+      if (!_reconnectGuard.inFlight &&
+          isPrematureCompletion(
+              position: _snap.position, duration: _snap.duration) &&
+          _tryReconnectRemote()) {
+        return;
+      }
       widget.settings.clearResume(_resumeKey);
       if (widget.settings.boolOf('autoNext', false) &&
           _index + 1 < _items.length) {
@@ -362,6 +396,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
     }));
     _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      // A long user pause must not read as a stall on resume.
+      if (!_snap.playing) _lastAdvanceAt = DateTime.now();
+      // Remote stream hung in buffering with no position advance
+      // (expired signature often stalls instead of erroring):
+      // one reconnect, same guard as the error path.
+      if (!_reconnectGuard.inFlight &&
+          isStreamStalled(
+            playing: _snap.playing,
+            buffering: _snap.buffering,
+            position: _snap.position,
+            duration: _snap.duration,
+            sinceAdvance: DateTime.now().difference(_lastAdvanceAt),
+          )) {
+        _tryReconnectRemote();
+      }
       // Stats only feed overlay chips: don't poll mpv properties
       // while the overlay is hidden. _wake refreshes on show.
       if (!_native && _overlayVisible) _refreshStats();

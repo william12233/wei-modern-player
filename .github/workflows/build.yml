@@ -120,7 +120,7 @@ jobs:
           channel: stable
           flutter-version: 3.50.3
           cache: true
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: UI self-check fonts (best effort)
         continue-on-error: true
         run: |
@@ -172,6 +172,9 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/app/wmp-release.jks
           printf 'storeFile=wmp-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+      # Lockfile is authoritative: fail rather than silently
+      # resolving newer dependency versions than pubspec.lock.
+      - run: flutter pub get --enforce-lockfile
       - name: Build APK (arm64-v8a only)
         run: >
           flutter build apk --release
@@ -200,6 +203,7 @@ jobs:
           cache: true
       - name: Verify platform config
         run: python tool/patch_platforms.py
+      - run: flutter pub get --enforce-lockfile
       - name: Build Windows
         run: >
           flutter build windows --release

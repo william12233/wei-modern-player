@@ -14,7 +14,7 @@ jobs:
         with:
           channel: stable
           flutter-version: 3.50.3
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: UI self-check fonts (best effort)
         continue-on-error: true
         run: |

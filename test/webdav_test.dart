@@ -248,6 +248,16 @@ void main() {
       expect(vault.values, isEmpty);
     });
 
+    test('corrupt stored list reads as empty, does not throw', () async {
+      SharedPreferences.setMockInitialValues({'webdavServers': 'not json {'});
+      final store = await WebDavStore.load(vault: _FakeVault());
+      expect(store.servers, isEmpty);
+      SharedPreferences.setMockInitialValues(
+          {'webdavServers': '{"not":"a list"}'});
+      final store2 = await WebDavStore.load(vault: _FakeVault());
+      expect(store2.servers, isEmpty);
+    });
+
     test('vault failure persists nothing', () async {
       final vault = _FakeVault()..fail = true;
       final store = await WebDavStore.load(vault: vault);

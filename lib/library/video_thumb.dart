@@ -1,6 +1,8 @@
 /// Video/folder thumbnails: cache, multi-timestamp attempts,
-/// black-frame rejection, Windows libmpv frame grab pool.
-/// Depends on crash log + l10n only; used by library/history/duplicate.
+/// black-frame rejection, libmpv frame grab pool (Windows local
+/// files and remote streams on both platforms; Android local
+/// files use the native retriever). Used by
+/// library/history/duplicate/remote.
 library;
 
 import 'dart:async';
@@ -16,6 +18,7 @@ import '../crash_log.dart';
 import '../l10n.dart';
 import '../open_coordinator.dart';
 import '../open_request.dart';
+import '../remote/webdav_client.dart' show resolveStreamUrl;
 
 /// Thumbnail attempt plan: 3s first (past logos), 1s for clips
 /// shorter than 3s, then later points when the frame is probably
@@ -110,10 +113,23 @@ class VideoThumb extends StatefulWidget {
       {super.key,
       required this.path,
       this.fallbackPaths = const [],
-      this.radius = 10});
+      this.radius = 10,
+      this.httpHeaders = const {},
+      this.cacheKey});
   final String path;
   final List<String> fallbackPaths;
   final double radius;
+
+  /// Remote stream (http/https [path]): auth headers for the
+  /// origin URL, in memory only. The redirect to a signed CDN
+  /// URL is resolved at grab time, not when the row is built,
+  /// so queued thumbnails never grab through an expired URL.
+  final Map<String, String> httpHeaders;
+
+  /// Stable cache identity for remote streams (hashed by the
+  /// caller; the signed URL must never become a filename).
+  /// Null for local files, whose key derives from path+stat.
+  final String? cacheKey;
 
   static int diagOk = 0;
   static int diagFailed = 0;
@@ -168,35 +184,46 @@ class _VideoThumbState extends State<VideoThumb> {
   late Future<String?> _future;
 
   Future<String?> _resolve() async {
-    for (final path in [widget.path, ...widget.fallbackPaths]) {
+    if (!isAudioSource(widget.path)) {
+      final result = await _thumbFor(
+        widget.cacheKey ?? widget.path,
+        widget.path,
+        httpHeaders: widget.httpHeaders,
+        cacheKey: widget.cacheKey,
+      );
+      if (result != null) return result;
+    }
+    for (final path in widget.fallbackPaths) {
       if (isAudioSource(path)) continue;
-      final result = await _thumbFor(path);
+      final result = await _thumbFor(path, path);
       if (result != null) return result;
     }
     return null;
   }
 
-  static Future<String?> _thumbFor(String path) {
-    final cached = _cache[path];
+  static Future<String?> _thumbFor(String key, String path,
+      {Map<String, String> httpHeaders = const {}, String? cacheKey}) {
+    final cached = _cache[key];
     if (cached != null) return Future.value(cached);
-    final retryAt = _retryAt[path];
+    final retryAt = _retryAt[key];
     if (retryAt != null && DateTime.now().isBefore(retryAt)) {
       return Future.value(null);
     }
-    final existing = _inFlight[path];
+    final existing = _inFlight[key];
     if (existing != null) return existing;
-    final future = _generate(path).then((result) {
-      _inFlight.remove(path);
-      if (result != null) _cache[path] = result;
+    final future = _generate(path, httpHeaders: httpHeaders, cacheKey: cacheKey)
+        .then((result) {
+      _inFlight.remove(key);
+      if (result != null) _cache[key] = result;
       return result;
     }, onError: (Object e) {
-      _inFlight.remove(path);
+      _inFlight.remove(key);
       VideoThumb.diagFailed++;
       VideoThumb.lastDiagnostic = trf('生成失敗：{0}', [e]);
-      _retryAt[path] = DateTime.now().add(const Duration(minutes: 3));
+      _retryAt[key] = DateTime.now().add(const Duration(minutes: 3));
       return null;
     });
-    _inFlight[path] = future;
+    _inFlight[key] = future;
     return future;
   }
 
@@ -210,19 +237,63 @@ class _VideoThumbState extends State<VideoThumb> {
   void didUpdateWidget(VideoThumb oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.path != widget.path ||
+        oldWidget.cacheKey != widget.cacheKey ||
         oldWidget.fallbackPaths.length != widget.fallbackPaths.length) {
       _future = _resolve();
     }
   }
 
-  static Future<String?> _generate(String path) async {
-    // Never compete with playback for decoder resources: queued
-    // thumbnails wait until the player closes (library-initiated
-    // playback shares this isolate, so the flag is accurate there).
+  /// Never compete with playback for decoder resources: queued
+  /// thumbnails wait until the player closes (library-initiated
+  /// playback shares this isolate, so the flag is accurate there).
+  /// Cache hits return before this, so already-generated previews
+  /// still show instantly.
+  static Future<void> _waitForPlayerIdle() async {
     while (PlayerActivity.isActive) {
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }
+  }
+
+  static Future<String?> _generate(String path,
+      {Map<String, String> httpHeaders = const {}, String? cacheKey}) async {
+    final retryKey = cacheKey ?? path;
     final dir = await getTemporaryDirectory();
+    final isRemote = path.startsWith('http://') || path.startsWith('https://');
+    if (isRemote) {
+      // Remote stream: libmpv frame grab on both platforms (the
+      // native retriever cannot take auth headers / redirects).
+      // Resolve the redirect now, inside the slot, so the signed
+      // URL is fresh even if this thumbnail queued for a while.
+      final fileKey =
+          cacheKey ?? path.hashCode.toUnsigned(32).toRadixString(16);
+      final dest = '${dir.path}/wmp_remote_thumb_v1_$fileKey.jpg';
+      final cached = File(dest);
+      if (cached.existsSync() && cached.lengthSync() > 0) return dest;
+      await _waitForPlayerIdle();
+      final slot = await _acquire();
+      try {
+        final resolved = await resolveStreamUrl(path, httpHeaders);
+        final grabbed = await _grabFrameWithLibmpv(resolved.url, dest, slot,
+            httpHeaders: resolved.headers, remote: true);
+        if (grabbed == null) {
+          VideoThumb.diagFailed++;
+          VideoThumb.lastDiagnostic = tr('生成失敗（libmpv 抓幀失敗）');
+          _retryAt[retryKey] = DateTime.now().add(const Duration(minutes: 3));
+          return null;
+        }
+        VideoThumb.diagOk++;
+        VideoThumb.lastDiagnostic = trf('成功 {0}KB（libmpv）', [grabbed ~/ 1024]);
+        _retryAt.remove(retryKey);
+        return dest;
+      } catch (e) {
+        VideoThumb.diagFailed++;
+        VideoThumb.lastDiagnostic = trf('生成失敗：{0}', [e]);
+        _retryAt[retryKey] = DateTime.now().add(const Duration(minutes: 3));
+        return null;
+      } finally {
+        _release(slot);
+      }
+    }
     // Key includes mtime+size so a replaced file gets a fresh thumb.
     final stat = await File(path).stat();
     final key =
@@ -231,6 +302,7 @@ class _VideoThumbState extends State<VideoThumb> {
     final dest = '${dir.path}/${prefix}_$key.jpg';
     final cached = File(dest);
     if (cached.existsSync() && cached.lengthSync() > 0) return dest;
+    await _waitForPlayerIdle();
     final slot = await _acquire();
     try {
       if (thumbUsesLibmpv(isWindows: Platform.isWindows)) {
@@ -326,15 +398,19 @@ class _VideoThumbState extends State<VideoThumb> {
     }
   }
 
-  /// Windows real-frame thumbnail via a throwaway libmpv player
-  /// (same proven pattern as the duplicate fingerprint scanner):
+  /// Real-frame thumbnail via a throwaway libmpv player (same
+  /// proven pattern as the duplicate fingerprint scanner):
   /// vo/ao null, copy-back hwdec so frames are in system memory,
   /// vf downscale to fit 640x360 keeping aspect, seek + screenshot.
-  /// Returns bytes written, or null. Never falls back to the Shell
-  /// icon. Playback is never touched; caller holds the thumb slot
-  /// and has already waited for the player to close.
-  static Future<int?> _grabFrameWithLibmpv(
-      String path, String dest, int slot) async {
+  /// Windows local files and remote streams (both platforms,
+  /// [remote] widens timeouts for network latency and enables
+  /// the seekable cache so multi-timestamp attempts do not
+  /// re-download). Returns bytes written, or null. Never falls
+  /// back to the Shell icon. Playback is never touched; caller
+  /// holds the thumb slot and has already waited for the player
+  /// to close.
+  static Future<int?> _grabFrameWithLibmpv(String path, String dest, int slot,
+      {Map<String, String> httpHeaders = const {}, bool remote = false}) async {
     Player? player;
     try {
       player = _thumbPlayers[slot];
@@ -366,11 +442,21 @@ class _VideoThumbState extends State<VideoThumb> {
         await opt('hwdec', 'auto-copy');
         await opt('hr-seek', 'yes');
       }
+      if (remote) {
+        // Seekable cache: attempts at 3s/8s/15s reuse downloaded
+        // ranges instead of refetching through the CDN each time.
+        await opt('cache', 'yes');
+        await opt('demuxer-seekable-cache', 'yes');
+        await opt('network-timeout', '15');
+      }
       await player
-          .open(Media(path), play: false)
-          .timeout(const Duration(seconds: 10));
+          .open(
+              Media(path,
+                  httpHeaders: httpHeaders.isEmpty ? null : httpHeaders),
+              play: false)
+          .timeout(Duration(seconds: remote ? 20 : 10));
       var duration = 0.0;
-      for (var i = 0; i < 25; i++) {
+      for (var i = 0; i < (remote ? 50 : 25); i++) {
         duration = player.state.duration.inMilliseconds / 1000;
         if (duration > 0) break;
         await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -385,7 +471,7 @@ class _VideoThumbState extends State<VideoThumb> {
         try {
           await player
               .seek(Duration(milliseconds: (t * 1000).round()))
-              .timeout(const Duration(seconds: 3));
+              .timeout(Duration(seconds: remote ? 6 : 3));
         } catch (e, st) {
           CrashLog.recordCaught('main.dart:935', e, st);
           continue;
@@ -409,7 +495,7 @@ class _VideoThumbState extends State<VideoThumb> {
         }
         var bytes = await player
             .screenshot(format: 'image/jpeg')
-            .timeout(const Duration(seconds: 4))
+            .timeout(Duration(seconds: remote ? 6 : 4))
             .catchError((e, st) {
           CrashLog.recordCaught('main.dart:956', e, st);
           return null;
@@ -423,7 +509,7 @@ class _VideoThumbState extends State<VideoThumb> {
             await player.pause();
             bytes = await player
                 .screenshot(format: 'image/jpeg')
-                .timeout(const Duration(seconds: 4));
+                .timeout(Duration(seconds: remote ? 6 : 4));
           } catch (e, st) {
             CrashLog.recordCaught('main.dart:967', e, st);
           }

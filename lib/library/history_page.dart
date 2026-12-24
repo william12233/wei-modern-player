@@ -268,6 +268,8 @@ String _historyTitle(String path) {
   try {
     return Uri.decodeComponent(last);
   } catch (_) {
+    // Malformed %-escape in the stored name: show it raw rather
+    // than failing the row. Runs per build, so no logging.
     return last;
   }
 }

@@ -448,6 +448,9 @@ extension _LibraryViews on _LibraryPageState {
               .map((f) => f.path)
               .toList();
         } catch (_) {
+          // Unreadable folder (permission/SAF): no subtitle chip.
+          // Cached per folder; logging would flood on libraries
+          // with many inaccessible directories.
           return const [];
         }
       });

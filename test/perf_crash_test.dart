@@ -63,6 +63,13 @@ void main() {
       expect(out, isNot(contains('private')));
       expect(out, isNot(contains('content://')));
     });
+    test('scrubs remote urls with signed tokens', () {
+      final out = CrashLog.scrubPaths(
+          'GET https://dl-1.mypikpak.com/download/secret.mkv?fid=abc&sign=tok failed');
+      expect(out, isNot(contains('secret')));
+      expect(out, isNot(contains('sign=tok')));
+      expect(out, contains('<url>'));
+    });
     test('entry carries kind and bounded stack', () {
       final entry = CrashLog.formatEntry(
           'flutter', StateError('boom'), StackTrace.current);

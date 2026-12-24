@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../crash_log.dart';
 import 'webdav_client.dart';
 
 /// Password vault seam so tests never touch the platform channel.
@@ -53,17 +54,35 @@ class WebDavStore {
   static Future<WebDavStore> load({PasswordVault? vault}) async =>
       WebDavStore(await SharedPreferences.getInstance(), vault: vault);
 
+  /// Corrupt stored JSON makes every server vanish from the UI;
+  /// that must leave a trace instead of looking like a fresh
+  /// install. Logged once per corruption (this getter runs on
+  /// every build), and only the error type: the raw text holds
+  /// server names/addresses.
+  static bool _corruptionLogged = false;
+
+  void _logCorruption(Object detail) {
+    if (_corruptionLogged) return;
+    _corruptionLogged = true;
+    CrashLog.recordCaught('webdav-store-corrupt', detail);
+  }
+
   List<WebDavServer> get servers {
     final raw = _prefs.getString(_serversKey);
     if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
+      if (decoded is! List) {
+        _logCorruption('stored server list is not a JSON list');
+        return const [];
+      }
+      _corruptionLogged = false;
       return [
         for (final entry in decoded)
           if (WebDavServer.fromJson(entry) case final server?) server,
       ];
-    } catch (_) {
+    } catch (e) {
+      _logCorruption('stored server list is not valid JSON (${e.runtimeType})');
       return const [];
     }
   }

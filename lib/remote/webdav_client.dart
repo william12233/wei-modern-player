@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
+import '../crash_log.dart';
 import '../l10n.dart';
 import '../open_request.dart';
 
@@ -488,8 +489,11 @@ Future<({String url, Map<String, String> headers})> resolveStreamUrl(
       }
       break;
     }
-  } catch (_) {
-    // Fall through to the original URL below.
+  } catch (e, st) {
+    // Fall through to the original URL below; playback may still
+    // work, but if it then fails this is the first clue why.
+    // CrashLog scrubs URLs, so no signed token reaches the log.
+    CrashLog.recordCaught('webdav-resolve-stream', e, st);
   } finally {
     if (ownClient) c.close();
   }

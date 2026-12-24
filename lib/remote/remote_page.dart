@@ -9,23 +9,34 @@ import '../app/navigation.dart';
 import '../crash_log.dart';
 import '../l10n.dart';
 import '../library/scan.dart' show libraryBatchSize, nextBatchCount;
+import '../library/video_thumb.dart' show previewSizeFor;
 import '../open_request.dart';
 import '../player/player_page.dart';
 import '../player/subtitle_sidecar.dart';
 import '../settings/settings_page.dart';
 import '../settings_store.dart';
+import 'remote_thumb.dart';
 import 'server_form.dart';
 import 'webdav_client.dart';
 import 'webdav_store.dart';
 
 class RemotePage extends StatefulWidget {
-  const RemotePage({super.key, required this.settings, this.storeOverride});
+  const RemotePage(
+      {super.key,
+      required this.settings,
+      this.storeOverride,
+      this.clientOverride});
 
   final SettingsStore settings;
 
   /// Test seam: fake store/vault for the UI self-check.
   @visibleForTesting
   final WebDavStore? storeOverride;
+
+  /// Test seam: fake WebDAV client for listing tests.
+  @visibleForTesting
+  final WebDavClient Function(WebDavServer server, String password)?
+      clientOverride;
 
   @override
   State<RemotePage> createState() => _RemotePageState();
@@ -138,7 +149,9 @@ class _RemotePageState extends State<RemotePage> {
       _error = null;
     });
     try {
-      final entries = await WebDavClient(server, _password).list(url);
+      final client = widget.clientOverride?.call(server, _password) ??
+          WebDavClient(server, _password);
+      final entries = await client.list(url);
       if (!mounted || _server != server) return;
       setState(() {
         _entries = entries;
@@ -365,44 +378,113 @@ class _RemotePageState extends State<RemotePage> {
       _visibleLimit = libraryBatchSize;
     }
     final shown = visible.take(_visibleLimit).toList();
+    // Same preview toggle as the library: off means no remote
+    // frame grabs at all (they cost bandwidth), icon rows instead.
+    final showThumb = widget.settings.boolOf('fieldThumb', true);
     return RefreshIndicator(
       onRefresh: () => _list(_path.last.url),
       child: ListView.builder(
         controller: _scroll,
         padding: const EdgeInsets.all(12),
+        // Small cache extent: thumbnails are only generated for
+        // rows on (or just below) the screen, in batches as the
+        // user scrolls — never for the whole folder up front.
+        scrollCacheExtent: const ScrollCacheExtent.pixels(120),
         itemCount: shown.length,
         itemBuilder: (_, i) {
           final entry = shown[i];
+          final isVideo = !entry.isDirectory && !isAudioSource(entry.name);
           return Card(
             key: Key('webdavEntry:${entry.url}'),
             margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-              minVerticalPadding: 0,
-              leading: Icon(
-                entry.isDirectory
-                    ? Icons.folder_outlined
-                    : isAudioSource(entry.name)
-                        ? Icons.music_note_outlined
-                        : Icons.movie_outlined,
-                size: 22,
-              ),
-              title: Text(entry.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13.5)),
-              subtitle: entry.isDirectory || entry.sizeBytes == null
-                  ? null
-                  : Text(_sizeLabel(entry.sizeBytes),
-                      style: const TextStyle(fontSize: 11.5)),
-              trailing: entry.isDirectory
-                  ? const Icon(Icons.chevron_right, size: 18)
-                  : null,
-              onTap: () =>
-                  entry.isDirectory ? _openFolder(entry) : _play(entry),
-            ),
+            clipBehavior: Clip.antiAlias,
+            child: isVideo && showThumb
+                ? _videoRow(entry)
+                : ListTile(
+                    contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                    minVerticalPadding: 0,
+                    leading: Icon(
+                      entry.isDirectory
+                          ? Icons.folder_outlined
+                          : isAudioSource(entry.name)
+                              ? Icons.music_note_outlined
+                              : Icons.movie_outlined,
+                      size: 22,
+                    ),
+                    title: Text(entry.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13.5)),
+                    subtitle: entry.isDirectory || entry.sizeBytes == null
+                        ? null
+                        : Text(_sizeLabel(entry.sizeBytes),
+                            style: const TextStyle(fontSize: 11.5)),
+                    trailing: entry.isDirectory
+                        ? const Icon(Icons.chevron_right, size: 18)
+                        : null,
+                    onTap: () =>
+                        entry.isDirectory ? _openFolder(entry) : _play(entry),
+                  ),
           );
         },
+      ),
+    );
+  }
+
+  /// Video row with a real stream frame preview, same density
+  /// as the library list (previewSizeFor). While the frame is
+  /// grabbed — or if it fails — the placeholder icon shows;
+  /// nothing is faked.
+  Widget _videoRow(WebDavEntry entry) {
+    final server = _server!;
+    return InkWell(
+      onTap: () => _play(entry),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
+        child: LayoutBuilder(
+          builder: (_, constraints) {
+            final preview = previewSizeFor(constraints.maxWidth);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: preview.width,
+                  height: preview.height,
+                  child: RemoteThumb(
+                    serverId: server.id,
+                    entry: entry,
+                    httpHeaders: webDavStreamHeaders(server, _password),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: preview.height,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(entry.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                const TextStyle(fontSize: 13.5, height: 1.3)),
+                        if (entry.sizeBytes != null) ...[
+                          const Spacer(),
+                          Text(_sizeLabel(entry.sizeBytes),
+                              style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant)),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

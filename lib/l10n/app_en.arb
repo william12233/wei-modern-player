@@ -596,5 +596,6 @@
   "s0595": "Invalid address. Enter a WebDAV address starting with http:// or https://",
   "s0596": "This remote server has been deleted",
   "s0597": "Server address not found. Check the address.",
-  "s0598": "Connection timed out. Check the network and try again."
+  "s0598": "Connection timed out. Check the network and try again.",
+  "s0599": "Connection lost, reconnecting…"
 }

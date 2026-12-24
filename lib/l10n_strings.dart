@@ -749,4 +749,5 @@ const Map<String, String> enStrings = {
   '這個遠端伺服器已被刪除': 'This remote server has been deleted',
   '找不到伺服器位址，請檢查位址是否正確': 'Server address not found. Check the address.',
   '連線逾時，請檢查網路後再試': 'Connection timed out. Check the network and try again.',
+  '連線中斷，重新連線中…': 'Connection lost, reconnecting…',
 };
