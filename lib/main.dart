@@ -18,6 +18,7 @@ import 'app/navigation.dart';
 import 'app/theme.dart';
 import 'app/window_assoc.dart';
 import 'crash_log.dart';
+import 'legacy_cleanup.dart';
 import 'l10n.dart';
 import 'open_coordinator.dart';
 import 'open_request.dart';
@@ -58,6 +59,11 @@ Future<void> main(List<String> args) async {
   // Persisted crash/error log + breadcrumbs (exportable in
   // Settings > About). Never blocks startup.
   unawaited(CrashLog.install());
+  // Removed in 0.2.0: delete the old duplicate-check fingerprint
+  // cache from the app support directory. Bounded and
+  // failure-proof; touches nothing else.
+  await deleteLegacyFingerprintCache()
+      .timeout(const Duration(seconds: 2), onTimeout: () {});
   final settings = await SettingsStore.load();
   L10n.setLanguage(settings.language);
   OpenCoordinator.instance.start();
