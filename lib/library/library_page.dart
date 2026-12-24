@@ -13,8 +13,6 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../app/navigation.dart';
 import '../crash_log.dart';
-import '../tools/crop_page.dart';
-import '../tools/duplicate_page.dart';
 import '../file_delete.dart';
 import '../l10n.dart';
 import '../open_request.dart';
@@ -219,14 +217,6 @@ class _LibraryPageState extends State<LibraryPage> {
                 IconButton(
                     icon: const Icon(Icons.link, size: 20),
                     onPressed: _openUrl),
-                if (Platform.isWindows)
-                  IconButton(
-                      icon: const Icon(Icons.file_copy_outlined, size: 20),
-                      onPressed: _checkDuplicates),
-                if (Platform.isWindows)
-                  IconButton(
-                      icon: const Icon(Icons.crop, size: 20),
-                      onPressed: _cropBars),
                 settingsButton(context, widget.settings),
               ],
             ),

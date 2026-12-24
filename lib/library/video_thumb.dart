@@ -2,7 +2,7 @@
 /// black-frame rejection, libmpv frame grab pool (Windows local
 /// files and remote streams on both platforms; Android local
 /// files use the native retriever). Used by
-/// library/history/duplicate/remote.
+/// library/history/remote.
 library;
 
 import 'dart:async';
@@ -399,7 +399,7 @@ class _VideoThumbState extends State<VideoThumb> {
   }
 
   /// Real-frame thumbnail via a throwaway libmpv player (same
-  /// proven pattern as the duplicate fingerprint scanner):
+  /// proven pattern):
   /// vo/ao null, copy-back hwdec so frames are in system memory,
   /// vf downscale to fit 640x360 keeping aspect, seek + screenshot.
   /// Windows local files and remote streams (both platforms,

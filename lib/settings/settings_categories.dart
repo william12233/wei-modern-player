@@ -311,42 +311,6 @@ extension _SettingsCategories on _SettingsPageState {
               minVerticalPadding: 0,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
-              title: Text(tr('檢查重複影片'),
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                      height: 1.3)),
-              subtitle: Text(tr('選資料夾，用畫面指紋找重複與長短版；掃描過的會記住')),
-              trailing: const Icon(Icons.file_copy_outlined, size: 20),
-              onTap: () => pickFolderAndCheckDuplicates(context, s),
-            ),
-          ),
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(
-                  14, settingsRowInset, settingsRowInset, settingsRowInset),
-              minVerticalPadding: 0,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              title: Text(tr('去黑邊轉直立'),
-                  style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                      height: 1.3)),
-              subtitle: Text(tr('選資料夾，批次偵測左右黑邊並輸出直立影片')),
-              trailing: const Icon(Icons.crop, size: 20),
-              onTap: () => pickFolderAndCropBars(context, s),
-            ),
-          ),
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(
-                  14, settingsRowInset, settingsRowInset, settingsRowInset),
-              minVerticalPadding: 0,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
               title: Text(tr('開啟 Windows 預設應用程式設定'),
                   style: TextStyle(
                       fontSize: 13.5,

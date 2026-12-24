@@ -1,6 +1,6 @@
 /// Real per-file metadata probing + cache (see VideoMeta doc).
 /// Depends on crash log + l10n; used by library/history/settings/
-/// crop/duplicate. Never imports pages (breaks the old main.dart
+/// Never imports pages (breaks the old main.dart
 /// import cycle).
 library;
 

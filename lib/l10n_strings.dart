@@ -63,14 +63,9 @@ const Map<String, String> enStrings = {
   '{0}\n--- 崩潰/錯誤日誌 ---\n': '{0}\n--- Crash / error log ---\n',
   '{0} 秒': '{0} sec',
   '{0} 部': '{0} videos',
-  '{0}/{1}_直立.mp4': '{0}/{1}_portrait.mp4',
-  '{0}/{1}_直立_{2}.mp4': '{0}/{1}_portrait_{2}.mp4',
-  '{0}/裁切結果': '{0}/Crop results',
   '{0}（gpu-next 未啟用）': '{0} (gpu-next not enabled)',
-  '…還有 {0} 支': '…and {0} more',
   '「{0}」會從裝置上刪除，不可復原。':
       '“{0}” will be deleted from the device and cannot be recovered.',
-  '「{0}」與「{1}」檔案內容完全相同': '"{0}" and "{1}" have identical file contents',
   '一組打包好的畫質設定，選了之後會連帶調整下面的縮放演算法、':
       'A bundled set of picture-quality settings; selecting one also adjusts the scaling algorithm below,',
   '一般保持 libmpv就好。想試系統播放器的解碼表現、':
@@ -85,33 +80,23 @@ const Map<String, String> enStrings = {
   '上一部': 'Previous',
   '上一部 / 下一部': 'Previous / Next',
   '上下滑動亮度 / 音量': 'Swipe up/down for brightness / volume',
-  '上次掃描 {0}': 'Last scanned {0}',
   '下一幀': 'Next frame',
   '下一部': 'Next',
-  '下次檢查會再試。': 'Will try again on the next check.',
   '下載不完整：{0} / {1}': 'Download incomplete: {0} / {1}',
   '下載中… {0}%': 'Downloading… {0}%',
   '下載完成，正在開啟安裝程式…': 'Download complete. Opening installer…',
   '下載更新': 'Download update',
   '下載更新 {0}': 'Download update {0}',
-  '不再提醒這組': 'Don\'t remind me about this set again',
   '不含檔名與路徑': 'Excludes file names and paths',
   '不喜歡加工過的感覺就保持關閉。': 'If you don\'t like a processed look, leave it off.',
-  '不是重複，忽略這組': 'Not duplicates, ignore this group',
   '不確定就選平衡。手機發熱、掉幀或想省電選省電；':
       'If unsure, choose Balanced. Choose Power saving if your phone overheats, drops frames, or you want to save battery;',
   '不隱藏': 'Never hide',
   '中間不經過記憶體複製，所以叫零拷貝。': 'No memory copy in between — hence “zero-copy”.',
   '主題': 'Theme',
-  '之前的指紋紀錄讀取失敗，已備份為 .bak 並重新開始':
-      'Failed to read previous fingerprint records; backed up as .bak and started over',
-  '之後又出現相同影片會提醒。': 'You\'ll be notified if the same video appears again.',
-  '之後掃描過的影片不會再被記住，': 'Videos scanned afterwards will no longer be remembered,',
   '也不會用舊進度續播；既有紀錄保留，可在紀錄頁清除':
       'and won\'t resume from the old position; existing history is kept and can be cleared on the History page',
   '亮度 {0}%': 'Brightness {0}%',
-  '以下影片指紋不完整，不會被當成「確定不重複」；':
-      'The following videos have incomplete fingerprints and won\'t be treated as "confirmed not duplicates";',
   '但只支援系統認得的格式（Windows 上 mkv／HEVC 等可能播不出來，':
       'but it only supports formats the system recognizes (on Windows, mkv/HEVC and the like may not play,',
   '但少數畫面可能有殘影或不自然的頓挫感。':
@@ -125,10 +110,6 @@ const Map<String, String> enStrings = {
   '倍速': 'Speed',
   '倍速、音量、續播、佇列與自動下一部兩邊都能用。':
       'Speed, volume, resume, queue, and auto-play next work on both.',
-  '偵測中 {0}/{1}': 'Detecting {0}/{1}',
-  '偵測到黑邊，但一致性不足，請預覽確認':
-      'Black bars detected, but not consistent enough — please check the preview',
-  '偵測失敗：{0}': 'Detection failed: {0}',
   '像等高線一樣，這叫色帶。去色帶會把這些分層抹平。':
       'Like contour lines — this is banding. Debanding smooths out these layers.',
   '優先繁體字幕': 'Prefer Traditional Chinese subtitles',
@@ -140,24 +121,19 @@ const Map<String, String> enStrings = {
   '全部影片': 'All videos',
   '兩邊都用硬解時效能接近。系統播放器少了畫面處理，':
       'Performance is similar when both use hardware decoding. The system player lacks video processing,',
-  '共 {0}，刪除後不可復原。': '{0} in total; deletion cannot be undone.',
   '切換後要離開播放器、重新進入才會生效，播放中不會即時切換。':
       'After switching, leave and re-enter the player for it to take effect; it won\'t switch instantly during playback.',
   '列表': 'List',
   '刪除': 'Delete',
-  '刪除 {0} 支影片': 'Delete {0} videos',
   '刪除失敗': 'Delete failed',
   '刪除失敗，檔案還在': 'Delete failed; the file is still there',
   '刪除失敗：{0}': 'Delete failed: {0}',
   '刪除檔案': 'Delete file',
-  '刪除選取': 'Delete selected',
   '前景服務未運行': 'Foreground service not running',
   '前景服務運行中': 'Foreground service running',
   '功能最完整；系統播放器是裝置內建的播放器。':
       'Most complete features; the system player is the device\'s built-in player.',
-  '包含子資料夾': 'Include subfolders',
   '匯出診斷與崩潰日誌': 'Export diagnostics and crash logs',
-  '匹配 {0}/{1} 個取樣畫面，': 'Matched {0}/{1} sampled frames,',
   '升序': 'Ascending',
   '原始比例': 'Original aspect ratio',
   '原始範圍；快轉瞬間可能掉幾幀。':
@@ -170,25 +146,17 @@ const Map<String, String> enStrings = {
       'debanding, frame interpolation, subtitle/audio track switching, subtitle delay, screenshots, and A-B loop,',
   '去色帶與補幀，之後還是可以再逐項改。':
       'debanding and frame interpolation; you can still change each one later.',
-  '去黑邊轉直立': 'Remove black bars to portrait',
   '取消': 'Cancel',
-  '取消中…': 'Cancelling…',
   '取消靜音': 'Unmute',
   '只從媒體庫移除，不刪除檔案': 'Remove from library only; don\'t delete the file',
   '可以關掉再試一次確認。': 'You can turn it off and try again to check.',
   '可切回 libmpv）：{0}': 'you can switch back to libmpv): {0}',
   '可攜版啟動時自動註冊，點此重新註冊':
       'The portable version registers automatically on launch; tap to register again',
-  '可用畫面太少（太暗或擷取失敗）': 'Too few usable frames (too dark or capture failed)',
   '可能是權限不足或此資料夾無法存取。':
       'Permission may be insufficient, or this folder may be inaccessible.',
   '可選擇顯示': 'Optional to show',
-  '右 {0}%': 'Right {0}%',
   '右上角解碼器顯示': 'Decoder display (top-right)',
-  '右黑邊 {0}%': 'Right black bar {0}%',
-  '同一資料夾重複': 'Duplicate in the same folder',
-  '同內容重複（長度 {0} / ': 'Duplicate content (length {0} / ',
-  '同內容，速度不同：短版「{0}」': 'Same content, different speed: short version “{0}”',
   '名稱': 'Name',
   '啟動 {0}ms': 'Startup {0}ms',
   '啟用失敗會自動改回標準並提示；實際在跑的渲染器':
@@ -199,8 +167,6 @@ const Map<String, String> enStrings = {
   '固定顯示（不可關）': 'Always shown (can\'t be turned off)',
   '填滿裁切': 'Fill and crop',
   '外觀': 'Appearance',
-  '多時間點偵測一致，建議裁切':
-      'Consistent across multiple timestamps; cropping recommended',
   '夜空、漸層背景這類慢慢變色的畫面，有時會一圈一圈分層，':
       'Slowly changing scenes like night skies and gradient backgrounds can sometimes show visible banding,',
   '大小': 'Size',
@@ -221,38 +187,20 @@ const Map<String, String> enStrings = {
   '完整檔名': 'Full file name',
   '實際差異要看裝置與影片格式。':
       'The actual difference depends on the device and video format.',
-  '尚未分析': 'Not analyzed yet',
   '尚未找到影片': 'No videos found yet',
   '尚未探測': 'Not probed yet',
   '尚未生成': 'Not generated yet',
   '尚無紀錄': 'No history yet',
   '尺寸未知': 'Unknown size',
   '崩潰日誌已清除': 'Crash logs cleared',
-  '左 {0}% / ': 'Left {0}% / ',
   '左右滑動調整進度': 'Swipe left/right to seek',
-  '左黑邊 {0}%': 'Left black bar {0}%',
-  '已刪除 {0} 支影片': 'Deleted {0} videos',
-  '已刪除 {0} 支，{1} 支失敗：{2}': 'Deleted {0}, {1} failed: {2}',
   '已刪除紀錄': 'History deleted',
   '已匯出：{0}': 'Exported: {0}',
-  '已取消輸出，完成 {0} 支': 'Export cancelled; {0} completed',
-  '已取消，以下是取消前偵測完的結果':
-      'Cancelled — results detected before cancelling are below',
-  '已取消，以下是取消前檢查完的結果；':
-      'Cancelled. Below are the results checked before cancelling;',
-  '已完成的指紋都已記錄，下次會直接沿用':
-      'All completed fingerprints have been saved and will be reused next time',
-  '已忽略這組，之後不再提醒': 'This group ignored; you won\'t be reminded again',
-  '已手動調整裁切範圍': 'Crop range manually adjusted',
   '已是最新版本': 'Already up to date',
-  '已檢查 {0} / {1} 支': 'Checked {0} / {1}',
   '已複製診斷與崩潰日誌': 'Diagnostics and crash logs copied',
   '已註冊，右鍵「開啟方式」或「預設應用程式」可選 WMP':
       'Registered — WMP can now be chosen via right-click “Open with” or “Default apps”',
   '已載入字幕': 'Subtitles loaded',
-  '已輸出{0}': 'Exported {0}',
-  '已選 {0} 支': '{0} selected',
-  '已選 {0} 支 · ': '{0} selected · ',
   '已鎖定，點鎖頭解鎖': 'Locked. Tap the lock to unlock',
   '常把 720p／1080p 放大到大螢幕、又在意銳利度，再選 ewa 開頭的。':
       'Only choose an ewa option if you often upscale 720p/1080p to a large screen and care about sharpness.',
@@ -264,9 +212,6 @@ const Map<String, String> enStrings = {
   '平衡': 'Balanced',
   '平衡：縮放品質與耗電取中間，一般影片夠用。':
       'Balanced: A middle ground between scaling quality and power use; enough for most videos.',
-  '建議保留': 'Recommended to keep',
-  '建議刪除': 'Recommended to delete',
-  '建議裁切': 'Suggested crop',
   '引擎 {0} · 已啟用 · {1}{2}': 'Engine {0} · Enabled · {1}{2}',
   '引擎 {0} · 開啟失敗：{1}': 'Engine {0} · failed to open: {1}',
   '引擎 尚未播放': 'Engine: not playing yet',
@@ -274,8 +219,6 @@ const Map<String, String> enStrings = {
   '強制硬解：只走硬解路徑，不給備援，少數格式可能播不出來或黑畫面。':
       'Force hardware decoding: Hardware path only, no fallback; a few formats may not play or may show a black screen.',
   '影片名字': 'Video title',
-  '影片太短，請手動確認': 'Video too short; please check manually',
-  '影片本身已是直式': 'Video is already portrait',
   '影片解析度本來就跟螢幕接近時差別很小，選 spline36 即可。':
       'When the video resolution is already close to the screen\'s, the difference is small; spline36 is fine.',
   '影片解析度跟螢幕不一樣時，要把畫面放大或縮小，':
@@ -295,26 +238,15 @@ const Map<String, String> enStrings = {
   '所有設定回到預設，紀錄與播放進度保留。':
       'All settings return to defaults; history and playback progress are kept.',
   '手勢': 'Gestures',
-  '批次偵測左右黑邊，輸出直立影片到裁切結果':
-      'Batch-detect left/right black bars and export portrait videos to Crop results',
   '找不到符合的影片': 'No matching videos found',
   '找不到這個檔案，可能已被移動或刪除': 'File not found; it may have been moved or deleted',
   '把影片的幀率對齊螢幕的更新率重新取樣，':
       'Resamples the video frame rate to align with the screen refresh rate,',
   '把影音格式的預設播放器選成 WMP': 'Set WMP as the default player for audio/video formats',
-  '抽 13 個時間點偵測左右純黑邊，一致性高的自動勾選；':
-      'Samples 13 timestamps to detect pure-black left/right bars; highly consistent ones are auto-selected;',
   '拉伸填滿': 'Stretch to fill',
   '拖放開啟檔案': 'Drag and drop to open a file',
-  '指紋紀錄 {0} 支，': 'Fingerprint records for {0} videos,',
-  '指紋紀錄存檔失敗：{0}': 'Failed to save fingerprint records: {0}',
-  '指紋紀錄已清除': 'Fingerprint records cleared',
-  '指紋紀錄會保留，之後又出現相同影片時會提醒你。':
-      'Fingerprint records are kept, so you\'ll be alerted if the same video appears again.',
   '掃描 {0}ms{1}': 'Scan {0}ms{1}',
   '掃描失敗：{0}': 'Scan failed: {0}',
-  '掃描過的影片會記住指紋（每支約 1–5 KB），':
-      'Scanned videos keep a fingerprint (about 1–5 KB each),',
   '授權與第三方元件': 'License & third-party components',
   '掉幀 / 速度資訊': 'Dropped frames / speed info',
   '掉幀 {0}': 'Dropped frames {0}',
@@ -334,16 +266,11 @@ const Map<String, String> enStrings = {
   '播放引擎': 'Playback engine',
   '播放時要把過亮的部分壓回螢幕能顯示的範圍，':
       'During playback, overly bright parts must be compressed back into the range the screen can display,',
-  '播放核心不支援轉檔': 'Playback core doesn\'t support transcoding',
   '播放速度': 'Playback speed',
-  '擷取失敗：{0}': 'Capture failed: {0}',
-  '放在「裁切結果」資料夾': 'Saved in the “Crop results” folder',
   '效能 · {0}': 'Performance · {0}',
   '效能 · 尚無量測': 'Performance · No measurements yet',
   '效能 尚無量測': 'Performance: not measured yet',
   '效能影響': 'Performance impact',
-  '新出現的相同影片也不會提醒。影片檔案本身不受影響。':
-      'New identical videos won\'t trigger a reminder either. The video files themselves are unaffected.',
   '新版本 {0}{1}': 'New version {0}{1}',
   '方向鍵快退 / 快進秒數': 'Arrow-key seek back / forward (seconds)',
   '日期': 'Date',
@@ -357,14 +284,11 @@ const Map<String, String> enStrings = {
   '更新': 'Update',
   '更新失敗，請稍後再試': 'Update failed; please try again later',
   '更新通道': 'Update channel',
-  '曾掃描重複 {0} 支 · ': 'Previously scanned duplicates: {0} · ',
-  '曾經掃描過': 'Previously scanned',
   '最大化視窗': 'Maximize window',
   '最近播放': 'Recently played',
   '會多用一點 GPU，一般裝置負擔不大；效能吃緊、已經掉幀時先關掉。':
       'Uses a bit more GPU, which most devices handle fine; turn it off if performance is tight or frames are already dropping.',
   '有聲音但沒有畫面': 'Audio but no picture',
-  '未知日期': 'Unknown date',
   '未編入 libplacebo/Vulkan，做了也只會假裝切換。':
       'libplacebo/Vulkan isn\'t built in, so adding it would only fake the switch.',
   '本頁與字幕頁的設定都能用。': 'Settings on this page and the Subtitles page both work.',
@@ -379,13 +303,9 @@ const Map<String, String> enStrings = {
       'Standard: OpenGL draws into the window via ANGLE.',
   '檔案不存在': 'File does not exist',
   '檔案已刪除': 'File deleted',
-  '檢查 {0} 支 · 建議裁切 {1} 支 · ': 'Checked {0} · Crop recommended for {1} · ',
-  '檢查 {0} 支 · 重複 {1} 組 · ': 'Checked {0} · {1} duplicate groups · ',
   '檢查更新': 'Check for updates',
   '檢查更新中…': 'Checking for updates…',
-  '檢查重複影片': 'Check for duplicate videos',
   '檢視模式': 'View mode',
-  '正在列出影片…': 'Listing videos…',
   '正在複製檔案 {0}%': 'Copying file {0}%',
   '正在複製檔案…': 'Copying file…',
   '正式版': 'Stable',
@@ -402,30 +322,22 @@ const Map<String, String> enStrings = {
   '沒有其他軌道': 'No other tracks',
   '沒有影片與音訊權限，無法掃描媒體庫。':
       'No video and audio permission, so the library can\'t be scanned.',
-  '沒有找到穩定的左右純黑邊': 'No stable solid-black bars found on the left and right',
-  '沒有發現重複影片': 'No duplicate videos found',
   '沒有讀取這個檔案的權限': 'No permission to read this file',
   '沒注意到色帶問題就不用開。': 'No need to enable it if you haven\'t noticed banding.',
   '海報': 'Poster',
   '清除': 'Clear',
   '清除崩潰日誌': 'Clear crash log',
-  '清除指紋紀錄': 'Clear fingerprint records',
   '清除紀錄': 'Clear history',
   '渲染器': 'Renderer',
   '渲染器 {0}': 'Renderer {0}',
   '渲染器 尚未播放': 'Renderer: not playing yet',
   '渲染器 要求 {0} · 實際 vo={1} gpu-api={2} hwdec={3}':
       'Renderer requested {0} · actual vo={1} gpu-api={2} hwdec={3}',
-  '無法完整檢查': 'Couldn\'t check completely',
-  '無法完整檢查 {0} 支\n': 'Couldn\'t fully check {0} videos\n',
-  '無法建立裁切結果資料夾：{0}': 'Couldn\'t create the crop results folder: {0}',
   '無法播放這個檔案': 'Cannot play this file',
-  '無法擷取畫面指紋': 'Couldn\'t capture a frame fingerprint',
   '無法開啟安裝檔：{0}': 'Couldn\'t open installer: {0}',
   '無法開啟這個檔案（來源應用未授權或格式不支援）':
       'Can\'t open this file (source app didn\'t grant access or format unsupported)',
   '無法開始播放': 'Couldn\'t start playback',
-  '無黑邊': 'No black bars',
   '版本 {0}': 'Version {0}',
   '版面': 'Layout',
   '理論上更省電，但畫質調整也完全交給系統；':
@@ -433,19 +345,12 @@ const Map<String, String> enStrings = {
   '生成失敗（libmpv 抓幀失敗）': 'Generation failed (libmpv frame capture failed)',
   '生成失敗（格式不支援或無權限）': 'Generation failed (unsupported format or no permission)',
   '生成失敗：{0}': 'Generation failed: {0}',
-  '用影片畫面指紋比對：重新壓縮、不同解析度也認得出來；':
-      'Matches by video-frame fingerprint: recognizes re-encoded and different-resolution copies;',
-  '用畫面指紋找重複與長短版':
-      'Find duplicates and long/short versions with frame fingerprints',
-  '用這個範圍': 'Use this range',
   '由新到舊': 'Newest first',
   '由舊到新': 'Oldest first',
   '畫質調整在「設定」裡': 'Picture-quality adjustments are in Settings',
   '畫質預設': 'Picture quality preset',
   '畫面比例': 'Aspect ratio',
   '畫面錯誤：{0}': 'Picture error: {0}',
-  '疑似重複：短版「{0}」與「{1}」，{2}。':
-      'Possible duplicate: short version “{0}” and “{1}”, {2}.',
   '相容問題，切標準。': 'compatibility issues, switch to standard.',
   '相容性看顯示卡驅動。三種模式都支援雙指/Ctrl+滾輪':
       'Compatibility depends on the GPU driver. All three modes support pinch / Ctrl+scroll',
@@ -460,9 +365,6 @@ const Map<String, String> enStrings = {
   '看解碼面板（點右上角硬解）或診斷資訊，播放頁不':
       'See the decoder panel (tap hardware decoding at top right) or diagnostics; the player page doesn\'t',
   '知道了': 'Got it',
-  '短版': 'Short version',
-  '短版「{0}」（{1}）': 'Shorter version "{0}" ({1})',
-  '短版從長版 {0} 開始，': 'The short version starts at {0} in the long version,',
   '石墨柔和': 'Soft Graphite',
   '硬解': 'Hardware decoding',
   '硬解最省電、CPU 幾乎沒負擔；軟解播高解析度或高碼率影片時':
@@ -478,7 +380,6 @@ const Map<String, String> enStrings = {
       'For formats the system player can\'t play, just switch back to libmpv.',
   '系統播放器：解碼走系統硬解，': 'System player: Decoding uses system hardware decoding,',
   '紀錄': 'History',
-  '約 {0}': 'About {0}',
   '網址格式不正確': 'Invalid URL format',
   '網格': 'Grid',
   '網路連線失敗，無法播放串流': 'Network connection failed; cannot play stream',
@@ -502,19 +403,14 @@ const Map<String, String> enStrings = {
   '自動硬解': 'Auto hardware decoding',
   '自動硬解：優先用硬解，行不通時自動換備援方式，最不容易出問題。':
       'Auto hardware decoding: prefers hardware decoding and automatically falls back if it doesn\'t work; least likely to cause problems.',
-  '舊紀錄：{0} · ': 'Old records: {0} · ',
   '行不通時會自動退回一般硬解。':
       'If it doesn\'t work, it automatically falls back to regular hardware decoding.',
-  '被長版「{0}」（{1}）包含；': 'contained in the long version “{0}” ({1});',
-  '裁切後 {0}×{1}': 'After cropping {0}×{1}',
-  '裁切結果': 'Crop results',
   '補幀': 'Frame interpolation',
   '裝置不夠力時反而更卡。': 'On a weak device it can actually stutter more.',
   '複製檔案後播放': 'Copy file, then play',
   '複製診斷與崩潰日誌': 'Copy diagnostics and crash log',
   '要看系統裝了什麼解碼器），而且不支援縮放演算法、HDR 映射、':
       'depends on which decoders are installed on the system), and it doesn\'t support scaling algorithms, HDR tone mapping,',
-  '覆蓋短版 {0}%': 'Covers {0}% of the short version',
   '視窗永遠置頂': 'Always on top',
   '覺得亮部太刺眼、想要電影感，試 Hable。':
       'If highlights feel too harsh and you want a cinematic look, try Hable.',
@@ -535,14 +431,7 @@ const Map<String, String> enStrings = {
   '語言': 'Language',
   '請在系統設定允許 WMP 存取影片與音訊後再試。':
       'Please allow WMP to access videos and audio in system settings, then try again.',
-  '證據未達確認門檻，刪除前請先播放確認':
-      'Evidence below confirmation threshold; play to verify before deleting',
   '讀不到儲存空間（{0}），': 'Can\'t read storage ({0}),',
-  '讀不到影片或播放核心不支援擷取':
-      'Can\'t read the video, or the playback core doesn\'t support capture',
-  '讀不到影片，請手動確認': 'Couldn\'t read the video; please check manually',
-  '讀不到這個資料夾：{0}': 'Can\'t read this folder: {0}',
-  '讀取失敗：{0}': 'Read failed: {0}',
   '讀回 video-zoom={0}': 'Read back video-zoom={0}',
   '讀回未知': 'Readback unknown',
   '讓鏡頭移動的畫面看起來比較順。': 'Makes camera movement look smoother.',
@@ -555,45 +444,22 @@ const Map<String, String> enStrings = {
   '軟解：完全不用硬解，相容性最高，但最耗電。':
       'Software decoding: No hardware decoding at all; most compatible, but uses the most power.',
   '載入外部字幕': 'Load external subtitles',
-  '輸出 {0}/{1} · {2}': 'Output {0}/{1} · {2}',
-  '輸出勾選影片': 'Export selected videos',
-  '輸出失敗': 'Export failed',
-  '輸出完成 {0} 支{1}，': 'Exported {0}{1},',
-  '輸出重新編碼 H.264 MP4 到「裁切結果」資料夾，原檔不動。':
-      'Exports a re-encoded H.264 MP4 to the "Crop results" folder; the original file is unchanged.',
-  '轉檔失敗': 'Conversion failed',
-  '轉檔失敗（{0}）': 'Conversion failed ({0})',
-  '轉檔失敗：{0}': 'Conversion failed: {0}',
-  '轉檔沒有進度（{0} 無法啟動或解碼卡住）':
-      'Transcoding isn\'t progressing ({0} couldn\'t start or decoding is stuck)',
-  '轉檔逾時': 'Conversion timed out',
   '返回': 'Back',
   '逐幀': 'Frame by frame',
   '逐幀失敗（此格式不支援）': 'Frame stepping failed (unsupported format)',
   '逐幀模式': 'Frame-by-frame mode',
   '這不是 AI 生成新畫面，只是把現有的幀混合重排。':
       'This doesn\'t generate new frames with AI; it just blends and rearranges existing frames.',
-  '這個資料夾沒有影片': 'No videos in this folder',
   '這個選項決定怎麼壓。非 HDR 影片不受影響。':
       'This option decides how it\'s compressed. Non-HDR videos are unaffected.',
   '這個選項決定用什麼方法計算，影響銳利度與邊緣乾不乾淨。':
       'This option decides the calculation method, affecting sharpness and edge cleanliness.',
-  '這支之前掃描過，舊檔已不在原位置：':
-      'This was scanned before, but the old file is no longer in its original location:',
-  '這支與之前掃描過的影片重複，舊檔還在：':
-      'This duplicates a previously scanned video; the old file is still there:',
   '通知權限已允許': 'Notification permission granted',
   '通知權限未允許': 'Notification permission not granted',
   '進度條': 'Seek bar',
   '適合誰': 'Who it\'s for',
   '選 BT.2390 就好。覺得 HDR 影片太暗可以試 Mobius；':
       'BT.2390 is a good choice. If HDR videos look too dark, try Mobius;',
-  '選擇要去黑邊的資料夾': 'Choose a folder to remove black bars from',
-  '選擇要檢查重複的資料夾': 'Choose folders to check for duplicates',
-  '選資料夾，批次偵測左右黑邊並輸出直立影片':
-      'Choose a folder to batch-detect left/right black bars and export portrait videos',
-  '選資料夾，用畫面指紋找重複與長短版；掃描過的會記住':
-      'Choose a folder and use frame fingerprints to find duplicates and longer/shorter versions; scanned items are remembered',
   '選項差別': 'Option differences',
   '還原': 'Restore',
   '還原視窗': 'Restore window',
@@ -605,10 +471,6 @@ const Map<String, String> enStrings = {
   '鎖定': 'Lock',
   '鎖定控制': 'Lock controls',
   '長按暫時倍速': 'Long-press for temporary speed',
-  '長版': 'Long version',
-  '長版包含短版時會標出短版檔名。':
-      'When the longer version contains the shorter one, the shorter file name is marked.',
-  '長版多出 {0}。{1}': 'Long version has {0} more. {1}',
   '開啟 Windows 預設應用程式設定': 'Open Windows default apps settings',
   '開啟後 GPU 負擔明顯增加，也比較耗電；':
       'Turning it on noticeably increases GPU load and power use;',
@@ -636,8 +498,6 @@ const Map<String, String> enStrings = {
       'Double-tap left/right to rewind / fast-forward (center to play / pause)',
   '離開全螢幕': 'Exit full screen',
   '零拷貝硬解': 'Zero-copy hardware decoding',
-  '需確認': 'Needs confirmation',
-  '需確認 {0} 支 · 無黑邊 {1} 支': 'Needs confirmation: {0} · No black bars: {1}',
   '靜音': 'Mute',
   '音訊延遲（秒）': 'Audio delay (seconds)',
   '音訊直通': 'Audio passthrough',
@@ -658,21 +518,14 @@ const Map<String, String> enStrings = {
   '顯示欄位': 'Display fields',
   '驅動不好的裝置反而可能卡頓。播放頁下方掉幀數字':
       'On devices with poor drivers it may actually stutter. The dropped-frame count at the bottom of the player',
-  '驗證疑似重複：{0}': 'Verifying possible duplicate: {0}',
   '高畫質': 'High quality',
   '高畫質：用更銳利的縮放並開啟去色帶。': 'High quality: Sharper scaling with debanding on.',
   '高解析度影片在效能弱的裝置上可能掉幀。':
       'High-resolution video may drop frames on less powerful devices.',
-  '黑邊比例異常，需人工確認': 'Unusual black-bar ratio; manual confirmation needed',
-  '（{0}）與長版「{1}」': '({0}) and longer version "{1}"',
   '（已匯出獨顯偏好符號，實際渲染 adapter 系統未暴露）':
       '(Discrete-GPU preference symbol exported; actual rendering adapter not exposed by the system)',
   '（無更新說明）': '(No release notes)',
-  '，重新編碼 H.264 MP4，原檔不動': ', re-encoded as H.264 MP4; original file untouched',
   '（無紀錄）': '(no entries)',
-  '，失敗 {0} 支': ', {0} failed',
-  '（直立）': ' (portrait)',
-  '（{0} 支沿用指紋紀錄）': '({0} reused fingerprint records)',
   '（預覽版）': ' (preview)',
   '系統可能會再問一次確認。': 'The system may ask for confirmation again.',
   ' · 可攜式': ' · Portable',
@@ -684,7 +537,6 @@ const Map<String, String> enStrings = {
   '已暫停': 'Paused',
   '找不到這個檔案的系統紀錄，無法刪除': 'No system record for this file; cannot delete',
   '無法開啟系統刪除確認': 'Could not open the system delete confirmation',
-  '{0}（{1}）': '{0} ({1})',
   '階層': 'Hierarchy',
   '匯出設定備份': 'Export settings backup',
   '匯入設定備份': 'Import settings backup',

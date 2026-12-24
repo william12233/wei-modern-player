@@ -13,7 +13,7 @@ void main() {
     expect(tr('媒體庫'), '媒體庫');
     L10n.setLanguage(AppLanguage.en);
     expect(tr('媒體庫'), 'Library');
-    expect(trf('已選 {0} 支', [3]), '3 selected');
+    expect(trf('亮度 {0}%', [3]), 'Brightness 3%');
   });
 
   test('system resolves English device, else zh-TW', () {

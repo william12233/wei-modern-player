@@ -299,43 +299,11 @@ extension _LibraryScan on _LibraryPageState {
     });
   }
 
-  /// Windows duplicate check: the open folder when inside one,
-  /// otherwise pick a folder first.
-  Future<void> _checkDuplicates() async {
-    if (_openFolder != null) {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => DuplicateCheckPage(
-          settings: widget.settings,
-          folderPath: _openFolder!.path,
-          onDeleted: () => _scan(),
-        ),
-      ));
-    } else {
-      await pickFolderAndCheckDuplicates(context, widget.settings,
-          onDeleted: () => _scan());
-    }
-  }
-
-  /// Windows black-bar crop: the open folder when inside one,
-  /// otherwise pick a folder first.
-  Future<void> _cropBars() async {
-    if (_openFolder != null) {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => CropBarsPage(
-          settings: widget.settings,
-          folderPath: _openFolder!.path,
-        ),
-      ));
-    } else {
-      await pickFolderAndCropBars(context, widget.settings);
-    }
-  }
-
   Future<void> _folderActions(FolderEntry f) async {
     final roots = widget.settings.stringOf('libraryRoots', '').split('\n')
       ..removeWhere((e) => e.isEmpty);
     final isCustomRoot = roots.contains(f.dir.path);
-    if (!Platform.isWindows && !isCustomRoot) return;
+    if (!isCustomRoot) return;
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -352,20 +320,6 @@ extension _LibraryScan on _LibraryPageState {
                       fontSize: 14, fontWeight: FontWeight.w600)),
             ),
           ),
-          if (Platform.isWindows)
-            ListTile(
-              leading: const Icon(Icons.file_copy_outlined, size: 20),
-              title: Text(tr('檢查重複影片'), style: TextStyle(fontSize: 14)),
-              subtitle: Text(tr('用畫面指紋找重複與長短版')),
-              onTap: () => Navigator.pop(context, 'duplicates'),
-            ),
-          if (Platform.isWindows)
-            ListTile(
-              leading: const Icon(Icons.crop, size: 20),
-              title: Text(tr('去黑邊轉直立'), style: TextStyle(fontSize: 14)),
-              subtitle: Text(tr('批次偵測左右黑邊，輸出直立影片到裁切結果')),
-              onTap: () => Navigator.pop(context, 'crop'),
-            ),
           if (isCustomRoot)
             ListTile(
               leading: const Icon(Icons.folder_off_outlined, size: 20),
@@ -378,22 +332,7 @@ extension _LibraryScan on _LibraryPageState {
       ),
     );
     if (!mounted) return;
-    if (action == 'duplicates') {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => DuplicateCheckPage(
-          settings: widget.settings,
-          folderPath: f.dir.path,
-          onDeleted: () => _scan(),
-        ),
-      ));
-    } else if (action == 'crop') {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => CropBarsPage(
-          settings: widget.settings,
-          folderPath: f.dir.path,
-        ),
-      ));
-    } else if (action == 'remove') {
+    if (action == 'remove') {
       final ok = await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(

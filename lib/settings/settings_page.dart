@@ -17,8 +17,6 @@ import '../app/navigation.dart';
 import '../app/shared_widgets.dart';
 import '../app/window_assoc.dart';
 import '../crash_log.dart';
-import '../tools/crop_page.dart';
-import '../tools/duplicate_page.dart';
 import '../l10n.dart';
 import '../library/meta_probe.dart';
 import '../path_diagnostics.dart';
