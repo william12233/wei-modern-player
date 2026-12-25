@@ -374,7 +374,20 @@ List<OpenItem> parseIntentMap(Map<Object?, Object?>? raw) {
 }
 
 /// One registry value WMP writes for Windows file associations.
-typedef WindowsRegEntry = ({String key, String? valueName, String data});
+/// [data] null means delete that value (used to clean the old
+/// shared WMP.Video/WMP.Audio OpenWithProgids registrations).
+typedef WindowsRegEntry = ({String key, String? valueName, String? data});
+
+/// Per-extension ProgId, e.g. WMP.mp4. Explorer's Details type
+/// column shows the default ProgId's friendly type name, so one
+/// shared WMP.Video ProgId made every container read "WMP Video";
+/// per-extension ProgIds read "MP4 Video", "MKV Video", ...
+String windowsProgIdForExtension(String ext) => 'WMP.$ext';
+
+/// Friendly type name for [ext], e.g. "MP4 Video" / "FLAC Audio".
+/// Plain ASCII so no registry encoding path can garble it.
+String windowsTypeNameForExtension(String ext, {required bool video}) =>
+    '${ext.toUpperCase()} ${video ? 'Video' : 'Audio'}';
 
 /// Every registry value that makes WMP appear in Explorer's
 /// "Open with" list and in Settings > Default apps, for both the
@@ -388,18 +401,16 @@ typedef WindowsRegEntry = ({String key, String? valueName, String data});
 List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
   final exeName = exePath.split(RegExp(r'[\\/]')).last;
   final entries = <WindowsRegEntry>[];
-  void add(String key, String? valueName, String data) =>
+  void add(String key, String? valueName, String? data) =>
       entries.add((key: key, valueName: valueName, data: data));
-  for (final (progId, label) in [
-    ('WMP.Video', 'WMP Video'),
-    ('WMP.Audio', 'WMP Audio'),
-  ]) {
+  void addProgId(String progId, String label, {required bool video}) {
     final base = r'HKCU\Software\Classes\' + progId;
     add(base, null, label);
+    add(base, 'FriendlyTypeName', label);
     add(base + r'\DefaultIcon', null, '"$exePath",0');
     add(base + r'\shell\open', 'FriendlyAppName', 'WMP');
     add(base + r'\shell\open\command', null, '"$exePath" "%1"');
-    if (progId == 'WMP.Video') {
+    if (video) {
       // Point Explorer at Windows' built-in media thumbnail
       // provider for our ProgId; without a thumbnail handler the
       // Shell falls back to DefaultIcon, so Explorer (and any
@@ -411,6 +422,26 @@ List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
           '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}');
     }
   }
+
+  for (final ext in videoExtensions) {
+    addProgId(windowsProgIdForExtension(ext),
+        windowsTypeNameForExtension(ext, video: true),
+        video: true);
+  }
+  for (final ext in audioExtensions) {
+    addProgId(windowsProgIdForExtension(ext),
+        windowsTypeNameForExtension(ext, video: false),
+        video: false);
+  }
+  // Legacy shared ProgIds stay defined (open command + icon +
+  // thumbnail) so extensions the user already set to WMP keep
+  // opening: their UserChoice still names WMP.Video/WMP.Audio and
+  // Windows will not let an app rewrite UserChoice. They are no
+  // longer offered in OpenWithProgids/Capabilities (deleted below);
+  // re-picking WMP as default switches to the per-extension
+  // ProgId and its container type name.
+  addProgId('WMP.Video', 'WMP Video', video: true);
+  addProgId('WMP.Audio', 'WMP Audio', video: false);
   add(r'HKCU\Software\WMP\Capabilities', 'ApplicationName', 'WMP');
   add(r'HKCU\Software\WMP\Capabilities', 'ApplicationDescription',
       'Wei Modern Player');
@@ -423,12 +454,17 @@ List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
   add(appBase + r'\DefaultIcon', null, '"$exePath",0');
   add(appBase + r'\shell\open', 'FriendlyAppName', 'WMP');
   add(appBase + r'\shell\open\command', null, '"$exePath" "%1"');
-  for (final (exts, progId) in [
+  for (final (exts, legacyProgId) in [
     (videoExtensions, 'WMP.Video'),
     (audioExtensions, 'WMP.Audio'),
   ]) {
     for (final ext in exts) {
+      final progId = windowsProgIdForExtension(ext);
       add(r'HKCU\Software\Classes\.' + ext + r'\OpenWithProgids', progId, '');
+      // Clean the old shared-ProgId registration so Open with does
+      // not list WMP twice for the same extension.
+      add(r'HKCU\Software\Classes\.' + ext + r'\OpenWithProgids',
+          legacyProgId, null);
       add(r'HKCU\Software\Classes\.' + ext + r'\OpenWithList\' + exeName, null,
           '');
       add(r'HKCU\Software\WMP\Capabilities\FileAssociations', '.$ext', progId);
@@ -444,16 +480,24 @@ List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
 /// tests and as a fallback path).
 List<List<String>> windowsAssociationRegCommands(String exePath) => [
       for (final e in windowsAssociationEntries(exePath))
-        [
-          'add',
-          e.key,
-          if (e.valueName == null) ...['/ve'] else ...['/v', e.valueName!],
-          '/t',
-          'REG_SZ',
-          '/d',
-          e.data,
-          '/f',
-        ],
+        if (e.data == null)
+          [
+            'delete',
+            e.key,
+            if (e.valueName == null) ...['/ve'] else ...['/v', e.valueName!],
+            '/f',
+          ]
+        else
+          [
+            'add',
+            e.key,
+            if (e.valueName == null) ...['/ve'] else ...['/v', e.valueName!],
+            '/t',
+            'REG_SZ',
+            '/d',
+            e.data!,
+            '/f',
+          ],
     ];
 
 /// Bump when the written registry set changes in a way existing
@@ -466,7 +510,9 @@ List<List<String>> windowsAssociationRegCommands(String exePath) => [
 /// build — the user runs portable only, and preview.9 still showed
 /// garble, so the portable-detection gate / launch path could not
 /// be trusted to reach the overwrite.)
-const int windowsAssociationVersion = 3;
+// v4: per-extension ProgIds (WMP.mp4 = "MP4 Video") so Explorer's
+// type column shows the container, not "WMP Video" for everything.
+const int windowsAssociationVersion = 4;
 
 /// Marker stored after a successful registration; auto-register
 /// reruns when the exe moves OR the registration version bumps.
@@ -497,7 +543,11 @@ String windowsAssociationRegFile(String exePath) {
     b.write('\r\n[$key]\r\n');
     for (final e in entry.value) {
       final name = e.valueName == null ? '@' : '"${esc(e.valueName!)}"';
-      b.write('$name="${esc(e.data)}"\r\n');
+      if (e.data == null) {
+        b.write('$name=-\r\n');
+      } else {
+        b.write('$name="${esc(e.data!)}"\r\n');
+      }
     }
   }
   return b.toString();

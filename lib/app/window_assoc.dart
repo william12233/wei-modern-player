@@ -59,10 +59,10 @@ Future<bool> registerWindowsAssociations() async {
     }
     final check = await Process.run('reg.exe', [
       'query',
-      r'HKCU\Software\Classes\WMP.Video',
+      r'HKCU\Software\Classes\WMP.mp4',
       '/ve',
     ]);
-    if (check.exitCode != 0 || !'${check.stdout}'.contains('WMP Video')) {
+    if (check.exitCode != 0 || !'${check.stdout}'.contains('MP4 Video')) {
       CrashLog.record('assoc-register',
           'readback mismatch exit ${check.exitCode}: ${check.stdout} ${check.stderr}');
       return false;

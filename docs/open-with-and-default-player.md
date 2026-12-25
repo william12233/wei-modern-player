@@ -51,7 +51,10 @@
 ## Windows 實作
 
 - **安裝版**：Inno Setup 註冊 27 個影片 + 23 個音訊副檔名：
-  WMP.Video / WMP.Audio ProgId（含 FriendlyAppName）、OpenWithProgids、
+  每副檔名一個 ProgId（WMP.mp4 =「MP4 Video」，檔案總管類型欄顯示
+  封裝類型；舊 WMP.Video/WMP.Audio 只留開啟 shim 讓既有預設不斷，
+  舊 OpenWithProgids 註冊清除，重新選 WMP 為預設即換新 ProgId）、
+  OpenWithProgids、
   OpenWithList、`Software\WMP\Capabilities\FileAssociations` +
   `RegisteredApplications`、以及
   `Software\Classes\Applications\<exe>`（FriendlyAppName、

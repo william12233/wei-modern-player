@@ -113,8 +113,20 @@ void main() {
             reason: 'installer capabilities missing .$ext');
       }
       expect(iss, contains('RegisteredApplications'));
+      // Per-extension ProgIds: Explorer type column shows the
+      // container ("MP4 Video"), not one shared "WMP Video".
+      for (final ext in mediaExtensions) {
+        expect(iss, contains('Classes\\WMP.$ext"'),
+            reason: 'installer missing ProgId WMP.$ext');
+        expect(iss, contains('ValueData: "WMP.$ext"'),
+            reason: 'installer capabilities must map .$ext to WMP.$ext');
+      }
+      expect(iss, contains('"MP4 Video"'));
+      expect(iss, contains('"MKV Video"'));
+      expect(iss, contains('"FLAC Audio"'));
+      // Legacy shared ProgIds: shim kept, OpenWithProgids cleaned.
       expect(iss, contains('WMP.Video'));
-      expect(iss, contains('WMP.Audio'));
+      expect(iss, contains('deletevalue'));
     });
 
     test('android patch claims view/send for video+audio', () {
@@ -146,12 +158,35 @@ void main() {
               e.valueName == name &&
               (data == null || e.data == data));
       expect(has(r'Classes\WMP.Video\shell\open', 'FriendlyAppName', 'WMP'),
+          isTrue,
+          reason: 'legacy ProgId shim keeps existing defaults opening');
+      // Per-extension ProgId + container type name.
+      expect(has(r'Classes\WMP.mp4', null, 'MP4 Video'), isTrue);
+      expect(has(r'Classes\WMP.mp4', 'FriendlyTypeName', 'MP4 Video'), isTrue);
+      expect(has(r'Classes\WMP.mkv', null, 'MKV Video'), isTrue);
+      expect(has(r'Classes\WMP.flac', null, 'FLAC Audio'), isTrue);
+      for (final ext in mediaExtensions) {
+        expect(has('Classes\\WMP.$ext', null), isTrue,
+            reason: 'missing ProgId WMP.$ext');
+        expect(has(r'Capabilities\FileAssociations', '.$ext', 'WMP.$ext'),
+            isTrue,
+            reason: 'capabilities .$ext must map to WMP.$ext');
+        expect(has('.$ext\\OpenWithProgids', 'WMP.$ext', ''), isTrue,
+            reason: 'OpenWithProgids .$ext must offer WMP.$ext');
+      }
+      // Old shared OpenWithProgids registrations are deleted so
+      // Open with does not list WMP twice.
+      expect(
+          entries.any((e) =>
+              e.key.endsWith(r'.mp4\OpenWithProgids') &&
+              e.valueName == 'WMP.Video' &&
+              e.data == null),
           isTrue);
       expect(has(r'Capabilities', 'ApplicationIcon'), isTrue);
       // Thumbnail handler: without it Explorer/details view shows
       // the WMP app icon instead of a video frame.
       expect(
-          has(r'Classes\WMP.Video\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}',
+          has(r'Classes\WMP.mp4\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}',
               null, '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}'),
           isTrue);
       expect(
@@ -172,7 +207,9 @@ void main() {
       }
       final reg = windowsAssociationRegFile(r'D:\WMP\wei_modern_player.exe');
       expect(reg, startsWith('Windows Registry Editor Version 5.00'));
-      expect(reg, contains(r'[HKEY_CURRENT_USER\Software\Classes\WMP.Video]'));
+      expect(reg, contains(r'[HKEY_CURRENT_USER\Software\Classes\WMP.mp4]'));
+      expect(reg, contains('"WMP.Video"=-'),
+          reason: 'old OpenWithProgids value must be deleted');
       expect(reg, contains(r'@="\"D:\\WMP\\wei_modern_player.exe\" \"%1\""'));
       expect(reg, contains('"FriendlyAppName"="WMP"'));
       // Encoding regression 2026-12-23: the .reg was written as
@@ -190,8 +227,9 @@ void main() {
       // v3: type labels are plain English so no encoding path
       // can garble them again (still garbled on preview.9,
       // 2026-12-23, portable build only).
-      expect(reg, contains('@="WMP Video"'));
-      expect(reg, contains('@="WMP Audio"'));
+      expect(reg, contains('@="MP4 Video"'));
+      expect(reg, contains('@="MKV Video"'));
+      expect(reg, contains('@="FLAC Audio"'));
       expect(RegExp(r'[^\x00-\x7F]').hasMatch(reg), isFalse,
           reason: 'registry values must stay ASCII');
       // Existing installs must re-register over garbled values:
@@ -209,8 +247,10 @@ void main() {
         'SupportedTypes',
         'OpenWithList',
         'ApplicationIcon',
-        'WMP Video',
-        'WMP Audio',
+        'MP4 Video',
+        'MKV Video',
+        'FLAC Audio',
+        'FriendlyTypeName',
         'ShellEx',
         '{9DBD2C50-62AD-11D0-B806-00C04FD706EC}',
       ]) {
@@ -229,6 +269,8 @@ void main() {
       expect(shouldRegisterWindowsAssociations(exe, exe), isTrue);
       expect(shouldRegisterWindowsAssociations('$exe|v1', exe), isTrue);
       expect(shouldRegisterWindowsAssociations('$exe|v2', exe), isTrue);
+      expect(shouldRegisterWindowsAssociations('$exe|v3', exe), isTrue,
+          reason: 'v4 per-extension ProgIds must re-register');
       expect(
           shouldRegisterWindowsAssociations(
               windowsAssociationMarker(r'D:\WMP-old\wei_modern_player.exe'),
