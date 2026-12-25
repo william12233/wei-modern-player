@@ -723,6 +723,39 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
+  testWidgets('keys work after focus is stolen by a button', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    final engine = _SeekEngine();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        engineOverride: engine,
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    // Clicking a control steals focus from the player Focus node;
+    // shortcuts used to die from then on (Windows report).
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(engine.playPauses, 1);
+    expect(engine.seeks, [const Duration(seconds: 10)]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+    // Handler removed on dispose: keys no longer reach the engine.
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(engine.playPauses, 1);
+  });
+
   // Renderer name is not a permanent player chip (2026-12-23);
   // it lives in the decoder panel.
   testWidgets('gpu-next label only in decoder panel, not top bar',

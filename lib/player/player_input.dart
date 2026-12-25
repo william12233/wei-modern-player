@@ -143,7 +143,18 @@ extension _PlayerInput on _PlayerPageState {
     _wake();
   }
 
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+  bool _hardwareKey(KeyEvent event) {
+    if (!mounted) return false;
+    // A dialog/menu route on top owns the keyboard (Esc closes
+    // it, space activates its buttons); don't act behind it.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return false;
+    // Never steal keys from a text field.
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext?.widget is EditableText) return false;
+    return _onKey(event) == KeyEventResult.handled;
+  }
+
+  KeyEventResult _onKey(KeyEvent event) {
     // Held arrow keys repeat: each repeat is another ±step, and
     // the steps accumulate (see _seekStepBy) instead of every
     // repeat seeking from the same lagging position.

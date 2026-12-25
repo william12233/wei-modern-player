@@ -286,6 +286,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           renderer: dbg.renderer);
     }
     PlayerActivity.enter();
+    // Global key handler: Focus autofocus only fires once, and
+    // clicking any button/slider/menu steals focus for good,
+    // after which every shortcut silently died on Windows.
+    HardwareKeyboard.instance.addHandler(_hardwareKey);
     CrashLog.breadcrumb('player enter');
     WidgetsBinding.instance.addObserver(this);
     if (Platform.isWindows) {
@@ -544,6 +548,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         CrashLog.recordCaught('player_page brightness reset', e, st);
       });
     }
+    HardwareKeyboard.instance.removeHandler(_hardwareKey);
     _stats.dispose();
     _focusNode.dispose();
     WakelockPlus.disable();
@@ -649,7 +654,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         child: Focus(
           focusNode: _focusNode,
           autofocus: true,
-          onKeyEvent: _onKey,
           child: Scaffold(
             // Windows gpu-next draws behind the Flutter window: the
             // scaffold must stay transparent or it occludes the video.
