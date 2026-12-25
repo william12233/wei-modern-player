@@ -1224,7 +1224,7 @@ def patch_windows() -> None:
                 '// (Explorer) currently holds it. Attaching to the\n'
                 '// foreground thread input queue lifts the foreground\n'
                 '// lock for SetForegroundWindow.\n'
-                'void BringWindowToFront(HWND hwnd) {\n'
+                'void BringWindowToFront(HWND hwnd, HWND focus_hwnd = nullptr) {\n'
                 '  if (!hwnd) return;\n'
                 '  if (::IsIconic(hwnd)) {\n'
                 '    ::ShowWindow(hwnd, SW_RESTORE);\n'
@@ -1246,7 +1246,7 @@ def patch_windows() -> None:
                 '  ::BringWindowToTop(hwnd);\n'
                 '  ::SetForegroundWindow(hwnd);\n'
                 '  ::SetActiveWindow(hwnd);\n'
-                '  ::SetFocus(hwnd);\n'
+                '  ::SetFocus(focus_hwnd ? focus_hwnd : hwnd);\n'
                 '  if (attached) {\n'
                 '    ::AttachThreadInput(current_thread, foreground_thread, '
                 'FALSE);\n'
@@ -1297,7 +1297,7 @@ def patch_windows() -> None:
                 "             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> "
                 "result) {\n"
                 "        if (call.method_name() == \"bringToFront\") {\n"
-                "          BringWindowToFront(GetHandle());\n"
+                "          BringWindowToFront(GetHandle(), GetChildContent());\n"
                 "          result->Success();\n"
                 "        } else if (call.method_name() == \"notifyAssocChanged\") {\n"
                 "          ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST,\n"
@@ -1317,7 +1317,7 @@ def patch_windows() -> None:
                 "    this->Show();\n"
                 "    // Launched by Explorer (file association): come to the\n"
                 "    // front instead of opening behind Explorer.\n"
-                "    BringWindowToFront(GetHandle());\n"
+                "    BringWindowToFront(GetHandle(), GetChildContent());\n"
                 "  });")
             fw_cpp.write_text(cpp, encoding="utf-8")
     print("windows patched")
@@ -1378,7 +1378,8 @@ def verify() -> None:
         for token in ("BringWindowToFront", "AttachThreadInput",
                       "SetForegroundWindow", "BringWindowToTop",
                       "wmp/window", "bringToFront", "gpuAdapters",
-                      "notifyAssocChanged", "SHCNE_ASSOCCHANGED",
+                      "notifyAssocChanged", "SHCNE_ASSOCCHANGED", "GetChildContent",
+                      "WM_KEYDOWN",
                      "EnumAdapters1"):
             assert token in text, f"foreground patch failed: {token}"
 

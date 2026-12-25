@@ -49,6 +49,11 @@ class Win32Window {
   // window properties. Returns nullptr if the window has been destroyed.
   HWND GetHandle();
 
+  // Hosted content (the Flutter view) handle, or nullptr. Keyboard
+  // focus must land here, not on the top-level window: key messages
+  // sent to the top level never reach the Flutter engine.
+  HWND GetChildContent();
+
   // If true, closing this window will quit the application.
   void SetQuitOnClose(bool quit_on_close);
 

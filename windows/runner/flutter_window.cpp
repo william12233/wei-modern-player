@@ -13,7 +13,7 @@ namespace {
 // (Explorer) currently holds it. Attaching to the
 // foreground thread input queue lifts the foreground
 // lock for SetForegroundWindow.
-void BringWindowToFront(HWND hwnd) {
+void BringWindowToFront(HWND hwnd, HWND focus_hwnd = nullptr) {
   if (!hwnd) return;
   if (::IsIconic(hwnd)) {
     ::ShowWindow(hwnd, SW_RESTORE);
@@ -33,7 +33,11 @@ void BringWindowToFront(HWND hwnd) {
   ::BringWindowToTop(hwnd);
   ::SetForegroundWindow(hwnd);
   ::SetActiveWindow(hwnd);
-  ::SetFocus(hwnd);
+  // Focus the Flutter view, never the top level: WM_KEYDOWN sent
+  // to the top-level window is not forwarded to the engine, so
+  // every shortcut died when a video was opened from Explorer
+  // (this ran last, overriding WM_ACTIVATE's SetFocus(child)).
+  ::SetFocus(focus_hwnd ? focus_hwnd : hwnd);
   if (attached) {
     ::AttachThreadInput(current_thread, foreground_thread, FALSE);
   }
@@ -102,7 +106,7 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         if (call.method_name() == "bringToFront") {
-          BringWindowToFront(GetHandle());
+          BringWindowToFront(GetHandle(), GetChildContent());
           result->Success();
         } else if (call.method_name() == "notifyAssocChanged") {
           // Explorer caches association type names/icons; without
@@ -124,7 +128,7 @@ bool FlutterWindow::OnCreate() {
     this->Show();
     // Launched by Explorer (file association): come to the
     // front instead of opening behind Explorer.
-    BringWindowToFront(GetHandle());
+    BringWindowToFront(GetHandle(), GetChildContent());
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -158,6 +162,25 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+    case WM_CHAR:
+    case WM_SYSCHAR:
+    case WM_DEADCHAR:
+    case WM_SYSDEADCHAR:
+    case WM_IME_STARTCOMPOSITION:
+    case WM_IME_ENDCOMPOSITION:
+    case WM_IME_COMPOSITION:
+      // Belt and braces: if focus ever lands on the top level
+      // (window_manager show/focus, activation races), key input
+      // must still reach the Flutter view instead of dying here.
+      if (HWND child = GetChildContent()) {
+        ::SetFocus(child);
+        return ::SendMessageW(child, message, wparam, lparam);
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
