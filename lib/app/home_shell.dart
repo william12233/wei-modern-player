@@ -125,6 +125,8 @@ class _HomeShellState extends State<HomeShell> {
         title: items.first.title,
         items: items,
         onExit: _exitPlayerOnly,
+        // Windows Explorer open: title only, no back arrow.
+        showBackButton: !Platform.isWindows,
       );
     }
     final narrow = widthClassOf(context) == WidthClass.compact;

@@ -594,11 +594,12 @@ List<int> windowsAssociationRegFileBytes(String exePath) {
 /// cold start goes straight to playback with no library, and
 /// back/close exits cleanly back to the source app instead of
 /// dropping into the library. Launching from the app icon is the
-/// only way into the library. When WMP is already running as the
-/// user's own library session, an external file plays in that
-/// session and back returns to the library (closing would destroy
-/// the session the user opened themselves); a player-only session
-/// stays player-only across forwarded files and exits on close.
+/// only way into the library. On Windows an external file never
+/// hijacks a running library session: it plays in its own
+/// player-only window/process, so closing it leaves the library
+/// window exactly where it was (foreground or background) instead
+/// of pulling it to the front. A player-only session stays
+/// player-only across forwarded files and exits on close.
 enum OpenMode { library, playerOnly }
 
 enum PlayerBackAction { exitToSource, backToLibrary }
@@ -621,4 +622,32 @@ OpenMode resolveOpenMode({
 PlayerBackAction backActionFor(OpenMode mode) => switch (mode) {
       OpenMode.playerOnly => PlayerBackAction.exitToSource,
       OpenMode.library => PlayerBackAction.backToLibrary,
+    };
+
+/// Windows runs two independent single-instance domains: the
+/// library (icon launch) and the external-open player. A launch
+/// only forwards to a running instance of the SAME kind — an
+/// Explorer double-click must not be swallowed by the library
+/// window (closing the video would then surface the library),
+/// and an icon launch must not surface the player window.
+enum WindowsInstanceKind { library, playerOnly }
+
+WindowsInstanceKind windowsInstanceKindForLaunch(
+        {required bool hasExternalItems}) =>
+    hasExternalItems
+        ? WindowsInstanceKind.playerOnly
+        : WindowsInstanceKind.library;
+
+bool shouldForwardWindowsLaunch({
+  required WindowsInstanceKind launch,
+  required WindowsInstanceKind running,
+}) =>
+    launch == running;
+
+/// Per-kind rendezvous file, so library and player processes can
+/// run side by side without overwriting each other's endpoint.
+String windowsInstanceStateFileName(WindowsInstanceKind kind) =>
+    switch (kind) {
+      WindowsInstanceKind.library => 'wmp_instance_library.json',
+      WindowsInstanceKind.playerOnly => 'wmp_instance_player.json',
     };

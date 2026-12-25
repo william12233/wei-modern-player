@@ -52,6 +52,7 @@ class PlayerPage extends StatefulWidget {
     this.queue = const [],
     this.items = const [],
     this.onExit,
+    this.showBackButton = true,
     this.engineOverride,
     this.debugStats,
   });
@@ -71,6 +72,11 @@ class PlayerPage extends StatefulWidget {
   /// When embedded as the cold-start page (direct-to-player), back
   /// goes to the library through this instead of popping a route.
   final Future<void> Function()? onExit;
+
+  /// Windows external open: top-left is just the title, no back
+  /// arrow (there is nowhere to go back to; the window close
+  /// button exits). In-app playback keeps the arrow.
+  final bool showBackButton;
 
   /// Test seam for the UI self-check: a fake engine renders the
   /// overlay with canned state, no real video. Null in production.

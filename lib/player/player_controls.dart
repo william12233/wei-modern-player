@@ -237,9 +237,11 @@ extension _PlayerControls on _PlayerPageState {
             ),
             child: Row(
               children: [
-                _bareIcon(Icons.arrow_back_ios_new,
-                    label: tr('返回'), size: 18, onTap: _exitPlayer),
-                const SizedBox(width: 10),
+                if (widget.showBackButton) ...[
+                  _bareIcon(Icons.arrow_back_ios_new,
+                      label: tr('返回'), size: 18, onTap: _exitPlayer),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: Platform.isWindows
                       // Translucent caption: drag to move, double-tap

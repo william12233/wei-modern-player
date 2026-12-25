@@ -85,11 +85,18 @@ Future<void> main(List<String> args) async {
     // 2026-12-23). On the forward path we await it (bounded)
     // because exit(0) would kill the unawaited future.
     final associationRegistration = autoRegisterWindowsAssociations(settings);
+    // Two single-instance domains: an Explorer open only forwards
+    // to a running player-only window, never to the library, so
+    // the library keeps its foreground/background state untouched
+    // and closing the video does not surface it. An icon launch
+    // only forwards to the library.
+    final instanceKind = windowsInstanceKindForLaunch(
+        hasExternalItems: initialItems.isNotEmpty);
     if (settings.boolOf('singleInstance', true) &&
-        await SingleInstance.forwardIfRunning(initialItems)) {
-      // Handed to the running instance (library session plays it and
-      // back returns to the library; player-only session swaps the
-      // file and still exits on close). Exit before any window.
+        await SingleInstance.forwardIfRunning(initialItems,
+            kind: instanceKind)) {
+      // Handed to the same-kind running instance. Exit before
+      // any window.
       await associationRegistration.timeout(const Duration(seconds: 5),
           onTimeout: () {});
       exit(0);
@@ -137,7 +144,9 @@ Future<void> main(List<String> args) async {
         await windowManager.restore();
         await bringWmpWindowToFront();
         OpenCoordinator.instance.emitExternal(items);
-      });
+      },
+          kind: windowsInstanceKindForLaunch(
+              hasExternalItems: initialItems.isNotEmpty));
     }
   }
 }

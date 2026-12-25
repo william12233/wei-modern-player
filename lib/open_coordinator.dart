@@ -313,8 +313,8 @@ int systemVolumeIndexOf(double percent, int max) {
 /// local processes from injecting file paths. A stale file from a
 /// crashed instance simply fails to connect and is taken over.
 class SingleInstance {
-  static File get _stateFile =>
-      File('${Directory.systemTemp.path}/wmp_instance.json');
+  static File _stateFileFor(WindowsInstanceKind kind) => File(
+      '${Directory.systemTemp.path}/${windowsInstanceStateFileName(kind)}');
 
   static String encodeMessage(String token, List<OpenItem> items) =>
       jsonEncode({
@@ -345,10 +345,12 @@ class SingleInstance {
   /// Try to hand [items] to a running instance. True = forwarded,
   /// this process should exit. Empty items still forwards (bring the
   /// running window to front instead of opening a second one).
-  static Future<bool> forwardIfRunning(List<OpenItem> items) async {
+  static Future<bool> forwardIfRunning(List<OpenItem> items,
+      {required WindowsInstanceKind kind}) async {
     try {
-      if (!_stateFile.existsSync()) return false;
-      final state = jsonDecode(await _stateFile.readAsString());
+      final stateFile = _stateFileFor(kind);
+      if (!stateFile.existsSync()) return false;
+      final state = jsonDecode(await stateFile.readAsString());
       if (state is! Map) return false;
       final port = (state['port'] as num?)?.toInt();
       final token = state['token'] as String?;
@@ -383,11 +385,12 @@ class SingleInstance {
   /// Become the running instance. [onForwarded] receives items from
   /// later launches (empty list = just bring window to front).
   static Future<void> startServer(
-      void Function(List<OpenItem> items) onForwarded) async {
+      void Function(List<OpenItem> items) onForwarded,
+      {required WindowsInstanceKind kind}) async {
     final token = List.generate(
         24, (_) => math.Random.secure().nextInt(16).toRadixString(16)).join();
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    await _stateFile.writeAsString(
+    await _stateFileFor(kind).writeAsString(
         jsonEncode({'port': server.port, 'token': token, 'pid': pid}));
     server.listen((socket) {
       socket

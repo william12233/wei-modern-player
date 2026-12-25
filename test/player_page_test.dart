@@ -325,6 +325,27 @@ void main() {
     expect(find.text('test.mp4'), findsWidgets);
   });
 
+  testWidgets('external open top bar: title only, no back arrow',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 450);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    await tester.pumpWidget(MaterialApp(
+      home: PlayerPage(
+        settings: settings,
+        path: '/fake/movie.mp4',
+        title: 'movie.mp4',
+        showBackButton: false,
+        engineOverride: _SeekEngine(),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
+    expect(find.text('movie.mp4'), findsWidgets);
+  });
+
   // Seek bar: layout row stays the original 12dp (bottom bar height
   // unchanged); only the trigger widens via an overflow layer 12dp
   // above/below. Button row and outside taps must not seek.

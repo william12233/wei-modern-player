@@ -336,10 +336,29 @@ void openModeTests() {
       expect(backActionFor(mode), PlayerBackAction.backToLibrary);
     });
 
-    test('forwarded to running library session: stays library', () {
-      final mode = resolveOpenMode(
-          coldStartExternal: false, forwardedToPlayerOnly: false);
-      expect(backActionFor(mode), PlayerBackAction.backToLibrary);
+    test('windows external open never forwards to library', () {
+      final launch =
+          windowsInstanceKindForLaunch(hasExternalItems: true);
+      expect(launch, WindowsInstanceKind.playerOnly);
+      expect(
+          shouldForwardWindowsLaunch(
+              launch: launch, running: WindowsInstanceKind.library),
+          isFalse,
+          reason: 'closing the video must not surface the library');
+      expect(
+          shouldForwardWindowsLaunch(
+              launch: launch, running: WindowsInstanceKind.playerOnly),
+          isTrue);
+      final icon = windowsInstanceKindForLaunch(hasExternalItems: false);
+      expect(icon, WindowsInstanceKind.library);
+      expect(
+          shouldForwardWindowsLaunch(
+              launch: icon, running: WindowsInstanceKind.playerOnly),
+          isFalse);
+      expect(
+          windowsInstanceStateFileName(WindowsInstanceKind.library),
+          isNot(windowsInstanceStateFileName(
+              WindowsInstanceKind.playerOnly)));
     });
 
     test('forwarded to player-only session: stays player-only', () {
