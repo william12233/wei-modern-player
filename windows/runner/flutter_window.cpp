@@ -5,6 +5,7 @@
 #include <flutter/standard_method_codec.h>
 #include <windows.h>
 #include <dxgi.h>
+#include <shlobj.h>
 #pragma comment(lib, "dxgi.lib")
 
 namespace {
@@ -102,6 +103,14 @@ bool FlutterWindow::OnCreate() {
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         if (call.method_name() == "bringToFront") {
           BringWindowToFront(GetHandle());
+          result->Success();
+        } else if (call.method_name() == "notifyAssocChanged") {
+          // Explorer caches association type names/icons; without
+          // SHCNE_ASSOCCHANGED a re-registration (e.g. per-extension
+          // ProgIds replacing "WMP Video") may not show until
+          // Explorer restarts.
+          ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr,
+                           nullptr);
           result->Success();
         } else if (call.method_name() == "gpuAdapters") {
           result->Success(flutter::EncodableValue(GpuAdapters()));

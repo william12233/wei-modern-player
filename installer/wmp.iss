@@ -56,7 +56,7 @@ Name: "{autodesktop}\WMP"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
 ; NOTE: this file must stay UTF-8 WITH BOM (Chinese UI strings).
-; Per-extension ProgIds (WMP.mp4 = "MP4 Video") since v4: Explorer
+; Per-extension ProgIds (WMP.mp4 = "MP4 Video") since v4/v5: Explorer
 ; Details type column shows the default ProgId friendly type name,
 ; so one shared WMP.Video made every container read "WMP Video".
 ; Legacy WMP.Video/WMP.Audio stay defined so existing UserChoice
@@ -372,261 +372,313 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}"; ValueType: s
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\DefaultIcon"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "WMP"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\.mp4"; ValueType: string; ValueData: "WMP.mp4"
 Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "WMP.mp4"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp4"; ValueData: "WMP.mp4"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mkv"; ValueType: string; ValueData: "WMP.mkv"
 Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "WMP.mkv"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mkv"; ValueData: "WMP.mkv"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.avi"; ValueType: string; ValueData: "WMP.avi"
 Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "WMP.avi"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.avi\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".avi"; ValueData: "WMP.avi"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mov"; ValueType: string; ValueData: "WMP.mov"
 Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "WMP.mov"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mov\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mov"; ValueData: "WMP.mov"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.webm"; ValueType: string; ValueData: "WMP.webm"
 Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "WMP.webm"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.webm\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "WMP.webm"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ts"; ValueType: string; ValueData: "WMP.ts"
 Root: HKA; Subkey: "Software\Classes\.ts\OpenWithProgids"; ValueType: string; ValueName: "WMP.ts"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ts\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ts\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ts"; ValueData: "WMP.ts"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m2ts"; ValueType: string; ValueData: "WMP.m2ts"
 Root: HKA; Subkey: "Software\Classes\.m2ts\OpenWithProgids"; ValueType: string; ValueName: "WMP.m2ts"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m2ts\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m2ts\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m2ts"; ValueData: "WMP.m2ts"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".m2ts"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mts"; ValueType: string; ValueData: "WMP.mts"
 Root: HKA; Subkey: "Software\Classes\.mts\OpenWithProgids"; ValueType: string; ValueName: "WMP.mts"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mts\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mts\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mts"; ValueData: "WMP.mts"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mts"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.wmv"; ValueType: string; ValueData: "WMP.wmv"
 Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "WMP.wmv"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wmv"; ValueData: "WMP.wmv"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.flv"; ValueType: string; ValueData: "WMP.flv"
 Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "WMP.flv"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.flv\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flv"; ValueData: "WMP.flv"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".flv"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mpg"; ValueType: string; ValueData: "WMP.mpg"
 Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithProgids"; ValueType: string; ValueName: "WMP.mpg"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpg"; ValueData: "WMP.mpg"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mpg"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mpeg"; ValueType: string; ValueData: "WMP.mpeg"
 Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; ValueType: string; ValueName: "WMP.mpeg"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpeg"; ValueData: "WMP.mpeg"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mpeg"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m4v"; ValueType: string; ValueData: "WMP.m4v"
 Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "WMP.m4v"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4v"; ValueData: "WMP.m4v"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.3gp"; ValueType: string; ValueData: "WMP.3gp"
 Root: HKA; Subkey: "Software\Classes\.3gp\OpenWithProgids"; ValueType: string; ValueName: "WMP.3gp"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.3gp\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.3gp\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3gp"; ValueData: "WMP.3gp"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".3gp"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.3g2"; ValueType: string; ValueData: "WMP.3g2"
 Root: HKA; Subkey: "Software\Classes\.3g2\OpenWithProgids"; ValueType: string; ValueName: "WMP.3g2"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.3g2\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.3g2\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3g2"; ValueData: "WMP.3g2"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".3g2"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.rmvb"; ValueType: string; ValueData: "WMP.rmvb"
 Root: HKA; Subkey: "Software\Classes\.rmvb\OpenWithProgids"; ValueType: string; ValueName: "WMP.rmvb"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.rmvb\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.rmvb\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".rmvb"; ValueData: "WMP.rmvb"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".rmvb"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.rm"; ValueType: string; ValueData: "WMP.rm"
 Root: HKA; Subkey: "Software\Classes\.rm\OpenWithProgids"; ValueType: string; ValueName: "WMP.rm"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.rm\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.rm\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".rm"; ValueData: "WMP.rm"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".rm"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.vob"; ValueType: string; ValueData: "WMP.vob"
 Root: HKA; Subkey: "Software\Classes\.vob\OpenWithProgids"; ValueType: string; ValueName: "WMP.vob"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.vob\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.vob\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".vob"; ValueData: "WMP.vob"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".vob"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ogv"; ValueType: string; ValueData: "WMP.ogv"
 Root: HKA; Subkey: "Software\Classes\.ogv\OpenWithProgids"; ValueType: string; ValueName: "WMP.ogv"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ogv\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ogv\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogv"; ValueData: "WMP.ogv"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".ogv"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.f4v"; ValueType: string; ValueData: "WMP.f4v"
 Root: HKA; Subkey: "Software\Classes\.f4v\OpenWithProgids"; ValueType: string; ValueName: "WMP.f4v"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.f4v\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.f4v\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".f4v"; ValueData: "WMP.f4v"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".f4v"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.asf"; ValueType: string; ValueData: "WMP.asf"
 Root: HKA; Subkey: "Software\Classes\.asf\OpenWithProgids"; ValueType: string; ValueName: "WMP.asf"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.asf\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.asf\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".asf"; ValueData: "WMP.asf"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".asf"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.divx"; ValueType: string; ValueData: "WMP.divx"
 Root: HKA; Subkey: "Software\Classes\.divx\OpenWithProgids"; ValueType: string; ValueName: "WMP.divx"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.divx\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.divx\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".divx"; ValueData: "WMP.divx"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".divx"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m2v"; ValueType: string; ValueData: "WMP.m2v"
 Root: HKA; Subkey: "Software\Classes\.m2v\OpenWithProgids"; ValueType: string; ValueName: "WMP.m2v"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m2v\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m2v\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m2v"; ValueData: "WMP.m2v"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".m2v"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mp2"; ValueType: string; ValueData: "WMP.mp2"
 Root: HKA; Subkey: "Software\Classes\.mp2\OpenWithProgids"; ValueType: string; ValueName: "WMP.mp2"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp2\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp2\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp2"; ValueData: "WMP.mp2"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mp2"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mpv"; ValueType: string; ValueData: "WMP.mpv"
 Root: HKA; Subkey: "Software\Classes\.mpv\OpenWithProgids"; ValueType: string; ValueName: "WMP.mpv"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mpv\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mpv\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpv"; ValueData: "WMP.mpv"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mpv"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.qt"; ValueType: string; ValueData: "WMP.qt"
 Root: HKA; Subkey: "Software\Classes\.qt\OpenWithProgids"; ValueType: string; ValueName: "WMP.qt"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.qt\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.qt\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".qt"; ValueData: "WMP.qt"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".qt"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.amv"; ValueType: string; ValueData: "WMP.amv"
 Root: HKA; Subkey: "Software\Classes\.amv\OpenWithProgids"; ValueType: string; ValueName: "WMP.amv"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.amv\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.amv\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".amv"; ValueData: "WMP.amv"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".amv"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mxf"; ValueType: string; ValueData: "WMP.mxf"
 Root: HKA; Subkey: "Software\Classes\.mxf\OpenWithProgids"; ValueType: string; ValueName: "WMP.mxf"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mxf\OpenWithProgids"; ValueType: string; ValueName: "WMP.Video"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mxf\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mxf"; ValueData: "WMP.mxf"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mxf"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mp3"; ValueType: string; ValueData: "WMP.mp3"
 Root: HKA; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "WMP.mp3"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp3\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "WMP.mp3"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mp3"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.flac"; ValueType: string; ValueData: "WMP.flac"
 Root: HKA; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "WMP.flac"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.flac\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "WMP.flac"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".flac"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.wav"; ValueType: string; ValueData: "WMP.wav"
 Root: HKA; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "WMP.wav"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wav\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wav"; ValueData: "WMP.wav"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".wav"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.aac"; ValueType: string; ValueData: "WMP.aac"
 Root: HKA; Subkey: "Software\Classes\.aac\OpenWithProgids"; ValueType: string; ValueName: "WMP.aac"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.aac\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.aac\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aac"; ValueData: "WMP.aac"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".aac"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ogg"; ValueType: string; ValueData: "WMP.ogg"
 Root: HKA; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "WMP.ogg"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ogg\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogg"; ValueData: "WMP.ogg"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".ogg"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.oga"; ValueType: string; ValueData: "WMP.oga"
 Root: HKA; Subkey: "Software\Classes\.oga\OpenWithProgids"; ValueType: string; ValueName: "WMP.oga"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.oga\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.oga\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".oga"; ValueData: "WMP.oga"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".oga"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.opus"; ValueType: string; ValueData: "WMP.opus"
 Root: HKA; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "WMP.opus"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.opus\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".opus"; ValueData: "WMP.opus"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".opus"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.m4a"; ValueType: string; ValueData: "WMP.m4a"
 Root: HKA; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "WMP.m4a"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.m4a\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4a"; ValueData: "WMP.m4a"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".m4a"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.wma"; ValueType: string; ValueData: "WMP.wma"
 Root: HKA; Subkey: "Software\Classes\.wma\OpenWithProgids"; ValueType: string; ValueName: "WMP.wma"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wma\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wma\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wma"; ValueData: "WMP.wma"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".wma"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ape"; ValueType: string; ValueData: "WMP.ape"
 Root: HKA; Subkey: "Software\Classes\.ape\OpenWithProgids"; ValueType: string; ValueName: "WMP.ape"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ape\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ape\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ape"; ValueData: "WMP.ape"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".ape"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.aif"; ValueType: string; ValueData: "WMP.aif"
 Root: HKA; Subkey: "Software\Classes\.aif\OpenWithProgids"; ValueType: string; ValueName: "WMP.aif"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.aif\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.aif\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aif"; ValueData: "WMP.aif"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".aif"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.aiff"; ValueType: string; ValueData: "WMP.aiff"
 Root: HKA; Subkey: "Software\Classes\.aiff\OpenWithProgids"; ValueType: string; ValueName: "WMP.aiff"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.aiff\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.aiff\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aiff"; ValueData: "WMP.aiff"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".aiff"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mid"; ValueType: string; ValueData: "WMP.mid"
 Root: HKA; Subkey: "Software\Classes\.mid\OpenWithProgids"; ValueType: string; ValueName: "WMP.mid"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mid\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mid\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mid"; ValueData: "WMP.mid"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mid"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.midi"; ValueType: string; ValueData: "WMP.midi"
 Root: HKA; Subkey: "Software\Classes\.midi\OpenWithProgids"; ValueType: string; ValueName: "WMP.midi"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.midi\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.midi\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".midi"; ValueData: "WMP.midi"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".midi"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mka"; ValueType: string; ValueData: "WMP.mka"
 Root: HKA; Subkey: "Software\Classes\.mka\OpenWithProgids"; ValueType: string; ValueName: "WMP.mka"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mka\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mka\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mka"; ValueData: "WMP.mka"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mka"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ac3"; ValueType: string; ValueData: "WMP.ac3"
 Root: HKA; Subkey: "Software\Classes\.ac3\OpenWithProgids"; ValueType: string; ValueName: "WMP.ac3"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ac3\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ac3\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ac3"; ValueData: "WMP.ac3"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".ac3"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.dts"; ValueType: string; ValueData: "WMP.dts"
 Root: HKA; Subkey: "Software\Classes\.dts\OpenWithProgids"; ValueType: string; ValueName: "WMP.dts"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dts\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dts\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".dts"; ValueData: "WMP.dts"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".dts"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.eac3"; ValueType: string; ValueData: "WMP.eac3"
 Root: HKA; Subkey: "Software\Classes\.eac3\OpenWithProgids"; ValueType: string; ValueName: "WMP.eac3"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.eac3\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.eac3\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".eac3"; ValueData: "WMP.eac3"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".eac3"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mp2a"; ValueType: string; ValueData: "WMP.mp2a"
 Root: HKA; Subkey: "Software\Classes\.mp2a\OpenWithProgids"; ValueType: string; ValueName: "WMP.mp2a"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp2a\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.mp2a\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp2a"; ValueData: "WMP.mp2a"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mp2a"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ra"; ValueType: string; ValueData: "WMP.ra"
 Root: HKA; Subkey: "Software\Classes\.ra\OpenWithProgids"; ValueType: string; ValueName: "WMP.ra"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ra\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.ra\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ra"; ValueData: "WMP.ra"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".ra"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.wv"; ValueType: string; ValueData: "WMP.wv"
 Root: HKA; Subkey: "Software\Classes\.wv\OpenWithProgids"; ValueType: string; ValueName: "WMP.wv"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wv\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.wv\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wv"; ValueData: "WMP.wv"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".wv"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.tta"; ValueType: string; ValueData: "WMP.tta"
 Root: HKA; Subkey: "Software\Classes\.tta\OpenWithProgids"; ValueType: string; ValueName: "WMP.tta"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.tta\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.tta\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".tta"; ValueData: "WMP.tta"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".tta"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.dsf"; ValueType: string; ValueData: "WMP.dsf"
 Root: HKA; Subkey: "Software\Classes\.dsf\OpenWithProgids"; ValueType: string; ValueName: "WMP.dsf"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dsf\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dsf\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\WMP\Capabilities\FileAssociations"; ValueType: string; ValueName: ".dsf"; ValueData: "WMP.dsf"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".dsf"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.dff"; ValueType: string; ValueData: "WMP.dff"
 Root: HKA; Subkey: "Software\Classes\.dff\OpenWithProgids"; ValueType: string; ValueName: "WMP.dff"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dff\OpenWithProgids"; ValueType: string; ValueName: "WMP.Audio"; Flags: deletevalue uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.dff\OpenWithList\{#MyAppExeName}"; ValueType: string; ValueData: ""; Flags: uninsdeletekey

@@ -53,7 +53,13 @@
 - **安裝版**：Inno Setup 註冊 27 個影片 + 23 個音訊副檔名：
   每副檔名一個 ProgId（WMP.mp4 =「MP4 Video」，檔案總管類型欄顯示
   封裝類型；舊 WMP.Video/WMP.Audio 只留開啟 shim 讓既有預設不斷，
-  舊 OpenWithProgids 註冊清除，重新選 WMP 為預設即換新 ProgId）、
+  舊 OpenWithProgids 註冊清除，重新選 WMP 為預設即換新 ProgId；
+  v5 另寫 legacy 副檔名→ProgId 對應並 SHCNE_ASSOCCHANGED 通知
+  Explorer 清類型名快取。注意此改動在 0.2.0 之後、尚未打包：
+  0.2.0 的 Capabilities 仍把所有副檔名對到 WMP.Video，在該版
+  重新選預設仍顯示「WMP Video」是預期結果；含改動的版本先
+  開一次完成自動註冊，再重新選 WMP，若已是預設且點了沒反應，
+  先選別的應用再選回 WMP，強制 Windows 重寫 UserChoice）、
   OpenWithProgids、
   OpenWithList、`Software\WMP\Capabilities\FileAssociations` +
   `RegisteredApplications`、以及

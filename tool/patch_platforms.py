@@ -1217,6 +1217,7 @@ def patch_windows() -> None:
                 '#include <flutter/standard_method_codec.h>\n'
                 '#include <windows.h>\n'
                 '#include <dxgi.h>\n'
+                '#include <shlobj.h>\n'
                 '#pragma comment(lib, "dxgi.lib")\n\n'
                 'namespace {\n'
                 '// Bring |hwnd| to the foreground even when another app\n'
@@ -1298,6 +1299,10 @@ def patch_windows() -> None:
                 "        if (call.method_name() == \"bringToFront\") {\n"
                 "          BringWindowToFront(GetHandle());\n"
                 "          result->Success();\n"
+                "        } else if (call.method_name() == \"notifyAssocChanged\") {\n"
+                "          ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST,\n"
+                "                           nullptr, nullptr);\n"
+                "          result->Success();\n"
                 "        } else if (call.method_name() == \"gpuAdapters\") {\n"
                 "          result->Success(flutter::EncodableValue(GpuAdapters()));\n"
                 "        } else {\n"
@@ -1373,6 +1378,7 @@ def verify() -> None:
         for token in ("BringWindowToFront", "AttachThreadInput",
                       "SetForegroundWindow", "BringWindowToTop",
                       "wmp/window", "bringToFront", "gpuAdapters",
+                      "notifyAssocChanged", "SHCNE_ASSOCCHANGED",
                      "EnumAdapters1"):
             assert token in text, f"foreground patch failed: {token}"
 

@@ -460,6 +460,13 @@ List<WindowsRegEntry> windowsAssociationEntries(String exePath) {
   ]) {
     for (final ext in exts) {
       final progId = windowsProgIdForExtension(ext);
+      // Legacy extension -> ProgId mapping (Microsoft's file-type
+      // registration step). UserChoice still governs which app
+      // opens the file; this gives Explorer/shell queries that
+      // resolve the type through the extension key the
+      // per-extension ProgId ("MP4 Video") instead of falling
+      // back to the legacy shared WMP.Video label.
+      add(r'HKCU\Software\Classes\.' + ext, null, progId);
       add(r'HKCU\Software\Classes\.' + ext + r'\OpenWithProgids', progId, '');
       // Clean the old shared-ProgId registration so Open with does
       // not list WMP twice for the same extension.
@@ -512,7 +519,18 @@ List<List<String>> windowsAssociationRegCommands(String exePath) => [
 /// be trusted to reach the overwrite.)
 // v4: per-extension ProgIds (WMP.mp4 = "MP4 Video") so Explorer's
 // type column shows the container, not "WMP Video" for everything.
-const int windowsAssociationVersion = 4;
+// v5: also write the legacy extension -> ProgId mapping and notify
+// the shell (SHCNE_ASSOCCHANGED) after registering, so Explorer
+// drops its cached "WMP Video" type name without a restart.
+// NOTE: v4/v5 were written after stable 0.2.0 shipped; a user on
+// 0.2.0 re-picking WMP as default still gets UserChoice=WMP.Video
+// because that build's Capabilities map every extension to the
+// shared ProgId. The fix only takes effect from the first build
+// containing it: open that build once (auto-register), then
+// re-pick WMP in Default apps; if WMP is already the default and
+// tapping it again is a no-op, pick another app and then WMP
+// again to force Windows to rewrite UserChoice with WMP.<ext>.
+const int windowsAssociationVersion = 5;
 
 /// Marker stored after a successful registration; auto-register
 /// reruns when the exe moves OR the registration version bumps.

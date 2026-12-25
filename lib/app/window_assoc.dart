@@ -62,12 +62,34 @@ Future<bool> registerWindowsAssociations() async {
       r'HKCU\Software\Classes\WMP.mp4',
       '/ve',
     ]);
-    if (check.exitCode != 0 || !'${check.stdout}'.contains('MP4 Video')) {
+    // Also read back the Capabilities mapping Default apps uses
+    // to write UserChoice: if .mp4 still maps to the legacy
+    // WMP.Video there, re-picking WMP keeps the "WMP Video" type
+    // name no matter how correct the ProgId label is.
+    final capCheck = await Process.run('reg.exe', [
+      'query',
+      r'HKCU\Software\WMP\Capabilities\FileAssociations',
+      '/v',
+      '.mp4',
+    ]);
+    if (check.exitCode != 0 ||
+        !'${check.stdout}'.contains('MP4 Video') ||
+        capCheck.exitCode != 0 ||
+        !'${capCheck.stdout}'.contains('WMP.mp4')) {
       CrashLog.record('assoc-register',
-          'readback mismatch exit ${check.exitCode}: ${check.stdout} ${check.stderr}');
+          'readback mismatch exit ${check.exitCode}/${capCheck.exitCode}: '
+          '${check.stdout} ${capCheck.stdout} ${check.stderr} ${capCheck.stderr}');
       return false;
     }
-    // Ask Explorer to refresh association icons/lists.
+    // Ask Explorer to refresh association icons/lists and drop
+    // cached type names (SHCNE_ASSOCCHANGED via the runner; the
+    // channel may not exist yet on the forwarded-launch path, so
+    // failure is fine -- ie4uinit below still runs).
+    unawaited(_windowChannel
+        .invokeMethod<void>('notifyAssocChanged')
+        .catchError((e, st) {
+      CrashLog.recordCaught('window_assoc:notifyAssocChanged', e, st);
+    }));
     unawaited(Process.run('ie4uinit.exe', ['-show']).catchError((e, st) {
       CrashLog.recordCaught('main.dart:219', e, st);
       return ProcessResult(0, 0, '', '');

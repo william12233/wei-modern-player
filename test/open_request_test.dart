@@ -162,6 +162,9 @@ void main() {
           reason: 'legacy ProgId shim keeps existing defaults opening');
       // Per-extension ProgId + container type name.
       expect(has(r'Classes\WMP.mp4', null, 'MP4 Video'), isTrue);
+      // Legacy extension -> ProgId mapping for shell type queries.
+      expect(has(r'Classes\.mp4', null, 'WMP.mp4'), isTrue);
+      expect(has(r'Classes\.mkv', null, 'WMP.mkv'), isTrue);
       expect(has(r'Classes\WMP.mp4', 'FriendlyTypeName', 'MP4 Video'), isTrue);
       expect(has(r'Classes\WMP.mkv', null, 'MKV Video'), isTrue);
       expect(has(r'Classes\WMP.flac', null, 'FLAC Audio'), isTrue);
