@@ -602,4 +602,7 @@ const Map<String, String> enStrings = {
   '找不到伺服器位址，請檢查位址是否正確': 'Server address not found. Check the address.',
   '連線逾時，請檢查網路後再試': 'Connection timed out. Check the network and try again.',
   '連線中斷，重新連線中…': 'Connection lost, reconnecting…',
+  '直橫影片自動旋轉': 'Auto-rotate portrait/landscape video',
+  '開啟：直式影片自動直向、橫式自動橫向；關閉：不自動旋轉':
+      'On: portrait video locks portrait, landscape locks landscape. Off: never rotates automatically',
 };

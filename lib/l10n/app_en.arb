@@ -473,5 +473,7 @@
   "s0596": "This remote server has been deleted",
   "s0597": "Server address not found. Check the address.",
   "s0598": "Connection timed out. Check the network and try again.",
-  "s0599": "Connection lost, reconnecting…"
+  "s0599": "Connection lost, reconnecting…",
+  "s0600": "Auto-rotate portrait/landscape video",
+  "s0601": "On: portrait video locks portrait, landscape locks landscape. Off: never rotates automatically"
 }

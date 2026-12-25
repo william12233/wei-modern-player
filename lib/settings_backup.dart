@@ -76,6 +76,7 @@ const Map<String, BackupKey> settingsBackupKeys = {
   'autoNext': BackupKey(BackupValueType.boolean),
   'systemVolume': BackupKey(BackupValueType.boolean),
   'rememberVideoBrightness': BackupKey(BackupValueType.boolean),
+  'autoRotateVideo': BackupKey(BackupValueType.boolean),
   'videoBrightness': BackupKey(BackupValueType.number, min: 0.05, max: 1),
   'backgroundPlay': BackupKey(BackupValueType.boolean),
   'pip': BackupKey(BackupValueType.boolean),

@@ -75,7 +75,10 @@ extension _PlayerInput on _PlayerPageState {
     final target = _snap.duration * v;
     final now = DateTime.now();
     if (scrubSeekDue(
-        lastAt: _scrubSeekAt, lastTarget: _scrubSeekTarget, now: now, target: target)) {
+        lastAt: _scrubSeekAt,
+        lastTarget: _scrubSeekTarget,
+        now: now,
+        target: target)) {
       _scrubSeekAt = now;
       _scrubSeekTarget = target;
       _seekTo(target);
@@ -121,18 +124,12 @@ extension _PlayerInput on _PlayerPageState {
       await windowManager.setFullScreen(_fullscreen);
     } else if (_fullscreen) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      // Landscape video rotates in fullscreen; portrait stays.
-      await SystemChrome.setPreferredOrientations(preferredOrientationsFor(
-        fullscreen: true,
-        landscapeVideo: (_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0),
-      ));
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await SystemChrome.setPreferredOrientations(preferredOrientationsFor(
-        fullscreen: false,
-        landscapeVideo: (_snap.videoWidth ?? 0) > (_snap.videoHeight ?? 0),
-      ));
     }
+    // Orientation follows the video (auto-rotate setting),
+    // in and out of fullscreen alike.
+    if (!Platform.isWindows) _applyAutoRotate(force: true);
     _wake();
   }
 

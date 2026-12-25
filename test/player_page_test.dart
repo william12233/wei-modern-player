@@ -29,7 +29,9 @@ class _HangingOpenEngine extends PlayerEngine {
   @override
   Stream<String> get errorStream => _str.stream;
   @override
-  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) => Completer<void>().future;
+  Future<void> open(String path,
+          {Map<String, String> httpHeaders = const {}}) =>
+      Completer<void>().future;
   @override
   Future<void> play() async {}
   @override
@@ -61,7 +63,8 @@ class _FakeEngine extends _HangingOpenEngine {
   @override
   ValueNotifier<EngineSnapshot> get snapshot => _snap;
   @override
-  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) async {}
+  Future<void> open(String path,
+      {Map<String, String> httpHeaders = const {}}) async {}
   @override
   Widget buildVideo({required BoxFit fit}) =>
       const SizedBox.expand(key: Key('fakeVideo'));
@@ -81,9 +84,11 @@ class _SeekEngine extends _HangingOpenEngine {
     videoHeight: 720,
   ));
   @override
-  Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) async {}
+  Future<void> open(String path,
+      {Map<String, String> httpHeaders = const {}}) async {}
   @override
-  Future<void> seek(Duration position, {bool exact = false}) async => seeks.add(position);
+  Future<void> seek(Duration position, {bool exact = false}) async =>
+      seeks.add(position);
   @override
   Future<void> playOrPause() async => playPauses++;
   @override
@@ -226,17 +231,50 @@ void main() {
   });
 
   group('preferred orientations', () {
-    test('landscape fullscreen rotates, everything else free', () {
+    test('auto-rotate follows the video orientation', () {
+      // Landscape video locks landscape (both sides).
       expect(
-        preferredOrientationsFor(fullscreen: true, landscapeVideo: true),
+        preferredOrientationsFor(
+            autoRotate: true, videoWidth: 1920, videoHeight: 1080),
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
       );
+      // Portrait video locks portrait.
       expect(
-        preferredOrientationsFor(fullscreen: false, landscapeVideo: true),
+        preferredOrientationsFor(
+            autoRotate: true, videoWidth: 1080, videoHeight: 1920),
+        [DeviceOrientation.portraitUp],
+      );
+      // Square and unknown size stay free.
+      expect(
+        preferredOrientationsFor(
+            autoRotate: true, videoWidth: 1080, videoHeight: 1080),
         DeviceOrientation.values,
       );
       expect(
-        preferredOrientationsFor(fullscreen: true, landscapeVideo: false),
+        preferredOrientationsFor(
+            autoRotate: true, videoWidth: null, videoHeight: null),
+        DeviceOrientation.values,
+      );
+    });
+
+    test('autoRotateVideo setting defaults on and rides in backup', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = await SettingsStore.load();
+      expect(s.autoRotateVideo, isTrue);
+      s.autoRotateVideo = false;
+      expect(s.autoRotateVideo, isFalse);
+      expect(s.exportSettingsBackup(), contains('"autoRotateVideo": false'));
+    });
+
+    test('auto-rotate off never forces orientation', () {
+      expect(
+        preferredOrientationsFor(
+            autoRotate: false, videoWidth: 1920, videoHeight: 1080),
+        DeviceOrientation.values,
+      );
+      expect(
+        preferredOrientationsFor(
+            autoRotate: false, videoWidth: 1080, videoHeight: 1920),
         DeviceOrientation.values,
       );
     });

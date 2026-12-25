@@ -263,6 +263,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _brightnessLatchedToSystem = false;
   bool _longPressSpeed = false;
   final FocusNode _focusNode = FocusNode();
+
+  /// Last orientation lock applied by auto-rotate, so snapshot
+  /// ticks that do not change the video size stay no-ops.
+  String? _appliedOrientationKey;
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _statsTimer;
 
@@ -338,6 +342,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
       libmpv.rendererNotice.addListener(onRendererNotice);
     }
+    // Auto-rotate: follow the video's orientation as soon as
+    // its display size is known, and again when the queue
+    // moves to a video with the other orientation.
+    _engine.snapshot.addListener(_applyAutoRotate);
     _subs.add(_engine.errorStream.listen((e) {
       if (!mounted || e.isEmpty) return;
       // fd:// playback failed (provider fd not seekable / libmpv
@@ -547,11 +555,34 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
-    if (_fullscreen) {
+    _engine.snapshot.removeListener(_applyAutoRotate);
+    if (Platform.isAndroid) {
+      // Hand orientation back to the system for the library,
+      // whether or not auto-rotate locked it in the player.
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
     _engine.dispose();
     super.dispose();
+  }
+
+  /// Lock the screen to the video's orientation when the
+  /// auto-rotate setting is on (Android only; Windows has no
+  /// orientation). Display width/height already include any
+  /// rotation metadata. Deduped: only a size/setting change
+  /// touches SystemChrome.
+  void _applyAutoRotate({bool force = false}) {
+    if (!Platform.isAndroid || !mounted) return;
+    final autoRotate = widget.settings.autoRotateVideo;
+    final key = '$autoRotate|${_snap.videoWidth}x${_snap.videoHeight}';
+    if (!force && key == _appliedOrientationKey) return;
+    _appliedOrientationKey = key;
+    unawaited(SystemChrome.setPreferredOrientations(
+      preferredOrientationsFor(
+        autoRotate: autoRotate,
+        videoWidth: _snap.videoWidth,
+        videoHeight: _snap.videoHeight,
+      ),
+    ));
   }
 
   String _fmt(Duration d) {

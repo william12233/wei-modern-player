@@ -291,18 +291,28 @@ DoubleTapAction doubleTapAction({
   return DoubleTapAction.playPause;
 }
 
-/// Orientation lock for the player: fullscreen landscape video
-/// rotates; everything else is free. Pure so the decision is
-/// test-locked.
+/// Orientation lock for the player. With auto-rotate on, the
+/// screen follows the video: portrait video locks portrait,
+/// landscape locks landscape (both sides). Width/height are the
+/// display size, so rotation metadata is already accounted
+/// for. Square/unknown size and auto-rotate off stay free.
+/// Pure so the decision is test-locked.
 List<DeviceOrientation> preferredOrientationsFor({
-  required bool fullscreen,
-  required bool landscapeVideo,
+  required bool autoRotate,
+  required int? videoWidth,
+  required int? videoHeight,
 }) {
-  if (fullscreen && landscapeVideo) {
+  if (!autoRotate || videoWidth == null || videoHeight == null) {
+    return DeviceOrientation.values;
+  }
+  if (videoWidth > videoHeight) {
     return const [
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
     ];
+  }
+  if (videoHeight > videoWidth) {
+    return const [DeviceOrientation.portraitUp];
   }
   return DeviceOrientation.values;
 }
