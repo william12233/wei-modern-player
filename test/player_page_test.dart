@@ -230,30 +230,31 @@ void main() {
     });
   });
 
-  group('preferred orientations', () {
-    test('auto-rotate follows the video orientation', () {
-      // Landscape video locks landscape (both sides).
+  group('auto-rotate nudge', () {
+    test('turns toward the video orientation, never locks', () {
+      // Landscape video nudges landscape, portrait nudges
+      // portrait; the native side releases to the sensor
+      // right after, so neither is a lock.
       expect(
-        preferredOrientationsFor(
+        autoRotateLandscapeFor(
             autoRotate: true, videoWidth: 1920, videoHeight: 1080),
-        [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+        isTrue,
       );
-      // Portrait video locks portrait.
       expect(
-        preferredOrientationsFor(
+        autoRotateLandscapeFor(
             autoRotate: true, videoWidth: 1080, videoHeight: 1920),
-        [DeviceOrientation.portraitUp],
+        isFalse,
       );
-      // Square and unknown size stay free.
+      // Square and unknown size are left alone.
       expect(
-        preferredOrientationsFor(
+        autoRotateLandscapeFor(
             autoRotate: true, videoWidth: 1080, videoHeight: 1080),
-        DeviceOrientation.values,
+        isNull,
       );
       expect(
-        preferredOrientationsFor(
+        autoRotateLandscapeFor(
             autoRotate: true, videoWidth: null, videoHeight: null),
-        DeviceOrientation.values,
+        isNull,
       );
     });
 
@@ -266,16 +267,16 @@ void main() {
       expect(s.exportSettingsBackup(), contains('"autoRotateVideo": false'));
     });
 
-    test('auto-rotate off never forces orientation', () {
+    test('auto-rotate off never turns the screen', () {
       expect(
-        preferredOrientationsFor(
+        autoRotateLandscapeFor(
             autoRotate: false, videoWidth: 1920, videoHeight: 1080),
-        DeviceOrientation.values,
+        isNull,
       );
       expect(
-        preferredOrientationsFor(
+        autoRotateLandscapeFor(
             autoRotate: false, videoWidth: 1080, videoHeight: 1920),
-        DeviceOrientation.values,
+        isNull,
       );
     });
   });

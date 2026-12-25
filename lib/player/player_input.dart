@@ -127,9 +127,8 @@ extension _PlayerInput on _PlayerPageState {
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
-    // Orientation follows the video (auto-rotate setting),
-    // in and out of fullscreen alike.
-    if (!Platform.isWindows) _applyAutoRotate(force: true);
+    // Fullscreen does not re-nudge orientation: auto-rotate
+    // turns once per video direction, then the user is free.
     _wake();
   }
 

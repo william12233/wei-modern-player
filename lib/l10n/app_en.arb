@@ -475,5 +475,5 @@
   "s0598": "Connection timed out. Check the network and try again.",
   "s0599": "Connection lost, reconnecting…",
   "s0600": "Auto-rotate portrait/landscape video",
-  "s0601": "On: portrait video locks portrait, landscape locks landscape. Off: never rotates automatically"
+  "s0601": "On: turns to match the video first, then you can rotate freely. Off: never rotates automatically"
 }

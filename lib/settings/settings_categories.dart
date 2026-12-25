@@ -269,7 +269,7 @@ extension _SettingsCategories on _SettingsPageState {
               subtitleText: tr('開啟：退出再進保留亮度；關閉：每次用系統亮度。滑到最低是還給系統亮度')),
           _switchRow(
               tr('直橫影片自動旋轉'), s.autoRotateVideo, (v) => s.autoRotateVideo = v,
-              subtitleText: tr('開啟：直式影片自動直向、橫式自動橫向；關閉：不自動旋轉')),
+              subtitleText: tr('開啟：依影片直橫先幫你轉好，之後可自由旋轉；關閉：不自動旋轉')),
           _switchRow(tr('背景播放'), s.boolOf('backgroundPlay', true), (v) {
             s.setBool('backgroundPlay', v);
             if (v) {

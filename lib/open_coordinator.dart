@@ -217,6 +217,30 @@ class OpenCoordinator {
     }
   }
 
+  /// Turn the screen to the video's orientation once, then hand
+  /// control back to the sensor (native side releases when the
+  /// device is physically turned to match, or after a timeout).
+  /// Never a lock: the user can rotate away freely afterwards.
+  Future<void> nudgeOrientation({required bool landscape}) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('nudgeOrientation', {'landscape': landscape});
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator nudgeOrientation', e, st);
+    }
+  }
+
+  /// Cancel any pending orientation nudge and return full
+  /// sensor/user control (player exit, auto-rotate turned off).
+  Future<void> releaseOrientation() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('releaseOrientation');
+    } catch (e, st) {
+      CrashLog.recordCaught('open_coordinator releaseOrientation', e, st);
+    }
+  }
+
   Future<void> requestNotificationPermission() async {
     if (!Platform.isAndroid) return;
     try {

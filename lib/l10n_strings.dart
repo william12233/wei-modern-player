@@ -603,6 +603,6 @@ const Map<String, String> enStrings = {
   '連線逾時，請檢查網路後再試': 'Connection timed out. Check the network and try again.',
   '連線中斷，重新連線中…': 'Connection lost, reconnecting…',
   '直橫影片自動旋轉': 'Auto-rotate portrait/landscape video',
-  '開啟：直式影片自動直向、橫式自動橫向；關閉：不自動旋轉':
-      'On: portrait video locks portrait, landscape locks landscape. Off: never rotates automatically',
+  '開啟：依影片直橫先幫你轉好，之後可自由旋轉；關閉：不自動旋轉':
+      'On: turns to match the video first, then you can rotate freely. Off: never rotates automatically',
 };

@@ -264,9 +264,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _longPressSpeed = false;
   final FocusNode _focusNode = FocusNode();
 
-  /// Last orientation lock applied by auto-rotate, so snapshot
-  /// ticks that do not change the video size stay no-ops.
-  String? _appliedOrientationKey;
+  /// Orientation class auto-rotate last nudged to (true =
+  /// landscape). Snapshot ticks and same-orientation queue
+  /// items stay no-ops, so a direction the user rotated to
+  /// manually is never fought.
+  bool? _nudgedLandscape;
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _statsTimer;
 
@@ -342,9 +344,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
       libmpv.rendererNotice.addListener(onRendererNotice);
     }
-    // Auto-rotate: follow the video's orientation as soon as
+    // Auto-rotate: turn to the video's orientation as soon as
     // its display size is known, and again when the queue
-    // moves to a video with the other orientation.
+    // moves to a video with the other orientation. One-time
+    // nudge only; the sensor takes back over right after.
     _engine.snapshot.addListener(_applyAutoRotate);
     _subs.add(_engine.errorStream.listen((e) {
       if (!mounted || e.isEmpty) return;
@@ -557,32 +560,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     _engine.snapshot.removeListener(_applyAutoRotate);
     if (Platform.isAndroid) {
-      // Hand orientation back to the system for the library,
-      // whether or not auto-rotate locked it in the player.
-      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      // Cancel any pending nudge; orientation is fully the
+      // sensor's / user's again for the library.
+      unawaited(OpenCoordinator.instance.releaseOrientation());
     }
     _engine.dispose();
     super.dispose();
   }
 
-  /// Lock the screen to the video's orientation when the
+  /// Turn the screen to the video's orientation once when the
   /// auto-rotate setting is on (Android only; Windows has no
-  /// orientation). Display width/height already include any
-  /// rotation metadata. Deduped: only a size/setting change
-  /// touches SystemChrome.
-  void _applyAutoRotate({bool force = false}) {
+  /// orientation). Not a lock: the native side releases back
+  /// to the sensor once the device is turned to match (or
+  /// after a timeout), so the user can rotate away freely.
+  /// Deduped by orientation class, so snapshot ticks and
+  /// same-orientation queue items never re-nudge.
+  void _applyAutoRotate() {
     if (!Platform.isAndroid || !mounted) return;
-    final autoRotate = widget.settings.autoRotateVideo;
-    final key = '$autoRotate|${_snap.videoWidth}x${_snap.videoHeight}';
-    if (!force && key == _appliedOrientationKey) return;
-    _appliedOrientationKey = key;
-    unawaited(SystemChrome.setPreferredOrientations(
-      preferredOrientationsFor(
-        autoRotate: autoRotate,
-        videoWidth: _snap.videoWidth,
-        videoHeight: _snap.videoHeight,
-      ),
-    ));
+    final landscape = autoRotateLandscapeFor(
+      autoRotate: widget.settings.autoRotateVideo,
+      videoWidth: _snap.videoWidth,
+      videoHeight: _snap.videoHeight,
+    );
+    if (landscape == null) {
+      // Setting off / square / size unknown: if a nudge is
+      // still pending from an earlier video, cancel it.
+      if (_nudgedLandscape != null && !widget.settings.autoRotateVideo) {
+        _nudgedLandscape = null;
+        unawaited(OpenCoordinator.instance.releaseOrientation());
+      }
+      return;
+    }
+    if (landscape == _nudgedLandscape) return;
+    _nudgedLandscape = landscape;
+    unawaited(OpenCoordinator.instance.nudgeOrientation(landscape: landscape));
   }
 
   String _fmt(Duration d) {

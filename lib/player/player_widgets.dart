@@ -6,7 +6,6 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n.dart';
-import 'package:flutter/services.dart' show DeviceOrientation;
 
 class PlayerStats {
   const PlayerStats(
@@ -291,28 +290,22 @@ DoubleTapAction doubleTapAction({
   return DoubleTapAction.playPause;
 }
 
-/// Orientation lock for the player. With auto-rotate on, the
-/// screen follows the video: portrait video locks portrait,
-/// landscape locks landscape (both sides). Width/height are the
-/// display size, so rotation metadata is already accounted
-/// for. Square/unknown size and auto-rotate off stay free.
-/// Pure so the decision is test-locked.
-List<DeviceOrientation> preferredOrientationsFor({
+/// Which way auto-rotate should turn the screen for this
+/// video: true = landscape, false = portrait, null = leave it
+/// alone (setting off, square, or size not known yet). This is
+/// a one-time nudge, never a lock — after turning, the sensor
+/// is back in charge and the user can rotate freely.
+/// Width/height are the display size, so rotation metadata is
+/// already accounted for. Pure so the decision is test-locked.
+bool? autoRotateLandscapeFor({
   required bool autoRotate,
   required int? videoWidth,
   required int? videoHeight,
 }) {
   if (!autoRotate || videoWidth == null || videoHeight == null) {
-    return DeviceOrientation.values;
+    return null;
   }
-  if (videoWidth > videoHeight) {
-    return const [
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ];
-  }
-  if (videoHeight > videoWidth) {
-    return const [DeviceOrientation.portraitUp];
-  }
-  return DeviceOrientation.values;
+  if (videoWidth > videoHeight) return true;
+  if (videoHeight > videoWidth) return false;
+  return null;
 }

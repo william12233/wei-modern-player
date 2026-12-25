@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.IntentSender
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
@@ -25,6 +26,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.view.OrientationEventListener
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
@@ -60,6 +62,8 @@ open class MainActivity : FlutterActivity() {
     private var audioFocusHeld = false
     private var foregroundServiceStarted = false
     private var pendingDeleteResult: MethodChannel.Result? = null
+    private var orientationListener: OrientationEventListener? = null
+    private var orientationRelease: Runnable? = null
 
     // ONE listener for the activity's lifetime. preview.28 created a
     // new listener on every media-session update and re-requested
@@ -162,6 +166,16 @@ open class MainActivity : FlutterActivity() {
                         } else {
                             result.success(setSystemVolume(percent))
                         }
+                    }
+                    "nudgeOrientation" -> {
+                        val landscape =
+                            call.argument<Boolean>("landscape") ?: true
+                        nudgeOrientation(landscape)
+                        result.success(null)
+                    }
+                    "releaseOrientation" -> {
+                        releaseOrientation()
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }
@@ -286,11 +300,70 @@ open class MainActivity : FlutterActivity() {
         // Dart dispose is not guaranteed to run before the activity
         // is destroyed; never leave the foreground service or its
         // notification behind for the next external open.
+        cancelOrientationNudge()
         stopMediaSession()
         mediaSession?.release()
         mediaSession = null
         abandonAudioFocus()
         super.onDestroy()
+    }
+
+    // ---- orientation nudge (auto-rotate, never a lock) ----
+    //
+    // Turn the screen to the video's orientation once, then hand
+    // control back to the sensor: release as soon as the device
+    // itself is physically held that way (plus a short settle),
+    // or after a timeout if the user never turns it — so the
+    // user can always rotate away freely afterwards.
+
+    private fun nudgeOrientation(landscape: Boolean) {
+        cancelOrientationNudge()
+        requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        val listener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return
+                val physicalLandscape =
+                    degrees in 45..134 || degrees in 225..314
+                if (physicalLandscape == landscape) {
+                    // User turned the device to match; release
+                    // after the rotation animation settles.
+                    scheduleOrientationRelease(700)
+                }
+            }
+        }
+        if (listener.canDetectOrientation()) {
+            orientationListener = listener
+            listener.enable()
+        }
+        // Never hold the orientation hostage: if the device is
+        // never turned (or has no sensor), release anyway.
+        scheduleOrientationRelease(4000)
+    }
+
+    private fun scheduleOrientationRelease(delayMs: Long) {
+        orientationRelease?.let { mainHandler.removeCallbacks(it) }
+        val release = Runnable { releaseOrientation() }
+        orientationRelease = release
+        mainHandler.postDelayed(release, delayMs)
+    }
+
+    private fun cancelOrientationNudge() {
+        orientationRelease?.let { mainHandler.removeCallbacks(it) }
+        orientationRelease = null
+        orientationListener?.disable()
+        orientationListener = null
+    }
+
+    private fun releaseOrientation() {
+        cancelOrientationNudge()
+        // Full user/sensor control in every direction (respects
+        // the system auto-rotate lock setting).
+        requestedOrientation =
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
 
     // ---- intent -> Dart map ----

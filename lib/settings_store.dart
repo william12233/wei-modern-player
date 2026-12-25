@@ -349,10 +349,10 @@ class SettingsStore extends ChangeNotifier {
   /// Remote (WebDAV) page in the bottom navigation. Default on;
   /// turning it off removes the tab completely (servers and their
   /// secure-storage passwords are kept, just unreachable).
-  /// Auto-rotate the player to the video's orientation:
-  /// portrait video locks portrait, landscape locks landscape
-  /// (display size, so rotation metadata is already accounted
-  /// for). Default on. Off = free rotation, never forced.
+  /// Auto-rotate: turn the screen to the video's orientation
+  /// once (display size, so rotation metadata is already
+  /// accounted for), then hand control back to the sensor —
+  /// never a lock. Default on. Off = never rotates for you.
   bool get autoRotateVideo => _prefs.getBool('autoRotateVideo') ?? true;
   set autoRotateVideo(bool v) {
     _prefs.setBool('autoRotateVideo', v);
