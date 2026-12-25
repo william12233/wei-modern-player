@@ -176,4 +176,70 @@ void main() {
           isTrue);
     });
   });
+
+  group('seek smoothness', () {
+    test('user seek is keyframe-fast, exact only when asked', () {
+      expect(mpvSeekCommand(const Duration(seconds: 90), exact: false),
+          ['seek', '90.0000', 'absolute+keyframes']);
+      expect(mpvSeekCommand(const Duration(milliseconds: 1500), exact: true),
+          ['seek', '1.5000', 'absolute+exact']);
+    });
+
+    test('rapid steps accumulate from pending target, then expire', () {
+      final t0 = DateTime(2026, 12, 25, 15);
+      // Snapshot still at 100 while the +10 seek resyncs: the
+      // next +10 must land at 120, not seek to 110 again.
+      expect(
+          accumulatedSeekTarget(
+              current: const Duration(seconds: 100),
+              pending: const Duration(seconds: 110),
+              pendingAt: t0,
+              now: t0.add(const Duration(milliseconds: 300)),
+              delta: const Duration(seconds: 10)),
+          const Duration(seconds: 120));
+      // Stale pending target no longer overrides the snapshot.
+      expect(
+          accumulatedSeekTarget(
+              current: const Duration(seconds: 115),
+              pending: const Duration(seconds: 110),
+              pendingAt: t0,
+              now: t0.add(const Duration(seconds: 5)),
+              delta: const Duration(seconds: 10)),
+          const Duration(seconds: 125));
+    });
+
+    test('scrub preview seeks are throttled by time and distance', () {
+      final t0 = DateTime(2026, 12, 25, 15);
+      expect(
+          scrubSeekDue(
+              lastAt: null,
+              lastTarget: null,
+              now: t0,
+              target: const Duration(seconds: 60)),
+          isTrue);
+      // Too soon after the last preview seek.
+      expect(
+          scrubSeekDue(
+              lastAt: t0,
+              lastTarget: const Duration(seconds: 60),
+              now: t0.add(const Duration(milliseconds: 50)),
+              target: const Duration(seconds: 80)),
+          isFalse);
+      // Barely moved: same frame, no seek.
+      expect(
+          scrubSeekDue(
+              lastAt: t0,
+              lastTarget: const Duration(seconds: 60),
+              now: t0.add(const Duration(milliseconds: 500)),
+              target: const Duration(milliseconds: 60500)),
+          isFalse);
+      expect(
+          scrubSeekDue(
+              lastAt: t0,
+              lastTarget: const Duration(seconds: 60),
+              now: t0.add(const Duration(milliseconds: 500)),
+              target: const Duration(seconds: 80)),
+          isTrue);
+    });
+  });
 }

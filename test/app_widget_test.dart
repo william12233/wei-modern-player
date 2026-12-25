@@ -40,7 +40,7 @@ class _SeqEngine extends PlayerEngine {
   @override
   Future<void> playOrPause() async {}
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position, {bool exact = false}) async {}
   @override
   Future<bool> frameStep({required bool forward}) async => true;
   @override

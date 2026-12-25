@@ -536,7 +536,7 @@ class _FakeEngine extends PlayerEngine {
   @override
   Future<void> playOrPause() async {}
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position, {bool exact = false}) async {}
   @override
   Future<void> setRate(double rate) async {}
   @override

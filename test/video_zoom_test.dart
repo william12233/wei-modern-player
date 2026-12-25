@@ -42,7 +42,7 @@ class _ZoomEngine extends PlayerEngine {
   @override
   Future<void> playOrPause() async {}
   @override
-  Future<void> seek(Duration position) async => seeks.add(position);
+  Future<void> seek(Duration position, {bool exact = false}) async => seeks.add(position);
   @override
   Future<void> setRate(double rate) async {}
   @override

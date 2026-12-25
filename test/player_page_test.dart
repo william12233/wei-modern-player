@@ -37,7 +37,7 @@ class _HangingOpenEngine extends PlayerEngine {
   @override
   Future<void> playOrPause() async {}
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position, {bool exact = false}) async {}
   @override
   Future<void> setRate(double rate) async {}
   @override
@@ -83,7 +83,7 @@ class _SeekEngine extends _HangingOpenEngine {
   @override
   Future<void> open(String path, {Map<String, String> httpHeaders = const {}}) async {}
   @override
-  Future<void> seek(Duration position) async => seeks.add(position);
+  Future<void> seek(Duration position, {bool exact = false}) async => seeks.add(position);
   @override
   Future<void> playOrPause() async => playPauses++;
   @override
@@ -330,25 +330,28 @@ void main() {
     expect(engine.seeks, hasLength(2));
     expect(engine.seeks.last.inSeconds, closeTo(50, 2));
 
-    // Dragging starting below the track scrubs and seeks on release.
+    // Dragging starting below the track scrubs with throttled
+    // preview seeks and lands at the release point. No seek on
+    // pointer-down, so the drag adds previews + final, not a
+    // start seek plus a release seek.
     await tester.dragFrom(
         Offset(zone.left + 0.25 * zone.width, track.center.dy + 14),
         Offset(0.5 * zone.width, 0));
     await tester.pump();
-    // Pointer-down seek at drag start + release seek at drag end.
-    expect(engine.seeks, hasLength(4));
+    expect(engine.seeks.length, greaterThan(2));
     expect(engine.seeks.last.inSeconds, closeTo(150, 3));
+    final seeksAfterDrag = engine.seeks.length;
 
     // Button row below the zone: play/pause, no seek.
     await tester.tap(find.byIcon(Icons.pause));
     await tester.pump(const Duration(milliseconds: 400));
     expect(engine.playPauses, 1);
-    expect(engine.seeks, hasLength(4));
+    expect(engine.seeks, hasLength(seeksAfterDrag));
 
     // Outside the bar (video area): no seek.
     await tester.tapAt(const Offset(195, 300));
     await tester.pump();
-    expect(engine.seeks, hasLength(4));
+    expect(engine.seeks, hasLength(seeksAfterDrag));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
@@ -674,8 +677,8 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
-    // Snapshot position stays 0 in the fake, so both seeks are
-    // relative to 0: +25 then clamped back to 0.
+    // Snapshot position stays 0 in the fake; the second step
+    // accumulates from the pending target: +25 then back to 0.
     expect(engine.seeks, [const Duration(seconds: 25), Duration.zero]);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

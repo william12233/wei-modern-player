@@ -111,7 +111,7 @@ extension _PlayerOpen on _PlayerPageState {
     if (startAt != null && startAt > Duration.zero) {
       // Auto-reconnect: back to exactly where the stream died,
       // regardless of the remember-position setting.
-      await _seekTo(startAt);
+      await _seekTo(startAt, exact: true);
       _lastSavedSecond = startAt.inSeconds;
       _lastAdvancePos = startAt;
       _lastAdvanceAt = DateTime.now();
@@ -125,7 +125,7 @@ extension _PlayerOpen on _PlayerPageState {
         durationSeconds: _snap.duration.inSeconds,
       );
       if (target != null) {
-        await _seekTo(target);
+        await _seekTo(target, exact: true);
         _lastSavedSecond = target.inSeconds;
       }
     }
@@ -172,12 +172,27 @@ extension _PlayerOpen on _PlayerPageState {
   /// Every user seek goes through here so the dropped-frame
   /// tracker can absorb the post-seek resync transient (see
   /// [DroppedFrameTracker]).
-  Future<void> _seekTo(Duration position) {
+  Future<void> _seekTo(Duration position, {bool exact = false}) {
     _dropTracker.markSeek(DateTime.now());
     var target = position.isNegative ? Duration.zero : position;
     final dur = _snap.duration;
     if (dur > Duration.zero && target > dur) target = dur;
-    return _engine.seek(target);
+    _pendingSeekTarget = target;
+    _pendingSeekAt = DateTime.now();
+    return _engine.seek(target, exact: exact);
+  }
+
+  /// ±step fast-forward/rewind (double-tap sides, arrow keys):
+  /// rapid repeats accumulate from the last requested target
+  /// while the snapshot position is still resyncing.
+  void _seekStepBy(Duration delta) {
+    _seekTo(accumulatedSeekTarget(
+      current: _snap.position,
+      pending: _pendingSeekTarget,
+      pendingAt: _pendingSeekAt,
+      now: DateTime.now(),
+      delta: delta,
+    ));
   }
 
   /// Real decoder + dropped-frame numbers from mpv; hidden when unknown.
@@ -313,8 +328,16 @@ extension _PlayerOpen on _PlayerPageState {
     await opt('cache-secs', '${demuxer.cacheSecs}');
     await opt('demuxer-max-bytes', '${demuxer.maxMiB}MiB');
     await opt('demuxer-max-back-bytes', '${demuxer.backMiB}MiB');
-    // Precise (frame-accurate) seeking instead of keyframe jumps.
-    await opt('hr-seek', 'yes');
+    // Seek precision is chosen per seek command (see
+    // mpvSeekCommand): user fast-forward/scrubbing is
+    // keyframe-fast, resume/reconnect is exact. hr-seek=absolute
+    // (mpv's default) keeps any other absolute seek precise
+    // without forcing every ±10s tap to decode from the previous
+    // keyframe — that stall-then-burst was the seek stutter and
+    // broken first frames. hr-seek-framedrop stays on so the
+    // exact seeks that remain skip pre-target frames quickly.
+    await opt('hr-seek', 'absolute');
+    await opt('hr-seek-framedrop', 'yes');
     // Drop late frames at the video output rather than drifting
     // out of A/V sync.
     await opt('framedrop', 'vo');

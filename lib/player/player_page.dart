@@ -155,7 +155,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Duration? _seekStartPos;
   Duration? _gestureSeekTarget;
   int? _seekPointerId;
-  double? _seekDownRatio;
+
+  /// Last requested seek target + when, so rapid ±step taps
+  /// accumulate instead of re-seeking from the lagging snapshot.
+  Duration? _pendingSeekTarget;
+  DateTime? _pendingSeekAt;
+
+  /// Last scrub-preview seek dispatched during a seek-bar drag.
+  DateTime? _scrubSeekAt;
+  Duration? _scrubSeekTarget;
   DateTime? _seekSuppressUntil;
   final GlobalKey _seekBarKey = GlobalKey();
   final Map<String, GlobalKey> _buttonKeys = {};
@@ -700,9 +708,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 case DoubleTapAction.playPause:
                                   _engine.playOrPause();
                                 case DoubleTapAction.seekBack:
-                                  _seekTo(_snap.position - _seekStep);
+                                  _seekStepBy(-_seekStep);
                                 case DoubleTapAction.seekForward:
-                                  _seekTo(_snap.position + _seekStep);
+                                  _seekStepBy(_seekStep);
                                 case DoubleTapAction.resetZoom:
                                   _resetZoom();
                               }

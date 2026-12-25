@@ -50,11 +50,15 @@ extension _PlayerInput on _PlayerPageState {
     }
     _seekPointerId = e.pointer;
     _seekStartPos = _snap.position;
+    _scrubSeekAt = null;
+    _scrubSeekTarget = null;
     final v =
         ((e.position.dx - rect.left - 6) / (rect.width - 12)).clamp(0.0, 1.0);
-    _seekDownRatio = v;
     _refresh(() => _scrubRatio = v);
-    _seekTo(dur * v);
+    // No seek on pointer-down: a tap seeks once on release, a
+    // drag previews with throttled keyframe seeks while moving.
+    // Seeking here and again on release queued two full seeks
+    // per scrub.
     _wake();
   }
 
@@ -65,6 +69,17 @@ extension _PlayerInput on _PlayerPageState {
     final v =
         ((e.position.dx - rect.left - 6) / (rect.width - 12)).clamp(0.0, 1.0);
     _refresh(() => _scrubRatio = v);
+    // Live preview: throttled keyframe seeks so the picture
+    // follows the finger with clean frames, never a seek per
+    // pointer-move event.
+    final target = _snap.duration * v;
+    final now = DateTime.now();
+    if (scrubSeekDue(
+        lastAt: _scrubSeekAt, lastTarget: _scrubSeekTarget, now: now, target: target)) {
+      _scrubSeekAt = now;
+      _scrubSeekTarget = target;
+      _seekTo(target);
+    }
     _wake();
   }
 
@@ -73,14 +88,16 @@ extension _PlayerInput on _PlayerPageState {
     _seekPointerId = null;
     _seekSuppressUntil = DateTime.now().add(const Duration(milliseconds: 350));
     final v = _scrubRatio;
-    if (!cancel &&
-        !_pinching &&
-        v != null &&
-        _seekDownRatio != null &&
-        (v - _seekDownRatio!).abs() > 0.001) {
-      _seekTo(_snap.duration * v);
+    if (!cancel && !_pinching && v != null) {
+      final target = _snap.duration * v;
+      // Final seek only if the release point differs from the
+      // last preview seek (a tap has none, so it seeks here).
+      if (_scrubSeekTarget == null ||
+          (target - _scrubSeekTarget!).abs() >
+              const Duration(milliseconds: 300)) {
+        _seekTo(target);
+      }
     }
-    _seekDownRatio = null;
     _seekStartPos = null;
     if (mounted) _refresh(() => _scrubRatio = null);
     _wake();
@@ -131,6 +148,19 @@ extension _PlayerInput on _PlayerPageState {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    // Held arrow keys repeat: each repeat is another ±step, and
+    // the steps accumulate (see _seekStepBy) instead of every
+    // repeat seeking from the same lagging position.
+    if (event is KeyRepeatEvent &&
+        (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+            event.logicalKey == LogicalKeyboardKey.arrowRight) &&
+        !_frameStepMode) {
+      _seekStepBy(event.logicalKey == LogicalKeyboardKey.arrowLeft
+          ? -_seekStep
+          : _seekStep);
+      _wake();
+      return KeyEventResult.handled;
+    }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (_frameStepMode) {
@@ -154,9 +184,9 @@ extension _PlayerInput on _PlayerPageState {
     if (key == LogicalKeyboardKey.space) {
       _engine.playOrPause();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
-      _seekTo(_snap.position - _seekStep);
+      _seekStepBy(-_seekStep);
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      _seekTo(_snap.position + _seekStep);
+      _seekStepBy(_seekStep);
     } else if (key == LogicalKeyboardKey.arrowUp) {
       _setVolumeUnified(_displayVolume + 5);
     } else if (key == LogicalKeyboardKey.arrowDown) {

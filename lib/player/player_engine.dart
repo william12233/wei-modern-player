@@ -175,6 +175,61 @@ Duration clampSeek(Duration target, Duration duration) {
   return target;
 }
 
+/// mpv seek command for a user seek. Fast-forward / scrubbing uses
+/// keyframe seeks: playback restarts at a clean keyframe boundary
+/// immediately instead of decoding silently from the previous
+/// keyframe up to the exact target (hr-seek), which on long-GOP /
+/// 4K / HEVC files stalls, then surfaces as a burst of late,
+/// half-resynced frames — the "卡一下、先破圖" seek feel. The
+/// keyframes flag overrides --hr-seek, so the property can stay
+/// available for the seeks that must land exactly (resume point,
+/// stream reconnect), which pass [exact].
+List<String> mpvSeekCommand(Duration position, {required bool exact}) => [
+      'seek',
+      (position.inMilliseconds / 1000).toStringAsFixed(4),
+      exact ? 'absolute+exact' : 'absolute+keyframes',
+    ];
+
+/// Target for a repeated ±step seek (double-tap sides, arrow
+/// keys). The snapshot position lags behind a seek that is still
+/// resyncing, so basing every tap on it re-seeks to nearly the
+/// same place and the taps fight each other; within a short
+/// window the steps accumulate from the last requested target.
+Duration accumulatedSeekTarget({
+  required Duration current,
+  required Duration? pending,
+  required DateTime? pendingAt,
+  required DateTime now,
+  required Duration delta,
+}) {
+  final base = (pending != null &&
+          pendingAt != null &&
+          now.difference(pendingAt) < const Duration(milliseconds: 1200))
+      ? pending
+      : current;
+  return base + delta;
+}
+
+/// Whether a scrub-drag preview seek may fire now: at most one
+/// keyframe seek per [minInterval], and only once the finger has
+/// moved the target far enough to show a different frame. This
+/// keeps the picture following the finger without queueing a
+/// seek per pointer-move event.
+bool scrubSeekDue({
+  required DateTime? lastAt,
+  required Duration? lastTarget,
+  required DateTime now,
+  required Duration target,
+  Duration minInterval = const Duration(milliseconds: 150),
+  Duration minDelta = const Duration(seconds: 1),
+}) {
+  if (lastTarget != null && (target - lastTarget).abs() < minDelta) {
+    return false;
+  }
+  if (lastAt != null && now.difference(lastAt) < minInterval) return false;
+  return true;
+}
+
 abstract class PlayerEngine {
   PlaybackEngine get kind;
   bool get supportsAdvanced => supportsAdvancedFeatures(kind);
@@ -193,7 +248,9 @@ abstract class PlayerEngine {
   Future<void> play();
   Future<void> pause();
   Future<void> playOrPause();
-  Future<void> seek(Duration position);
+  /// User seeks are keyframe-fast by default; [exact] lands on
+  /// the precise frame (resume / reconnect) at decode cost.
+  Future<void> seek(Duration position, {bool exact = false});
 
   /// Advance/retreat exactly one frame (pauses first). Returns
   /// false when the engine cannot do it frame-accurately; the UI
@@ -385,7 +442,22 @@ class LibmpvEngine extends PlayerEngine {
   @override
   Future<void> playOrPause() => player.playOrPause();
   @override
-  Future<void> seek(Duration position) => player.seek(position);
+  Future<void> seek(Duration position, {bool exact = false}) async {
+    final platform = player.platform;
+    if (platform is NativePlayer) {
+      try {
+        await platform
+            .command(mpvSeekCommand(position, exact: exact))
+            .timeout(const Duration(seconds: 2));
+        return;
+      } catch (e, st) {
+        CrashLog.recordCaught('player_engine.dart:seek', e, st);
+        // Fall through to media_kit's seek: a plain absolute seek
+        // is worse than keyframe-fast, far better than no seek.
+      }
+    }
+    await player.seek(position);
+  }
 
   @override
   Future<bool> frameStep({required bool forward}) async {
@@ -640,7 +712,7 @@ class NativeEngine extends PlayerEngine {
   }
 
   @override
-  Future<void> seek(Duration position) async {
+  Future<void> seek(Duration position, {bool exact = false}) async {
     final c = _controller;
     if (c == null) return;
     _wasCompleted = false;
