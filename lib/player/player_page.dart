@@ -21,6 +21,8 @@ import 'package:window_manager/window_manager.dart';
 
 import '../crash_log.dart';
 import '../l10n.dart';
+import '../media_info/media_info.dart';
+import '../media_info/media_info_sheet.dart';
 import '../open_coordinator.dart';
 import '../open_request.dart';
 import '../path_diagnostics.dart';

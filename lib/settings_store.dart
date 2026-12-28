@@ -90,7 +90,10 @@ enum PlayerDisplayItem {
   audio('音軌', false),
   abLoop('A-B 循環', false),
   queue('播放佇列', false),
-  frameStep('逐幀', true);
+  frameStep('逐幀', true),
+  // MediaInfo-style detail page; on by default so it can be
+  // found, like frame step.
+  mediaInfo('詳細資訊', true);
 
   const PlayerDisplayItem(this.labelSource, this.defaultOn);
   final String labelSource;

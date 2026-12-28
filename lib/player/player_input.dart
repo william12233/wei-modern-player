@@ -217,6 +217,8 @@ extension _PlayerInput on _PlayerPageState {
       _frameStep(true);
     } else if (key == LogicalKeyboardKey.keyS && !_native) {
       _screenshot();
+    } else if (key == LogicalKeyboardKey.keyI) {
+      _showMediaInfo();
     } else if (key == LogicalKeyboardKey.keyM) {
       _toggleMute();
     } else if (key == LogicalKeyboardKey.keyN) {

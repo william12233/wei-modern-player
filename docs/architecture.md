@@ -12,6 +12,7 @@ main.dart                入口 + MaterialApp + re-export（只接線，不放�
    ├─ player/            播放頁、引擎、控制欄、選單
    ├─ settings/          設定頁（分類/關於/列元件）
    ├─ remote/            WebDAV 遠端頁、伺服器管理、安全儲存
+   ├─ media_info/        MediaInfo 式詳細資訊（mpv 屬性解析/探測/資訊頁）
    └─ update/            更新彈窗（下載/驗證在 update_service）
 葉模組（誰都能 import，它們不 import 頁面）：
    app/design_tokens, app/navigation, app/shared_widgets,
@@ -33,6 +34,7 @@ main.dart                入口 + MaterialApp + re-export（只接線，不放�
 | `lib/player/` | `player_page`（+session/open/input/controls/menus part）、`player_widgets`（純 helper/葉元件）、`player_engine`（libmpv/系統引擎） | 播放行為、控制欄、手勢、引擎 |
 | `lib/settings/` | `settings_page`（+categories/about/rows part） | 新設定列放 categories 對應分類；新列型放 rows |
 | `lib/remote/` | `remote_page`、`remote_settings`、`server_form`、`webdav_client`（PROPFIND/auth）、`webdav_store`（密碼只進系統安全儲存） | 遠端瀏覽/伺服器管理；新協定加 client+store，密碼永不進 prefs/備份/紀錄 |
+| `lib/media_info/` | `media_info`（模型/解析/格式化/探測）、`media_info_sheet`（資訊頁 UI） | 封裝/編碼/軌道詳細資訊；值只來自 mpv demuxer 屬性，缺的欄位不顯示、不造假；串流來源只顯示 host |
 | `lib/update/` | 更新彈窗 UI | 更新 UI；下載/驗證邏輯放 `update_service.dart` |
 | 葉模組（`lib/*.dart`） | 設定儲存、l10n、日誌、開啟協調、診斷 | 無 UI 的共用邏輯；保持不 import 頁面 |
 

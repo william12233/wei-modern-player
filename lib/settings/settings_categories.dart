@@ -423,6 +423,7 @@ extension _SettingsCategories on _SettingsPageState {
           (tr('解碼面板'), 'Q'),
           (tr('靜音'), 'M'),
           (tr('截圖'), 'S'),
+          (tr('詳細資訊'), 'I'),
           (tr('上一部 / 下一部'), 'P / N'),
           (tr('播放速度'), '+ / -'),
           (tr('離開全螢幕'), 'Esc'),

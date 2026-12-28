@@ -406,6 +406,9 @@ extension _PlayerControls on _PlayerPageState {
       if (_show(PlayerDisplayItem.pip) && Platform.isAndroid)
         _bareIcon(Icons.picture_in_picture_alt_outlined,
             label: tr('子母畫面'), onTap: _togglePip),
+      if (_show(PlayerDisplayItem.mediaInfo))
+        _bareIcon(Icons.info_outline,
+            label: tr('詳細資訊'), onTap: _showMediaInfo),
     ];
     return Positioned(
       left: narrow ? 8 : 12,

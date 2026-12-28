@@ -132,6 +132,37 @@ extension _PlayerMenus on _PlayerPageState {
     _wake();
   }
 
+  /// MediaInfo-style detail page for the current item. libmpv:
+  /// read straight from the playing demuxer (selected tracks and
+  /// loaded sidecar subtitles included). Native engine exposes
+  /// no demuxer data, so probe the source demux-only instead of
+  /// showing a half-empty page.
+  Future<void> _showMediaInfo() async {
+    _wake();
+    final item = _current;
+    await showMediaInfoSheet(
+      context,
+      load: () {
+        final platform = _player?.platform;
+        if (platform is NativePlayer) {
+          return readMediaInfo(
+            platform,
+            title: item.title,
+            source: item.source,
+            fallbackFileSizeBytes: item.sizeBytes,
+          );
+        }
+        return probeMediaInfo(
+          item.source,
+          title: item.title,
+          httpHeaders: item.httpHeaders,
+          fallbackFileSizeBytes: item.sizeBytes,
+        );
+      },
+    );
+    _wake();
+  }
+
   Future<void> _showQueueMenu() async {
     _wake();
     await showModalBottomSheet<void>(
@@ -189,6 +220,7 @@ extension _PlayerMenus on _PlayerPageState {
           PopupMenuItem(value: 'abLoop', child: Text(tr('A-B 循環'))),
         ],
         if (_hasQueue) PopupMenuItem(value: 'queue', child: Text(tr('播放佇列'))),
+        PopupMenuItem(value: 'mediaInfo', child: Text(tr('詳細資訊'))),
         PopupMenuItem(value: 'fit', child: Text(tr('畫面比例'))),
         if (Platform.isAndroid)
           PopupMenuItem(value: 'lock', child: Text(tr('鎖定控制'))),
@@ -216,6 +248,8 @@ extension _PlayerMenus on _PlayerPageState {
         _toggleAbLoop();
       case 'queue':
         _showQueueMenu();
+      case 'mediaInfo':
+        _showMediaInfo();
       case 'lock':
         _refresh(() {
           _locked = true;

@@ -20,6 +20,11 @@ extension _LibraryActions on _LibraryPageState {
             ),
           ),
           ListTile(
+            leading: const Icon(Icons.info_outline, size: 20),
+            title: Text(tr('詳細資訊'), style: const TextStyle(fontSize: 14)),
+            onTap: () => Navigator.pop(context, 'info'),
+          ),
+          ListTile(
             leading: Icon(Icons.delete_outline,
                 size: 20, color: Theme.of(context).colorScheme.error),
             title: Text(tr('刪除檔案'),
@@ -31,7 +36,15 @@ extension _LibraryActions on _LibraryPageState {
         ]),
       ),
     );
-    if (action == 'delete' && mounted) await _confirmDeleteFile(v);
+    if (!mounted) return;
+    if (action == 'info') {
+      await showMediaInfoSheet(
+        context,
+        load: () => probeMediaInfo(v.path, title: name),
+      );
+    } else if (action == 'delete') {
+      await _confirmDeleteFile(v);
+    }
   }
 
   Future<void> _confirmDeleteFile(File v) async {

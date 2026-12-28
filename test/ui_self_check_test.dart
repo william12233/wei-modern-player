@@ -29,6 +29,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wei_modern_player/main.dart';
+import 'package:wei_modern_player/media_info/media_info.dart';
+import 'package:wei_modern_player/media_info/media_info_sheet.dart';
 import 'package:wei_modern_player/player/player_engine.dart';
 import 'package:wei_modern_player/remote/remote_page.dart';
 import 'package:wei_modern_player/remote/webdav_store.dart';
@@ -867,6 +869,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     // Flush delayed hint/watchdog timers left by the interactions.
     await tester.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('media info sheet', (tester) async {
+    final info = parseMediaInfoProps(const {
+      'file-format': 'matroska',
+      'file-size': '1503238553',
+      'duration': '1423.5',
+      'chapter-list/count': '12',
+      'track-list/count': '3',
+      'track-list/0/type': 'video',
+      'track-list/0/codec': 'hevc',
+      'track-list/0/codec-desc': 'HEVC',
+      'track-list/0/codec-profile': 'Main 10',
+      'track-list/0/selected': 'yes',
+      'track-list/0/default': 'yes',
+      'track-list/0/demux-w': '3840',
+      'track-list/0/demux-h': '2160',
+      'track-list/0/demux-fps': '23.976',
+      'track-list/0/demux-bitrate': '15200000',
+      'track-list/1/type': 'audio',
+      'track-list/1/codec': 'aac',
+      'track-list/1/lang': 'jpn',
+      'track-list/1/selected': 'yes',
+      'track-list/1/demux-channel-count': '6',
+      'track-list/1/demux-channels': '5.1',
+      'track-list/1/demux-samplerate': '48000',
+      'track-list/1/demux-bitrate': '384000',
+      'track-list/2/type': 'sub',
+      'track-list/2/codec': 'subrip',
+      'track-list/2/lang': 'zho',
+      'track-list/2/external': 'yes',
+      'track-list/2/selected': 'yes',
+      'video-params/pixelformat': 'yuv420p10le',
+      'video-params/primaries': 'bt.2020',
+      'video-params/gamma': 'pq',
+      'video-params/colormatrix': 'bt.2020-ncl',
+      'video-params/sig-peak': '10.0',
+    }, title: 'Sample Movie.mkv', sourceLabel: '/Movies/Sample Movie.mkv');
+    final key = await _pumpPage(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () =>
+                showMediaInfoSheet(context, load: () async => info),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('詳細資訊'), findsOneWidget);
+    expect(find.text('3840×2160'), findsOneWidget);
+    expect(find.byKey(const Key('mediaInfoCopy')), findsOneWidget);
+    _sweep(tester, 'media-info');
+    await _capture(tester, '05e-media-info', key);
   });
 
   testWidgets('window caption buttons: boxes separated, aligned',

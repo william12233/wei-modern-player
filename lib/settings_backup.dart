@@ -115,6 +115,7 @@ const Map<String, BackupKey> settingsBackupKeys = {
   'showPlayer_abLoop': BackupKey(BackupValueType.boolean),
   'showPlayer_queue': BackupKey(BackupValueType.boolean),
   'showPlayer_frameStep': BackupKey(BackupValueType.boolean),
+  'showPlayer_mediaInfo': BackupKey(BackupValueType.boolean),
 };
 
 /// Why a backup file was rejected. The UI maps these to
