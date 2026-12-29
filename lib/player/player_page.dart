@@ -136,6 +136,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _locked = false;
   late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
   bool _fullscreen = false;
+
+  /// Android fullscreen explicitly turned the screen to the
+  /// video's orientation; while held, snapshot ticks must not
+  /// release it just because the auto-rotate setting is off.
+  bool _fullscreenOrientationHold = false;
   bool _windowMaximized = false;
   String? _error;
   String? _videoLabel;
@@ -358,8 +363,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     // Auto-rotate: turn to the video's orientation as soon as
     // its display size is known, and again when the queue
-    // moves to a video with the other orientation. One-time
-    // nudge only; the sensor takes back over right after.
+    // moves to a video with the other orientation.
     _engine.snapshot.addListener(_applyAutoRotate);
     _subs.add(_engine.errorStream.listen((e) {
       if (!mounted || e.isEmpty) return;
@@ -581,24 +585,32 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Turn the screen to the video's orientation once when the
+  /// Turn the screen to the video's orientation when the
   /// auto-rotate setting is on (Android only; Windows has no
-  /// orientation). Not a lock: the native side releases back
-  /// to the sensor once the device is turned to match (or
-  /// after a timeout), so the user can rotate away freely.
+  /// orientation). Not a lock: the native side holds that
+  /// orientation class until the device is physically turned
+  /// to match with the system auto-rotate on, then releases
+  /// to the sensor so the user can rotate away freely. No
+  /// timeout release — that snapped the screen back to
+  /// portrait seconds after opening a landscape video.
   /// Deduped by orientation class, so snapshot ticks and
   /// same-orientation queue items never re-nudge.
   void _applyAutoRotate() {
     if (!Platform.isAndroid || !mounted) return;
     final landscape = autoRotateLandscapeFor(
-      autoRotate: widget.settings.autoRotateVideo,
+      // Fullscreen hold follows queue changes too, even with
+      // the auto-rotate setting off.
+      autoRotate: widget.settings.autoRotateVideo || _fullscreenOrientationHold,
       videoWidth: _snap.videoWidth,
       videoHeight: _snap.videoHeight,
     );
     if (landscape == null) {
       // Setting off / square / size unknown: if a nudge is
-      // still pending from an earlier video, cancel it.
-      if (_nudgedLandscape != null && !widget.settings.autoRotateVideo) {
+      // still pending from an earlier video, cancel it —
+      // unless fullscreen is explicitly holding it.
+      if (_nudgedLandscape != null &&
+          !widget.settings.autoRotateVideo &&
+          !_fullscreenOrientationHold) {
         _nudgedLandscape = null;
         unawaited(OpenCoordinator.instance.releaseOrientation());
       }

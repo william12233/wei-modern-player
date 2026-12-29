@@ -217,10 +217,11 @@ class OpenCoordinator {
     }
   }
 
-  /// Turn the screen to the video's orientation once, then hand
-  /// control back to the sensor (native side releases when the
-  /// device is physically turned to match, or after a timeout).
-  /// Never a lock: the user can rotate away freely afterwards.
+  /// Turn the screen to the video's orientation and hold that
+  /// class until the device is physically turned to match with
+  /// the system auto-rotate on; then the native side releases
+  /// to the sensor and the user can rotate away freely. No
+  /// timeout release (it snapped back to portrait).
   Future<void> nudgeOrientation({required bool landscape}) async {
     if (!Platform.isAndroid) return;
     try {

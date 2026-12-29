@@ -292,9 +292,10 @@ DoubleTapAction doubleTapAction({
 
 /// Which way auto-rotate should turn the screen for this
 /// video: true = landscape, false = portrait, null = leave it
-/// alone (setting off, square, or size not known yet). This is
-/// a one-time nudge, never a lock — after turning, the sensor
-/// is back in charge and the user can rotate freely.
+/// alone (setting off, square, or size not known yet). The
+/// native side holds that orientation class until the device
+/// is physically turned to match (system auto-rotate on),
+/// then the sensor is back in charge.
 /// Width/height are the display size, so rotation metadata is
 /// already accounted for. Pure so the decision is test-locked.
 bool? autoRotateLandscapeFor({

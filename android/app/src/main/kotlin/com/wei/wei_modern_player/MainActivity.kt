@@ -28,6 +28,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.view.OrientationEventListener
 import android.provider.MediaStore
+import android.provider.Settings
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -310,11 +311,18 @@ open class MainActivity : FlutterActivity() {
 
     // ---- orientation nudge (auto-rotate, never a lock) ----
     //
-    // Turn the screen to the video's orientation once, then hand
-    // control back to the sensor: release as soon as the device
-    // itself is physically held that way (plus a short settle),
-    // or after a timeout if the user never turns it — so the
-    // user can always rotate away freely afterwards.
+    // Turn the screen to the video's orientation and hold that
+    // orientation class (either side) until the device itself
+    // is physically held that way AND the system auto-rotate
+    // is on; only then release to FULL_USER, so the user can
+    // rotate away freely afterwards. There is deliberately no
+    // timeout release: the old 4s timeout handed control back
+    // while the phone was still held portrait (or the system
+    // rotation was locked portrait), so the screen snapped
+    // back to portrait a few seconds in — a tap around then
+    // looked like the tap undid the rotation. Dart releases
+    // explicitly on player exit / setting off / queue change
+    // to the other orientation.
 
     private fun nudgeOrientation(landscape: Boolean) {
         cancelOrientationNudge()
@@ -328,10 +336,20 @@ open class MainActivity : FlutterActivity() {
                 if (degrees == ORIENTATION_UNKNOWN) return
                 val physicalLandscape =
                     degrees in 45..134 || degrees in 225..314
-                if (physicalLandscape == landscape) {
-                    // User turned the device to match; release
-                    // after the rotation animation settles.
+                if (physicalLandscape != landscape) {
+                    // Device turned away again before the settle
+                    // elapsed; the pending release must not fire.
+                    cancelOrientationRelease()
+                } else if (systemAutoRotateOn()) {
+                    // User turned the device to match and the
+                    // sensor is allowed to keep it there; release
+                    // after the rotation animation settles. With
+                    // the system rotation locked, FULL_USER would
+                    // snap straight back to the locked direction,
+                    // so keep holding the class instead.
                     scheduleOrientationRelease(700)
+                } else {
+                    cancelOrientationRelease()
                 }
             }
         }
@@ -339,9 +357,14 @@ open class MainActivity : FlutterActivity() {
             orientationListener = listener
             listener.enable()
         }
-        // Never hold the orientation hostage: if the device is
-        // never turned (or has no sensor), release anyway.
-        scheduleOrientationRelease(4000)
+    }
+
+    private fun systemAutoRotateOn(): Boolean = try {
+        Settings.System.getInt(
+            contentResolver,
+            Settings.System.ACCELEROMETER_ROTATION, 1) == 1
+    } catch (_: Exception) {
+        true
     }
 
     private fun scheduleOrientationRelease(delayMs: Long) {
@@ -351,9 +374,13 @@ open class MainActivity : FlutterActivity() {
         mainHandler.postDelayed(release, delayMs)
     }
 
-    private fun cancelOrientationNudge() {
+    private fun cancelOrientationRelease() {
         orientationRelease?.let { mainHandler.removeCallbacks(it) }
         orientationRelease = null
+    }
+
+    private fun cancelOrientationNudge() {
+        cancelOrientationRelease()
         orientationListener?.disable()
         orientationListener = null
     }

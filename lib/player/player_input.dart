@@ -124,11 +124,38 @@ extension _PlayerInput on _PlayerPageState {
       await windowManager.setFullScreen(_fullscreen);
     } else if (_fullscreen) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      if (Platform.isAndroid) {
+        // Fullscreen must actually turn the screen to the
+        // video's orientation (landscape when the size is not
+        // known yet), not just hide the system bars — in
+        // portrait a landscape video stayed a small letterbox
+        // and the button looked broken. This is an explicit
+        // user action, so it applies even with the auto-rotate
+        // setting off, and it recovers the orientation after
+        // the user rotated away manually.
+        final landscape = autoRotateLandscapeFor(
+              autoRotate: true,
+              videoWidth: _snap.videoWidth,
+              videoHeight: _snap.videoHeight,
+            ) ??
+            true;
+        _fullscreenOrientationHold = true;
+        _nudgedLandscape = landscape;
+        unawaited(
+            OpenCoordinator.instance.nudgeOrientation(landscape: landscape));
+      }
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      if (Platform.isAndroid) {
+        _fullscreenOrientationHold = false;
+        if (!widget.settings.autoRotateVideo) {
+          // Fullscreen was the only thing holding the
+          // orientation; hand it back to the user/sensor.
+          _nudgedLandscape = null;
+          unawaited(OpenCoordinator.instance.releaseOrientation());
+        }
+      }
     }
-    // Fullscreen does not re-nudge orientation: auto-rotate
-    // turns once per video direction, then the user is free.
     _wake();
   }
 
