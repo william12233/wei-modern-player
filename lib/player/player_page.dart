@@ -135,12 +135,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   BoxFit _fit = BoxFit.contain;
   bool _locked = false;
   late double _rate = widget.settings.doubleOf('playbackRate', 1.0);
+  /// Windows fullscreen toggle state. Android has no separate
+  /// fullscreen state: landscape is fullscreen, portrait is
+  /// not (see [_isFullscreen]).
   bool _fullscreen = false;
 
-  /// Android fullscreen explicitly turned the screen to the
-  /// video's orientation; while held, snapshot ticks must not
-  /// release it just because the auto-rotate setting is off.
-  bool _fullscreenOrientationHold = false;
+  /// Current Android screen orientation class (true =
+  /// landscape), tracked from metrics. This IS the Android
+  /// fullscreen state.
+  bool _screenLandscape = false;
+
+  /// Orientation the user explicitly chose with the
+  /// fullscreen button (true = landscape/fullscreen, false =
+  /// portrait). While set, auto-rotate must not fight it;
+  /// cleared when the queue moves to another video.
+  bool? _orientationOverride;
+
+  bool get _isFullscreen =>
+      Platform.isAndroid ? _screenLandscape : _fullscreen;
 
   /// Last system-bar visibility pushed to Android, so repeat
   /// wakes/ticks don't spam the platform channel. Null = not
@@ -309,6 +321,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           renderer: dbg.renderer);
     }
     PlayerActivity.enter();
+    final viewSize =
+        WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
+    _screenLandscape = viewSize.width > viewSize.height;
+    _metricsLandscape = _screenLandscape;
     _applySystemUi(force: true);
     // Global key handler: Focus autofocus only fires once, and
     // clicking any button/slider/menu steals focus for good,
@@ -517,10 +533,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final landscape = size.width > size.height;
     if (landscape != _metricsLandscape) {
       _metricsLandscape = landscape;
-      if (hideSystemBarsFor(
-          overlayVisible: _overlayVisible, fullscreen: _fullscreen)) {
-        _applySystemUi(force: true);
+      // Android: the flip itself enters/leaves fullscreen, so
+      // re-push system bars either way (landscape hides them,
+      // portrait brings them back with the chrome) and rebuild
+      // so the fullscreen button icon follows the orientation.
+      if (Platform.isAndroid && mounted) {
+        setState(() => _screenLandscape = landscape);
+      } else {
+        _screenLandscape = landscape;
       }
+      _applySystemUi(force: true);
     }
     // Window resized while zoomed on the gpu-next surface: the
     // pan conversion depends on the viewport, so re-clamp the
@@ -616,17 +638,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Sync Android system bars with the player chrome: hidden
-  /// chrome (or fullscreen) hides status/navigation bars,
-  /// waking the chrome brings them back. Before this only
-  /// the fullscreen button hid them, so auto-hidden playback
-  /// kept the status bar on screen. [force] re-pushes the
-  /// same mode after resume/rotation, where the system may
-  /// have restored the bars behind our back.
+  /// Sync Android system bars with orientation + chrome:
+  /// landscape (fullscreen) always hides status/navigation
+  /// bars; portrait shows them while the chrome is up and
+  /// hides them with it. [force] re-pushes the same mode
+  /// after resume/rotation, where the system may have
+  /// restored the bars behind our back.
   void _applySystemUi({bool force = false}) {
     if (!Platform.isAndroid) return;
     final hide = hideSystemBarsFor(
-        overlayVisible: _overlayVisible, fullscreen: _fullscreen);
+        overlayVisible: _overlayVisible, landscape: _screenLandscape);
     if (!force && hide == _systemBarsHidden) return;
     _systemBarsHidden = hide;
     unawaited(SystemChrome.setEnabledSystemUIMode(
@@ -648,20 +669,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// same-orientation queue items never re-nudge.
   void _applyAutoRotate() {
     if (!Platform.isAndroid || !mounted) return;
+    // The user picked an orientation with the fullscreen
+    // button; auto-rotate never fights that choice.
+    if (_orientationOverride != null) return;
     final landscape = autoRotateLandscapeFor(
-      // Fullscreen hold follows queue changes too, even with
-      // the auto-rotate setting off.
-      autoRotate: widget.settings.autoRotateVideo || _fullscreenOrientationHold,
+      autoRotate: widget.settings.autoRotateVideo,
       videoWidth: _snap.videoWidth,
       videoHeight: _snap.videoHeight,
     );
     if (landscape == null) {
       // Setting off / square / size unknown: if a nudge is
-      // still pending from an earlier video, cancel it —
-      // unless fullscreen is explicitly holding it.
-      if (_nudgedLandscape != null &&
-          !widget.settings.autoRotateVideo &&
-          !_fullscreenOrientationHold) {
+      // still pending from an earlier video, cancel it.
+      if (_nudgedLandscape != null && !widget.settings.autoRotateVideo) {
         _nudgedLandscape = null;
         unawaited(OpenCoordinator.instance.releaseOrientation());
       }

@@ -491,10 +491,11 @@ extension _PlayerControls on _PlayerPageState {
                               ),
                             ),
                             _bareIcon(
-                                _fullscreen
+                                _isFullscreen
                                     ? Icons.fullscreen_exit
                                     : Icons.fullscreen,
-                                label: _fullscreen ? tr('離開全螢幕') : tr('全螢幕'),
+                                label:
+                                    _isFullscreen ? tr('離開全螢幕') : tr('全螢幕'),
                                 onTap: _toggleFullscreen),
                           ],
                         ),

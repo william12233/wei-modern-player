@@ -123,42 +123,21 @@ extension _PlayerInput on _PlayerPageState {
   }
 
   Future<void> _toggleFullscreen() async {
-    _refresh(() => _fullscreen = !_fullscreen);
     if (Platform.isWindows) {
+      _refresh(() => _fullscreen = !_fullscreen);
       await windowManager.setFullScreen(_fullscreen);
-    } else if (_fullscreen) {
-      _applySystemUi();
-      if (Platform.isAndroid) {
-        // Fullscreen must actually turn the screen to the
-        // video's orientation (landscape when the size is not
-        // known yet), not just hide the system bars — in
-        // portrait a landscape video stayed a small letterbox
-        // and the button looked broken. This is an explicit
-        // user action, so it applies even with the auto-rotate
-        // setting off, and it recovers the orientation after
-        // the user rotated away manually.
-        final landscape = autoRotateLandscapeFor(
-              autoRotate: true,
-              videoWidth: _snap.videoWidth,
-              videoHeight: _snap.videoHeight,
-            ) ??
-            true;
-        _fullscreenOrientationHold = true;
-        _nudgedLandscape = landscape;
-        unawaited(
-            OpenCoordinator.instance.nudgeOrientation(landscape: landscape));
-      }
-    } else {
-      _applySystemUi();
-      if (Platform.isAndroid) {
-        _fullscreenOrientationHold = false;
-        if (!widget.settings.autoRotateVideo) {
-          // Fullscreen was the only thing holding the
-          // orientation; hand it back to the user/sensor.
-          _nudgedLandscape = null;
-          unawaited(OpenCoordinator.instance.releaseOrientation());
-        }
-      }
+    } else if (Platform.isAndroid) {
+      // Android fullscreen is orientation: the button just
+      // turns the screen to the other orientation class.
+      // Portrait -> landscape enters fullscreen (system bars
+      // hide with the flip); landscape -> portrait leaves it.
+      // There is no landscape-but-not-fullscreen state, and
+      // physically rotating the phone does the same thing.
+      final targetLandscape = !_screenLandscape;
+      _orientationOverride = targetLandscape;
+      _nudgedLandscape = targetLandscape;
+      unawaited(OpenCoordinator.instance
+          .nudgeOrientation(landscape: targetLandscape));
     }
     _wake();
   }
@@ -265,7 +244,7 @@ extension _PlayerInput on _PlayerPageState {
       _rate = (_rate - 0.25).clamp(0.25, 3.0);
       _engine.setRate(_rate);
       widget.settings.setDouble('playbackRate', _rate);
-    } else if (key == LogicalKeyboardKey.escape && _fullscreen) {
+    } else if (key == LogicalKeyboardKey.escape && _isFullscreen) {
       _toggleFullscreen();
     } else {
       return KeyEventResult.ignored;

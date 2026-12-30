@@ -230,18 +230,18 @@ void main() {
     });
   });
 
-  group('system bars follow chrome', () {
-    test('hidden chrome or fullscreen hides status bar', () {
-      expect(hideSystemBarsFor(overlayVisible: false, fullscreen: false),
+  group('landscape is fullscreen on Android', () {
+    test('landscape always hides system bars, chrome up or not', () {
+      expect(hideSystemBarsFor(overlayVisible: true, landscape: true),
           isTrue);
-      expect(hideSystemBarsFor(overlayVisible: true, fullscreen: true),
-          isTrue);
-      expect(hideSystemBarsFor(overlayVisible: false, fullscreen: true),
+      expect(hideSystemBarsFor(overlayVisible: false, landscape: true),
           isTrue);
     });
-    test('woken chrome outside fullscreen brings bars back', () {
-      expect(hideSystemBarsFor(overlayVisible: true, fullscreen: false),
+    test('portrait is non-fullscreen: bars follow the chrome', () {
+      expect(hideSystemBarsFor(overlayVisible: true, landscape: false),
           isFalse);
+      expect(hideSystemBarsFor(overlayVisible: false, landscape: false),
+          isTrue);
     });
   });
 

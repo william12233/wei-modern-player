@@ -18,7 +18,14 @@ extension _PlayerOpen on _PlayerPageState {
       {required bool resume,
       Duration? startAt,
       bool isReconnect = false}) async {
-    _index = index.clamp(0, _items.length - 1);
+    final nextIndex = index.clamp(0, _items.length - 1);
+    if (nextIndex != _index && !isReconnect) {
+      // Another video: the manual orientation choice was for
+      // the previous one; auto-rotate decides again.
+      _orientationOverride = null;
+      _nudgedLandscape = null;
+    }
+    _index = nextIndex;
     _zoomScale = 1;
     _zoomOffset = Offset.zero;
     _frameStepping = false;
