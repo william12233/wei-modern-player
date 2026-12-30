@@ -298,6 +298,18 @@ DoubleTapAction doubleTapAction({
 /// then the sensor is back in charge.
 /// Width/height are the display size, so rotation metadata is
 /// already accounted for. Pure so the decision is test-locked.
+/// Whether Android system bars (status + navigation) hide:
+/// whenever the player chrome is hidden (auto-hide, tap to
+/// hide, lock, frame-step) and for the whole fullscreen
+/// session even while chrome is up. Tapping the video wakes
+/// the chrome, which brings the bars back (outside
+/// fullscreen). Pure so the decision is test-locked.
+bool hideSystemBarsFor({
+  required bool overlayVisible,
+  required bool fullscreen,
+}) =>
+    fullscreen || !overlayVisible;
+
 bool? autoRotateLandscapeFor({
   required bool autoRotate,
   required int? videoWidth,

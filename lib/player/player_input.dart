@@ -7,6 +7,7 @@ extension _PlayerInput on _PlayerPageState {
       _refresh(() => _overlayVisible = true);
       if (!_native) _refreshStats();
     }
+    _applySystemUi();
     _sessionTimer?.cancel();
     _pipTimer?.cancel();
     _watchdogTimer?.cancel();
@@ -14,7 +15,9 @@ extension _PlayerInput on _PlayerPageState {
     final sec = widget.settings.autoHideSeconds;
     if (sec > 10) return; // never hide
     _hideTimer = Timer(Duration(milliseconds: (sec * 1000).round()), () {
-      if (mounted) _refresh(() => _overlayVisible = false);
+      if (!mounted) return;
+      _refresh(() => _overlayVisible = false);
+      _applySystemUi();
     });
   }
 
@@ -113,6 +116,7 @@ extension _PlayerInput on _PlayerPageState {
       _watchdogTimer?.cancel();
       _hideTimer?.cancel();
       _refresh(() => _overlayVisible = false);
+      _applySystemUi();
     } else {
       _wake();
     }
@@ -123,7 +127,7 @@ extension _PlayerInput on _PlayerPageState {
     if (Platform.isWindows) {
       await windowManager.setFullScreen(_fullscreen);
     } else if (_fullscreen) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      _applySystemUi();
       if (Platform.isAndroid) {
         // Fullscreen must actually turn the screen to the
         // video's orientation (landscape when the size is not
@@ -145,7 +149,7 @@ extension _PlayerInput on _PlayerPageState {
             OpenCoordinator.instance.nudgeOrientation(landscape: landscape));
       }
     } else {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      _applySystemUi();
       if (Platform.isAndroid) {
         _fullscreenOrientationHold = false;
         if (!widget.settings.autoRotateVideo) {

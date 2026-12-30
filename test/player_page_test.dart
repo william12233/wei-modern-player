@@ -230,6 +230,21 @@ void main() {
     });
   });
 
+  group('system bars follow chrome', () {
+    test('hidden chrome or fullscreen hides status bar', () {
+      expect(hideSystemBarsFor(overlayVisible: false, fullscreen: false),
+          isTrue);
+      expect(hideSystemBarsFor(overlayVisible: true, fullscreen: true),
+          isTrue);
+      expect(hideSystemBarsFor(overlayVisible: false, fullscreen: true),
+          isTrue);
+    });
+    test('woken chrome outside fullscreen brings bars back', () {
+      expect(hideSystemBarsFor(overlayVisible: true, fullscreen: false),
+          isFalse);
+    });
+  });
+
   group('auto-rotate nudge', () {
     test('turns toward the video orientation, never locks', () {
       // Landscape video nudges landscape, portrait nudges

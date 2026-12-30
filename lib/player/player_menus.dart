@@ -25,6 +25,7 @@ extension _PlayerMenus on _PlayerPageState {
       _overlayVisible = false;
       _gestureHint = null;
     });
+    _applySystemUi();
     _engine.pause();
   }
 
@@ -255,6 +256,7 @@ extension _PlayerMenus on _PlayerPageState {
           _locked = true;
           _overlayVisible = false;
         });
+        _applySystemUi();
       case 'fit':
         _refresh(() {
           _fit = switch (_fit) {

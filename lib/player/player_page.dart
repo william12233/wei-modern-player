@@ -141,6 +141,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// video's orientation; while held, snapshot ticks must not
   /// release it just because the auto-rotate setting is off.
   bool _fullscreenOrientationHold = false;
+
+  /// Last system-bar visibility pushed to Android, so repeat
+  /// wakes/ticks don't spam the platform channel. Null = not
+  /// pushed yet this session.
+  bool? _systemBarsHidden;
+
+  /// Last metrics orientation, so only a real rotation
+  /// re-pushes immersive mode — inset changes from the user
+  /// swiping the shade down must not fight them.
+  bool? _metricsLandscape;
   bool _windowMaximized = false;
   String? _error;
   String? _videoLabel;
@@ -299,6 +309,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           renderer: dbg.renderer);
     }
     PlayerActivity.enter();
+    _applySystemUi(force: true);
     // Global key handler: Focus autofocus only fires once, and
     // clicking any button/slider/menu steals focus for good,
     // after which every shortcut silently died on Windows.
@@ -498,6 +509,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   void didChangeMetrics() {
+    // Rotation can make the system restore the status bar
+    // (seen on Samsung) while chrome is hidden; re-push
+    // immersive only on an actual orientation flip.
+    final size =
+        WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
+    final landscape = size.width > size.height;
+    if (landscape != _metricsLandscape) {
+      _metricsLandscape = landscape;
+      if (hideSystemBarsFor(
+          overlayVisible: _overlayVisible, fullscreen: _fullscreen)) {
+        _applySystemUi(force: true);
+      }
+    }
     // Window resized while zoomed on the gpu-next surface: the
     // pan conversion depends on the viewport, so re-clamp the
     // offset to the new size and push the zoom into mpv again.
@@ -523,6 +547,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _engine.pause();
       }
     } else if (state == AppLifecycleState.resumed) {
+      // PiP / shade / app switch can restore system bars.
+      _applySystemUi(force: true);
       _updateMediaSession();
       _refreshSystemVolume();
       _refreshSystemBrightness();
@@ -572,8 +598,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       // Player-only mode closes the window, so no restore flash.
       unawaited(windowManager.setTitleBarStyle(TitleBarStyle.normal));
     }
-    if (_fullscreen) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (Platform.isAndroid) {
+      // Chrome may be hidden (immersive) at exit; the library
+      // must get its status bar back either way.
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)
+          .catchError((e, st) {
+        CrashLog.recordCaught('player system ui restore', e, st);
+      }));
     }
     _engine.snapshot.removeListener(_applyAutoRotate);
     if (Platform.isAndroid) {
@@ -583,6 +614,26 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     _engine.dispose();
     super.dispose();
+  }
+
+  /// Sync Android system bars with the player chrome: hidden
+  /// chrome (or fullscreen) hides status/navigation bars,
+  /// waking the chrome brings them back. Before this only
+  /// the fullscreen button hid them, so auto-hidden playback
+  /// kept the status bar on screen. [force] re-pushes the
+  /// same mode after resume/rotation, where the system may
+  /// have restored the bars behind our back.
+  void _applySystemUi({bool force = false}) {
+    if (!Platform.isAndroid) return;
+    final hide = hideSystemBarsFor(
+        overlayVisible: _overlayVisible, fullscreen: _fullscreen);
+    if (!force && hide == _systemBarsHidden) return;
+    _systemBarsHidden = hide;
+    unawaited(SystemChrome.setEnabledSystemUIMode(
+            hide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge)
+        .catchError((e, st) {
+      CrashLog.recordCaught('player system ui mode', e, st);
+    }));
   }
 
   /// Turn the screen to the video's orientation when the

@@ -358,6 +358,7 @@ extension _PlayerControls on _PlayerPageState {
             _locked = true;
             _overlayVisible = false;
           });
+          _applySystemUi();
         }),
     ];
   }
